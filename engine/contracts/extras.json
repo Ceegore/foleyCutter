@@ -44,7 +44,8 @@
             "additionalProperties": false,
             "required": ["key", "value"],
             "properties": {
-              "key": {"type": "string", "minLength": 1, "maxLength": 128}
+              "key": {"type": "string", "minLength": 1, "maxLength": 128},
+              "value": {}
             }
           }
         },

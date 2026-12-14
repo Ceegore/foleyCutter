@@ -347,7 +347,7 @@ def _wait_batch_terminal(controller: Controller, batch_id: str,
             _LOG.error("tick_failed: %s", traceback.format_exc(limit=4))
         last = controller.dispatch("batch.status", {"batch_id": batch_id})
         state = str(last.get("state", ""))
-        if state in {"completed", "cancelled", "failed"}:
+        if state in {"completed", "completed_with_issues", "cancelled", "failed", "interrupted"}:
             return last
         if _time.monotonic() > deadline:
             raise ServiceError("BATCH_TIMEOUT", "Batch hat Zeitlimit ueberschritten",
@@ -399,18 +399,27 @@ def cmd_batch(args: argparse.Namespace) -> int:
         controller.dispatch("shutdown", {})
     except Exception:  # noqa: BLE001 - bereits finaler Zustand
         pass
+    state = final.get("state")
+    failed = final.get("failed", 0)
+    review_needed = final.get("review_needed")
+    if review_needed is None:
+        review_needed = state in {"completed", "completed_with_issues", "interrupted"}
     out = {
-        "ok": final.get("state") == "completed"
-              and final.get("failed", 0) == 0,
+        "ok": state == "completed" and failed == 0,
+        "review_needed": bool(review_needed),
         "project_id": opened.get("project_id"),
         "batch_id": final.get("batch_id"),
-        "state": final.get("state"),
+        "state": state,
         "total": final.get("total"),
         "succeeded": final.get("succeeded"),
-        "failed": final.get("failed"),
+        "failed": failed,
     }
     print(json.dumps(out, indent=2, sort_keys=True, ensure_ascii=False))
-    return 0 if out["ok"] else 1
+    if state == "interrupted":
+        return 1
+    if state in {"completed", "completed_with_issues"}:
+        return 2 if bool(review_needed) or state == "completed_with_issues" else 0
+    return 1
 
 
 # ---------------------------------------------------------------------------

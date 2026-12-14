@@ -456,6 +456,18 @@ def _catalog_hash(catalog: list[dict[str, Any]]) -> str:
     })
 
 
+def _preview_catalog_hash(catalog: list[dict[str, Any]],
+                          input_hash: str) -> str:
+    """Bindet den Preview-Hash an den aktuell gespeicherten Katalogzustand
+    und den neuen Inputhash. Aendert sich der Katalog zwischen Preview und
+    Commit, liefert dieselbe Eingabe einen anderen Hash (CAS)."""
+    return canonical_hash({
+        "version": "request_catalog_preview_v1",
+        "catalog_hash": _catalog_hash(catalog),
+        "input_hash": input_hash,
+    })
+
+
 def _sources_snapshot(conn: Any, project_id: str) -> list[dict[str, Any]]:
     rows = conn.execute(
         "SELECT sa.id AS alias_id, sa.observed_basename AS basename, "
@@ -575,6 +587,7 @@ def _request_parse(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
          "input_hash": canonical_hash(r)}
         for r in doc["requests"]
     ])
+    stored = _load_catalog(p.db, p.id)
     rows = [
         {
             "external_key": r["id"],
@@ -595,7 +608,7 @@ def _request_parse(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
     ]
     return {
         "source": doc["source"],
-        "catalog_hash": input_hash,
+        "catalog_hash": _preview_catalog_hash(stored, input_hash),
         "rows": rows,
         "warnings": doc["warnings"],
     }
@@ -640,14 +653,11 @@ def _request_commit(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
 
     # Hash ueber eingehende Zeilen (identisch zur Preview-Berechnung).
     preview_rows = _request_parse(p, q)["rows"]
-    if _catalog_hash([
+    input_hash = _catalog_hash([
         {"external_key": r["external_key"], "revision": 1,
          "input_hash": r["input_hash"]}
         for r in preview_rows
-    ]) != expected_hash:
-        # Der Aufrufer muss den Preview-Hash aus DEMSELBEN Input weitergeben.
-        # Wir vergleichen deshalb hier gegen den Kataloghash des Inputs.
-        raise ValueError("STALE_REQUEST_CATALOG")
+    ])
 
     seen = set()
     for row in preview_rows:
@@ -659,6 +669,12 @@ def _request_commit(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
 
     def _apply() -> Mapping[str, Any]:
         conn = p.db
+        # CAS gegen den aktuell gespeicherten Katalog im Mutations-Closure:
+        # so bleibt Receipt-Replay (inkl. ueber Reopen) gueltig, waehrend ein
+        # tatsaechlich zwischenzeitlich geaenderter Katalog abgelehnt wird.
+        if _preview_catalog_hash(_load_catalog(conn, project_id),
+                                 input_hash) != expected_hash:
+            raise ValueError("STALE_REQUEST_CATALOG")
         current = {row["external_key"]: row
                    for row in _load_catalog(conn, project_id)}
         created_ids: list[str] = []

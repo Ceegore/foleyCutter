@@ -846,9 +846,16 @@
         "revision_id": {"type": "string", "format": "uuid"},
         "candidate_id": {"type": "string", "format": "uuid"},
         "state_version": {"type": "integer", "minimum": 1},
+        "ack": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {"type": "string", "minLength": 1, "maxLength": 128}
+        },
         "previous_decision": {"type": "string",
                                "enum": ["accepted", "rejected", "deferred", "unreviewed"]},
-        "previous_decision_no": {"type": "integer", "minimum": 1}
+        "previous_decision_no": {"type": "integer", "minimum": 1},
+        "prior_before_decision": {"type": "string",
+                                  "enum": ["accepted", "rejected", "deferred", "unreviewed"]}
       }
     }
   },
