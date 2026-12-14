@@ -1,0 +1,27 @@
+name: release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-x64:
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: ${{ vars.FOLEY_WORKSPACE }}
+    steps:
+      - name: Tools verifizieren
+        run: node scripts/local-tools.mjs verify
+      - name: Tests
+        shell: pwsh
+        run: .\scripts\test.ps1 -Suite all
+      - name: Lizenzinventar
+        shell: pwsh
+        run: .\scripts\license-audit.ps1
+      - name: Benchmark
+        shell: pwsh
+        run: .\scripts\benchmark.ps1
+      - name: Build
+        shell: pwsh
+        run: .\scripts\build.ps1 -PackageOutput "out\Win-${{ github.run_id }}-${{ github.run_attempt }}"

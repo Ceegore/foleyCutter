@@ -1,0 +1,27 @@
+name: ci
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-x64:
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: ${{ vars.FOLEY_WORKSPACE }}
+    steps:
+      - name: Tools verifizieren
+        run: node scripts/local-tools.mjs verify
+      - name: Tests und Build-Smoke
+        shell: pwsh
+        run: .\scripts\test.ps1 -Suite all
+      - name: Lizenzinventar
+        shell: pwsh
+        run: .\scripts\license-audit.ps1
+      - name: Benchmark
+        shell: pwsh
+        run: .\scripts\benchmark.ps1
+      - name: Build-Smoke
+        shell: pwsh
+        run: .\scripts\build.ps1

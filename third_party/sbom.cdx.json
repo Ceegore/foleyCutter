@@ -1,0 +1,6712 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:5614c02b-b125-5145-857d-e00b435543c0",
+  "version": 1,
+  "metadata": {
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "scripts/inventory.py",
+          "version": "1"
+        }
+      ]
+    },
+    "component": {
+      "type": "application",
+      "name": "foley-sound-studio",
+      "version": "0.0.0"
+    },
+    "properties": [
+      {
+        "name": "review_status",
+        "value": "unreviewed"
+      },
+      {
+        "name": "presence",
+        "value": "no-approval-no-release"
+      },
+      {
+        "name": "packaging_intent",
+        "value": "private_dev_only"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "platform",
+      "name": "python-runtime",
+      "version": "3.12.15",
+      "scope": "runtime",
+      "licenses": [
+        {
+          "license": {
+            "name": "PSF-2.0 (declared, upstream)",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fb0c4a05469efa5f895bff635c14f8d7a00441f8c596272ff79809017e241136"
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "implementation",
+          "value": "CPython"
+        },
+        {
+          "name": "sqlite_version",
+          "value": "3.53.1"
+        }
+      ]
+    },
+    {
+      "type": "platform",
+      "name": "node",
+      "version": "22.23.4",
+      "scope": "development",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT (declared, upstream)",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "dccc52de28d8df2ee22d2062424f8c563070d95d8ad70c54c4bf01d590dec14f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        }
+      ]
+    },
+    {
+      "type": "platform",
+      "name": "electron",
+      "version": "43.2.0",
+      "scope": "runtime",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT (declared, upstream); Chromium/Node notices to be assembled",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8593db40c0c6e5e3c4b6b0a225b1dc9a549ecdf10f6cf2010cf5b6ce869ce07f"
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "hash_match",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "name": "ffmpeg",
+      "version": "ffmpeg version 8.1.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers",
+      "scope": "runtime",
+      "licenses": [
+        {
+          "license": {
+            "name": "gpl_review_required (build-dependent, unreviewed)",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ad8f211bc894755e0061c55ab280ae00e8d3d4f15a8cc4372b24cfa247b5942e"
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "build_screen",
+          "value": "gpl_review_required"
+        },
+        {
+          "name": "hash_match",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "name": "ffprobe",
+      "version": "ffprobe version 8.1.2-full_build-www.gyan.dev Copyright (c) 2007-2026 the FFmpeg developers",
+      "scope": "runtime",
+      "licenses": [
+        {
+          "license": {
+            "name": "gpl_review_required (build-dependent, unreviewed)",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9df3b0b5275e830961df6d94e1f7a71121a7abd5ff708e9fec8a0b6084a55015"
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "build_screen",
+          "value": "gpl_review_required"
+        },
+        {
+          "name": "hash_match",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "attrs",
+      "version": "26.1.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "colorama",
+      "version": "0.4.6",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "License :: OSI Approved :: BSD License",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "iniconfig",
+      "version": "2.3.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "jsonschema",
+      "version": "4.26.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "jsonschema-specifications",
+      "version": "2025.9.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "numpy",
+      "version": "1.26.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "License :: OSI Approved :: BSD License",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "packaging",
+      "version": "26.4",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0 OR BSD-2-Clause",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pluggy",
+      "version": "1.7.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "License :: OSI Approved :: MIT License",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Pygments",
+      "version": "2.21.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-2-Clause",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pytest",
+      "version": "8.4.2",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "License :: OSI Approved :: MIT License",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "referencing",
+      "version": "0.37.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "rpds-py",
+      "version": "2026.9.1",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "scipy",
+      "version": "1.15.3",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "License :: OSI Approved :: BSD License",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "typing_extensions",
+      "version": "4.16.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "license": {
+            "name": "PSF-2.0",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "runtime"
+        },
+        {
+          "name": "ecosystem",
+          "value": "pypi"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/code-frame",
+      "version": "7.29.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "IdlVpcDeoDATtN2cfmnVk0A4XJKhu7SlpGuSaiOFdko09YC1MD07WokWUSEdw5R2o4o8VObX2LzViQW6VXnzkA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/compat-data",
+      "version": "7.29.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "pC/HCNB1loXYCLB9S7FDieWKJiXH8LJTUGFvVAm+7hWUKBjL07EcvVITNH9KlXdS/TTSbChZHZCYx/yag6LbRw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/core",
+      "version": "7.29.19",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "NX8UhmsppfWGTOgqJBs5XF4NopcF8/7kKvFm+1DieVDt+58Jg/rzHkERYvnipkQ/CaYuDlMOY0XpHLQuiAIRPw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/generator",
+      "version": "7.29.19",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "P2hbWVD3zUH/mqEj1AfNmyVcyWsSlTP1UyEIY9rd1fGjtapJR07DHIOvAGvDsgownmx/TUGK47MB1hbl3hIf7g=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/helper-compilation-targets",
+      "version": "7.29.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6uFqkZstBw0lSRaEr/7HNuqURHubX4BvnN0FbbIBNFa5/nUcKLp5AFubCcUlbik9mI/Ztsz3mdjjpqoF3dVqrA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/helper-globals",
+      "version": "7.29.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "SeQUwFlH8hH1vjUmBFeqwxt6Nsjp01MKEZOtZPJ86lpA4GBdb/o0dShjC+Awf7v74/+84KIL1RiJ4TOJj6gU+A=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/helper-module-imports",
+      "version": "7.29.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "bLxkfvUEHeWShbadKTm7EfDCkosXZh6PjWEa9bYiCuob24c0nm388ara2Hz6KisGaXe+XCsi6VyfJNSJjeUUwg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/helper-module-transforms",
+      "version": "7.29.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "eY/pAYlV7pC5biPmW0M7fDqv1D+opqI0Ioa6OQeg0AV3465b8K8g9I9fvZIV11u35f7jU6q5RXYlUD6k4QLC3w=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/helper-plugin-utils",
+      "version": "7.29.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "pdztM6tDPJu52CYy07frAD1XpDAvndtxPhPyehcarNv5Pyq5hutWmTVXd0XIPaI749vUIJ+vxG6KYWoVExn+lg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/helper-string-parser",
+      "version": "7.29.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "iY5lvqFhfgMXp4o4zWads4NvQZXizBxzCoADPOgFMcMwk1XefAdBJbc9i1y94aflY57lokjOjRTa3AOOW9R7BQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/helper-validator-identifier",
+      "version": "7.29.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "AG+olLB+teKhkQ2WYJeaZqJwNLjtWTz1waQIP/tEYITzVzpdHLP7IXx2c/bH2JTsNCgvWlkqdCv91xcb8lul8Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/helper-validator-option",
+      "version": "7.29.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "Pr+bjfbd4TYVax16KyHVyElTnid5nbWQWQvA/dPlESoKVZ8B4eTAUhoqug/mtD9hWAEgIQIOyvjUBMI9HjdrGw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/helpers",
+      "version": "7.29.19",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "osRuTm8SyA/jYg/+FlamAvYnCxFI89Br9nFOzDCCQrhS7pa/Z017V4E539cQux5AWtbFm4Od2SAqBAbbX2dA4w=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/parser",
+      "version": "7.29.19",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "zLFoY8ICIT25yZLAN+y6TwE6B2tCqS0N68EKlsIIaF+7l2uYt10aytozcrz8rd3NIyYSJmDPw1cGmsHj0ePprg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/plugin-transform-react-jsx-self",
+      "version": "7.29.7",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "TL0hMc9xzy86VD31nUiwzd5otRAcyEPcsegCxolO0PvcXuH1v0kECe/UIznYFihpkvU5wg/jk4v0TTEFfm53fw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/plugin-transform-react-jsx-source",
+      "version": "7.29.7",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "06IyK09H3wi4cGbhDBwp5gUGo0IKtnYa8tyTiephirPCK6fbobVGiXMMI5zLQ4aKEYP3wZ3ArU44o+8KMrSG/Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/template",
+      "version": "7.29.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "D4nOLKOzIBwn7/Z78h3UPEwzFObmPVTukBJ9+63BijgMVeLj6mQ77FJb6YCZ4QBo6VjAk/yj4QnpKusTcBy6vA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/traverse",
+      "version": "7.29.18",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "4d9bEGBJqWmJAih7+fkSQQIzcnmzhXhk4Y7s3iBNj+EMBN/IkmX//3wa0HG0hH4vzf0oJfbqg0FWCmVn7rTFAQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@babel/types",
+      "version": "7.29.18",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "mE7CnaDw8d6YZeACu9N6OVAI/XJ0G4QmWGBfQ0jC+1UOvZheAwPeygLhDZ1sCce9lR4q/NuCfa4r6Jqs86Mgcg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@electron-internal/extract-zip",
+      "version": "1.0.11",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "CJnEAEpghOV29cBCQCLUptZOwW4ttzFuSvGsRHwSbbSb03C/mo5crmt8Q3dpS1AC2L/KtYS3I1R+DSAHaUzZjA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@electron/get",
+      "version": "5.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3kSBtG8ObcTVfXanm5vVJ6UnBLEVmVsRk1M+vGqCuMBV+XLCbJYuWQful+yIy0GQDsSlK0kHEriEHn7SPk4EnA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "semver",
+      "version": "7.8.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@esbuild/win32-x64",
+      "version": "0.25.12",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@jridgewell/gen-mapping",
+      "version": "0.3.13",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@jridgewell/remapping",
+      "version": "2.3.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "LI9u/+laYG4Ds1TDKSJW2YPrIlcVYOwi2fUC6xB43lueCjgxV4lffOCZCtYFiH6TNOX+tQKXx97T4IKHbhyHEQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@jridgewell/resolve-uri",
+      "version": "3.1.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "lhTtjtoEArWBjismtfS761S9Hlyn+nIZqOZVYoZ1Xn82PMNMVnk+jj/NhC4fAXGTs7ydONcJiR5vyQBTMDu27g=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@jridgewell/sourcemap-codec",
+      "version": "1.6.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@jridgewell/trace-mapping",
+      "version": "0.3.31",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@rolldown/pluginutils",
+      "version": "1.0.0-beta.47",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8QagwMH3kNCuzD8EWL8R2YPW5e4OrHNSAHRFDdmFqEwEaD/KcNKjVoumo+gP2vW5eKB2UPbM6vTYiGZX0ixLnw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@rollup/rollup-win32-x64-gnu",
+      "version": "4.71.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cY7TocVG/oV/IyYk2uq/UPbnpXgxDH5D8PaEI5K2IMi1JBoh6di+MrC1jofh8ysUKU/1cAWXbpeSaUq4z/AGyQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@rollup/rollup-win32-x64-msvc",
+      "version": "4.71.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "iJMO9SnbBXsasVVjZtHBAF6w+zEVKgJCUXqygaJrhrxzCDhQ1fqFXfhMFxOF9lep3x/OOWYFqZ2GcmsM920pUQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/babel__core",
+      "version": "7.20.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/babel__generator",
+      "version": "7.27.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "KQmpJ5FrfariHVkTg8oN3AGmEaJLXXLLHain6TMy2Y6P+Lak/Kjro0TZUsclHnNYxZVr9d96aPVJ4dj6nTQh2g=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/babel__template",
+      "version": "7.4.4",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "h/NUaSyG5EyxBIp8YRxo4RMe2/qQgvyowRwVMzhYhBCONbW8PUsg4lkFMrhgZhUe5z3L3MiLDuvyJ/CaPa2A8A=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/babel__traverse",
+      "version": "7.28.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8PvcXf70gTDZBgt9ptxJ8elBeBjcLOAcOtoO/mPJjtji1+CdGbHgm77om1GrsPxsiE+uXIpNSK64UYaIwQXd4Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/debug",
+      "version": "4.1.13",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "KSVgmQmzMwPlmtljOomayoR89W4FynCAi3E8PPs7vmDVPe84hT+vGPKkJfThkmXs0x0jAaa9U8uW8bbfyS2fWw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/estree",
+      "version": "1.0.11",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/mdast",
+      "version": "4.0.4",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "kGaNbPh1k7AFzgpud/gMdvIm5xuECykRR+JnWKQno9TAXVa6WIVCGTPvYGekIDL4uwCZQSYbUxNBSb1aUo79oA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/ms",
+      "version": "2.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/node",
+      "version": "22.20.8",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "HIbu2jGjtyPQptTmB/D/rtGXwdz5ZRxQ9AkMJCT/t7jNNg/+91X+pOBGV9/PC1Qt78QXrnptUfkssoDQyWgsAA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/react",
+      "version": "19.2.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6mDvHUFSjyT2B2yeNx2nUgMxh9LtOWvkhIU3uePn2I2oyNymUAX1NIsdgviM4CH+JSrp2D2hsMvJOkxY+0wNRA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/react-dom",
+      "version": "19.2.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9KQPoO6mZCi7jcIStSnlOWn2nEF3mNmyr3rIAsGnAbQKYbRLyqmeSc39EVgtxXVia+LMT8j3knZLAZAh+xLmrw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/unist",
+      "version": "3.0.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@vitejs/plugin-react",
+      "version": "5.1.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "WQfkSw0QbQ5aJ2CHYw23ZGkqnRwqKHD/KYsMeTkZzPT4Jcf0DcBxBtwMJxnu6E7oxw5+JC6ZAiePgh28uJ1HBA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ajv",
+      "version": "8.17.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "B/gBuNg5SiMTrPkC+A2+cW0RszwxYmn6VYxB/inlBStS5nx6xHIt/ehKRhIMhqusl7a8LjQoZnjCs5vhwxOQ1g=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "bail",
+      "version": "2.0.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0xO6mYd7JB2YesxDKplafRpsiOzPt9V02ddPCLbY1xYGPOX24NTyN50qnUxgCPcSoYMhKpAuBTjQoRZCAkUDRw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "baseline-browser-mapping",
+      "version": "2.11.44",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "PLpJYAY52EQ4M5wQLvf3P4xUN5YkMKgvSj4blxNwUphH7AqgHzXSscLg1xGVHJp0Q7bWAONvTQ8NjUo3R5ERIw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "browserslist",
+      "version": "4.29.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "CmVVIQ3RVc5HxYEc9X84GvxK/C8C1wH8TlKAiO7uTxF8PDwt7r8t9Qk3J9NkMOVzX5O/HbLv3yzxZg9HPrnI9w=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "caniuse-lite",
+      "version": "1.0.30001833",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "CC-BY-4.0",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "XJcnnYFV24XmwtjzSWuL0kXxIzVT7o7V3FQevoF/jfMn4AYLhr3FGXAzUwyS82mXyVW6X9i9rb4SgB/jUPPYFA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ccount",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "character-entities",
+      "version": "2.0.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "shx7oQ0Awen/BRIdkjkvz54PnEEI/EjwXDSIZp86/KKdbafHh1Df/RYGBhn4hbe2+uKC9FnT5UCEdyPz3ai9hQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "convert-source-map",
+      "version": "2.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "Kvp459HrV2FEJ1CAsi1Ku+MY3kasH19TFykTz2xWmMeq6bk2NU3XXvfJ+Q61m0xktWwt+1HSYf3JZsTms3aRJg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "csstype",
+      "version": "3.2.4",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "debug",
+      "version": "4.4.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "decode-named-character-reference",
+      "version": "1.3.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "GtpQYB283KrPp6nRw50q3U9/VfOutZOe103qlN7BPP6Ad27xYnOIWv4lPzo8HCAL+mMZofJ9KEy30fq6MfaK6Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "dequal",
+      "version": "2.0.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0je+qPKHEMohvfRTCEo3CrPG6cAzAYgmzKyxRiYSSDkS6eGJdyVJm7WaYA5ECaAD9wLB2T4EEeymA5aFVcYXCA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "devlop",
+      "version": "1.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "electron",
+      "version": "43.2.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "80zvrgG7ZRXD+tD0IyLvrnN9n+veSxadMRsMaC9wKKP3iUbtC7rGM8+dVuCmOb0Rrwwv8ESW4awnUZh9Hbp1fA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "electron-to-chromium",
+      "version": "1.5.506",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "JhFskueBono6E/zOUXtRaCigBZ/jMcHXk5xhm3yIoQxTTSjmtff89uj8JbI7xUxRYuTJ5FhArUlfqF1MkD+wjw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "@types/node",
+      "version": "24.19.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "undici-types",
+      "version": "7.24.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "env-paths",
+      "version": "3.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "dtJUTepzMW3Lm/NPxRf3wP4642UWhjL2sQxc+ym2YMj1m/H2zDNQOlezafzkHwn6sMstjHTwG6iQQsctDW/b1A=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "esbuild",
+      "version": "0.25.12",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "bbPBYYrtZbkt6Os6FiTLCTFxvq4tt3JKall1vRwshA3fdVztsLAatFaZobhkBC8/BrPetoa0oksYoKXoG4ryJg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "escalade",
+      "version": "3.2.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "WUj2qlxaQtO4g6Pq5c29GTcWGDyd8itL8zTlipgECz3JesAiiOKotd8JU6otB3PACgG6xkJUyVhboMS+bje/jA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "escape-string-regexp",
+      "version": "5.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "/veY75JbMK4j1yjvuUxuVsiS/hr/4iHs9FTT6cgTexxdE0Ly/glccBAkloH/DofkjRbZU3bnoj38mOmhkZ0lHw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "extend",
+      "version": "3.0.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "fjquC59cD7CyW6urNXK0FBufkZcoiGG80wTuPujX590cB5Ttln20E2UB4S/WARVqhXffZl2LNgS+gQdPIIim/g=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fast-deep-equal",
+      "version": "3.1.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fast-uri",
+      "version": "3.1.9",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-3-Clause",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fdir",
+      "version": "6.5.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "gensync",
+      "version": "1.0.0-beta.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "3hN7NaskYvMDLQY55gnW3NQ+mesEAepTqlg+VEbj7zzqEMBVNhzcGYYeqFo/TlYz6eQiFcp1HcsCZO+nGgS8zg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "graceful-fs",
+      "version": "4.2.12",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "BlueOak-1.0.0",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "is-plain-obj",
+      "version": "4.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "+Pgi+vMuUNkJyExiMBt5IlFoMyKnr5zhJ4Uspz58WOhBF5QoIZkFyNHIbBAtHwzVAgk5RtndVNsDRN61/mmDqg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "js-tokens",
+      "version": "4.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "jsesc",
+      "version": "3.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "/sM3dO2FOzXjKQhJuo0Q173wf2KOo8t4I8vHy6lF9poUp7bKT0/NHE8fPX23PwfhnykfqnC2xRxOnVw5XuGIaA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "json-schema-traverse",
+      "version": "1.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "json5",
+      "version": "2.2.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "XmOWe7eyHYH14cLdVPoyg+GOH3rYX++KpzrylJwSW98t3Nk+U8XOl8FWKOgwtzdb8lXGf6zYwDUzeHMWfxasyg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "longest-streak",
+      "version": "3.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9Ri+o0JYgehTaVBBDoMqIl8GXtbWg711O3srftcHhZ0dqnETqLaoIK0x17fUw9rFSlK/0NlsKe0Ahhyl5pXE2g=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "lru-cache",
+      "version": "5.1.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "markdown-table",
+      "version": "3.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "xpeSCdM+B+6P3ncfgaB7FoDbtJ30xAe6Z18TGT7AgXJsHqCElCICZovQqdRMm7kHgpTyYv36EupqewoFFSB8vw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mdast-util-find-and-replace",
+      "version": "3.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "of3wZLEBWpK8mSYy8wmKnwyxfUKjhCkXxGLz45DVBqfcahTP37LscCK+0oAZh+ReZ5OunPDkB2zdGMIxrojLhw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mdast-util-from-markdown",
+      "version": "2.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "KRLgmPaP2H1ul2bpoJkOS+9pAcDAAj9Nu1mqLnh8NLeJG5tlvj42TH80PIGBpROWlRXLk0lDrWNuZCFy/tsB4A=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mdast-util-gfm",
+      "version": "3.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0ulfdQOM3ysHhCJ1p06l0b0VKlhU0wuQs3thxZQagjcjPrlFRqY215uZGHHJan9GEAXd9MbfPjFJz+qMkVR6zQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mdast-util-gfm-autolink-literal",
+      "version": "2.1.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "rAlbZBGZfv2YRr6lSFGHTN305KkNawOYRRlbldFyPHnTlHJZwlGdzVwyIDvr3fxbhRbmJOSZc06c8H5Fgfu8Ng=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mdast-util-gfm-footnote",
+      "version": "2.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "sqpDWlsHn7Ac9GNZQMeUzPQSMzR6Wv0WKRNvQRg0KqHh02fpTz69Qc1QSseNX29bhz1ROIyNyxExfawVKTm1GQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mdast-util-gfm-strikethrough",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "OuJHqvr455pwu2OaOrir7dbzqs4jlWKOtlu9L6GjcIjjQwNyw02VntQsr/Ek6/A13vgnXfUhBekWRUP1OkNivw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mdast-util-gfm-table",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "fiIjPrAy4kz68/eFbPHhsiWDGHhqUSVoU1XsfLM5DsEPXw7MxgiVVyulUggFRckVWeT1KXQXkg5vm3kv4oMSOA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mdast-util-gfm-task-list-item",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "jXVO1hvB2hs82g1esi7I9nIJDqiijbQLIyH2jDUb5s7jIAZMr/79h0VHSq7XHKTqpLARRm+DDNjduB7S9+6XZA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mdast-util-phrasing",
+      "version": "4.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "TqICwyvJJpBwvGAMZjj4J2n0X8QWp21b9l0o7eXyVJ25YNWYbJDVIyD1bZXE6WtV6RmKJVYmQAKWa0zWOABz2w=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mdast-util-to-markdown",
+      "version": "2.2.6",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "GDbyC4afP2aT/HEji0xCZw2EC3rx38tYMXPPM9nMPEVd9VF1876GjqxxIgne6IwrmywDRbMv4p1+uBNrmmAROA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "mdast-util-to-string",
+      "version": "4.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0H44vDimn51F0YwvxSJSm0eCDOJTRlmN0R1yBh4HLj9wiV1Dn0QoXGbvFAWj2hSItVTlCmBF1hqKlIyUBVFLPg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark",
+      "version": "4.0.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "oGYfQzHSG5dOMovQcJ3fyTmZlWAWpi0XA0sJwJs+i6OT88o1+Jtw/8z0CmdowSLxGhhFK89rQ/oXph/wN02PNw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-core-commonmark",
+      "version": "2.0.4",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "wxEeE8v8XVvOrxn1TZj74qYhAtTQsSqufHVS3uNVyT1MupXxhyaHk8/9xDNPh9BmL77QNDgWTkZ3RsYHB2ry7w=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-extension-gfm",
+      "version": "3.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "vsKArQsicm7t0z2GugkCKtZehqUm31oeGBV/KVSorWSy8ZlNAv7ytjFhvaryUiCUJYqs+NoE6AFhpQvBTM6Q4w=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-extension-gfm-autolink-literal",
+      "version": "2.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "oOg7knzhicgQ3t4QCjCWgTmfNhvQbDDnJeVu9v81r7NltNCVmhPy1fJRX27pISafdjL+SVc4d3l48Gb6pbRypw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-extension-gfm-footnote",
+      "version": "2.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "/yPhxI1ntnDNsiHtzLKYnE3vf9JZ6cAisqVDauhp4CEHxlb4uoOTxOCJ+9s51bIB8U1N1FJ1RXOKTIlD5B/gqw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-extension-gfm-strikethrough",
+      "version": "2.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ADVjpOOkjz1hhkZLlBiYA9cR2Anf8F4HqZUO6e5eDcPQd0Txw5fxLzzxnEkSkfnD0wziSGiv7sYhk/ktvbf1uw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-extension-gfm-table",
+      "version": "2.1.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "pRzm4kDTu0MjlmBkxmS9yYhw60nncfcEwu9NNdPFSQEFXS95ZKyIIyTSHu/o3ReBUrLKYEq+7YaXCRn/bPB4MA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-extension-gfm-tagfilter",
+      "version": "2.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "xHlTOmuCSotIA8TW1mDIM6X2O1SiX5P9IuDtqGonFhEK0qgRI4yeC6vMxEV2dgyr2TiD+2PQ10o+cOhdVAcwfg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-extension-gfm-task-list-item",
+      "version": "2.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "qIBZhqxqI6fjLDYFTBIa4eivDMnP+OZqsNwmQ3xNLE4Cxwc+zfQEfbs6tzAo2Hjq+bh6q5F+Z8/cksrLFYWQQw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-factory-destination",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "Xe6rDdJlkmbFRExpTOmRj9N3MaWmbAgdpSrBQvCFqhezUn4AHqJHbaEnfbVYYiexVSs//tqOdY/DxhjdCiJnIA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-factory-label",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "VFMekyQExqIW7xIChcXn4ok29YE3rnuyveW3wZQWWqF4Nv9Wk5rgJ99KzPvHjkmPXF93FXIbBp6YdW3t71/7Vg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-factory-space",
+      "version": "2.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "fS8hnLIjnjvdQIj39Geug8wWsR0HrYZ43KShKxNfwT7t2LOHo/LbWZEzEaSOjwtjdCsjoE6syHhonEzW0zv0+Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-factory-title",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "5bZ+3CjhAd9eChYTHsjy6TGxpOFSKgKKJPJxr293jTbfry2KDoWkhBb6TcPVB4NmzaPhMs1Frm9AZH7OD4Cjzw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-factory-whitespace",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "Ob0nuZ3PKt/n0hORHyvoD9uZhr+Za8sFoP+OnMcnWK5lngSzALgQYKMr9RJVOWLqQYuyn6ulqGWSXdwf6F80lQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-character",
+      "version": "2.1.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "wv8tdUTJ3thSFFFJKtpYKOYiGP2+v96Hvk4Tu8KpCAsTMs6yi+nVmGh1syvSCsaxz45J6Jbw+9DD6g97+NV67Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-chunked",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "QUNFEOPELfmvv+4xiNg2sRYeS/P84pTW0TCgP5zc9FpXetHY0ab7SxKyAQCNCc1eK0459uoLI1y5oO5Vc1dbhA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-classify-character",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "K0kHzM6afW/MbeWYWLjoHQv1sgg2Q9EccHEDzSkxiP/EaagNzCm7T/WMKZ3rjMbvIpvBiZgwR3dKMygtA4mG1Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-combine-extensions",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "OnAnH8Ujmy59JcyZw8JSbK9cGpdVY44NKgSM7E9Eh7DiLS2E9RNQf0dONaGDzEG9yjEl5hcqeIsj4hfRkLH/Bg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-decode-numeric-character-reference",
+      "version": "2.0.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ccUbYk6CwVdkmCQMyr64dXz42EfHGkPQlBj5p7YVGzq8I7CtjXZJrubAYezf7Rp+bjPseiROqe7G6foFd+lEuw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-decode-string",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "nDV/77Fj6eH1ynwscYTOsbK7rR//Uj0bZXBwJZRfaLEJ1iGBR6kIfNmlNqaqJf649EP0F3NWNdeJi03elllNUQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-edit-map",
+      "version": "1.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "Pa2ljlsEL6sVwFaYeyrOLSYbQt73JvGbPOYFq+9AElXiSnfI5Q4465RRZ1sHv7lDjDOnGRDDaqPXqClqWK/q1Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-encode",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c3cVx2y4KqUnwopcO9b/SCdo2O67LwJJ/UyqGfbigahfegL9myoEFoDYZgkT7f36T0bLrM9hZTAaAyH+PCAXjw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-html-tag-name",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "2cNEiYDhCWKI+Gs9T0Tiysk136SnR13hhO8yW6BGNyhOC4qYFnwF1nKfD3HFAIXA5c45RrIG1ub11GiXeYd1xA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-normalize-identifier",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "sxPqmo70LyARJs0w2UclACPUUEqltCkJ6PhKdMIDuJ3gSf/Q+/GIe3WKl0Ijb/GyH9lOpUkRAO2wp0GVkLvS9Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-resolve-all",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "VdQyxFWFT2/FGJgwQnJYbe1jjQoNTS4RjglmSjTUlpUMa95Htx9NHeYW4rGDJzbjvCsl9eLjMQwGeElsqmzcHg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-sanitize-uri",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9N9IomZ/YuGGZZmQec1MbgxtlgougxTodVwDzzEouPKo3qFWvymFHWcnDi2vzV1ff6kas9ucW+o3yzJK9YB1AQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-subtokenize",
+      "version": "2.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "XQLu552iSctvnEcgXw6+Sx75GflAPNED1qx7eBJ+wydBb2KCbRZe+NwvIEEMM83uml1+2WSXpBAcp9IUCgCYWA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-symbol",
+      "version": "2.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "vs5t8Apaud9N28kgCrRUdEed4UJ+wWNvicHLPxCa9ENlYuAY31M0ETy5y1vA33YoNPDFTghEbnh6efaE8h4x0Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "micromark-util-types",
+      "version": "2.0.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "oxB2Ik03hI0gv+VNn9tnh1t1YEe9MDPptViAEgfdf3YQHsn0pzGTgCdlSCJXcwhqm8phaEuM7zeEu3QQzVBrPg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ms",
+      "version": "2.1.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "nanoid",
+      "version": "3.3.20",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "uKdg2G3GNCKQn9byYOpxbGqrT2fGO5KRt5J/8b3pok8rT6qxGWF6hxMyJiEYtAf+FVyYuD9hRaDqX5uPFYJ4ZQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "node-releases",
+      "version": "2.0.69",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d5F42lBs2joQkGNrIMVwWvM9wfSqvU/a3Lg+1GJMbNhflgOE6riYjwjkfCyNzNpvblWPeLIUn5Z78Rx6mAGXBg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "picocolors",
+      "version": "1.1.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "picomatch",
+      "version": "4.0.7",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "playwright-core",
+      "version": "1.56.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "hutraynyn31F+Bifme+Ps9Vq59hKuUCz7H1kDOcBs+2oGguKkWTU50bBWrtz34OUWmIwpBTWDxaRPXrIXkgvmQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "postcss",
+      "version": "8.5.35",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "progress",
+      "version": "2.0.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "7PiHtLll5LdnKIMw100I+8xJXR5gW2QwWYkT6iJva0bXitZKa/XMrSbdmg3r2Xnaidz9Qumd0VPaMrZlF9V9sA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "react",
+      "version": "19.2.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "tmbWg6W31tQLeB5cdIBOicJDJRR2KzXsV7uSK9iNfLWQ5bIZfxuPEHp7M8wiHyHnn0DD1i7w3Zmin0FtkrwoCQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "react-dom",
+      "version": "19.2.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "UlbRu4cAiGaIewkPyiRGJk0imDN2T3JjieT6spoL2UeSf5od4n5LB/mQ4ejmxhCFT1tYe8IvaFulzynWovsEFQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "react-refresh",
+      "version": "0.18.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "QgT5//D3jfjJb6Gsjxv0Slpj23ip+HtOpnNgnb2S5zU3CB26G/IDPGoy4RJB42wzFE46DRsstbW6tKHoKbhAxw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "remark-gfm",
+      "version": "4.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1quofZ2RQ9EWdeN34S79+KExV1764+wCUGop5CPL1WGdD0ocPpu91lzPGbwWMECpEpd42kJGQwzRfyov9j4yNg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "remark-parse",
+      "version": "11.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "FCxlKLNGknS5ba/1lmpYijMUzX2esxW5xQqjWxw2eHFfS2MSdaHVINFmhjo+qN1WhZhNimq0dZATN9pH0IDrpA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "remark-stringify",
+      "version": "11.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1OSmLd3awB/t8qdoEOMazZkNsfVTeY4fTsgzcQFdXNq8ToTN4ZGwrMnlda4K6smTFKD+GRV6O48i6Z4iKgPPpw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "require-from-string",
+      "version": "2.0.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "rollup",
+      "version": "4.71.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "cQt7DdTdN2RZQ7zaGNMh9mJDAo2pP4KoX+WCp7Ud9Cr2I95VQf/WRHBcykiSh2q4lRri8Botoc1hZ1o6hJ17nQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "scheduler",
+      "version": "0.27.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "eNv+WrVbKu1f3vbYJT/xtiF5syA5HPIMtf9IgY/nKg0sWqzAUEvqY/xm7OcZc/qafLx/iO9FgOmeSAp4v5ti/Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "semver",
+      "version": "6.3.2",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "source-map-js",
+      "version": "1.3.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-3-Clause",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "sumchecker",
+      "version": "3.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "MvjXzkz/BOfyVDkG0oFOtBxHX2u3gKbMHIF/dXblZsgD3BWOFLmHovIpZY7BykJdAjcqRCBi1WYBNdEC9yI7vg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "tinyglobby",
+      "version": "0.2.17",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "trough",
+      "version": "2.2.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "tmMpK00BjZiUyVyvrBK7knerNgmgvcV/KLVyuma/SC+TQN167GrMRciANTz09+k3zW8L8t60jWO1GpfkZdjTaw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "typescript",
+      "version": "5.9.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "undici",
+      "version": "7.30.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "i3Q7zyqV+qOwVSWUtILr0mXTQt0oUevFobbyCKiQ2MZKgYufbel4+RtdTcfvFt89g0kIaLkTzuYsNZNrUNnwHA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "undici-types",
+      "version": "6.21.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "unified",
+      "version": "11.0.5",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "unist-util-is",
+      "version": "6.0.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "LsiILbtBETkDz8I9p1dQ0uyRUWuaQzd/cuEeS1hoRSyW5E5XGmTzlwY1OrNzzakGowI9Dr/I8HVaw4hTtnxy8g=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "unist-util-stringify-position",
+      "version": "4.0.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0ASV06AAoKCDkS2+xw5RXJywruurpbC4JZSm7nr7MOt1ojAzvyyaO+UxZf18j8FCF6kmzCZKcAgN/yu2gm2XgQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "unist-util-visit",
+      "version": "5.2.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "fpsYs/VVoZxfGY9/j3FQpZmN8wdLJaV1Pt38AaJNZu9uKIHcFU3halCdBveEq1HGKO1OEfJY65w1zvoFV1b3qQ=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "unist-util-visit-parents",
+      "version": "6.1.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "vKXxz6O38sKDj1mtx/k2cWvkkFBuYGx6uGrlzBkVeWCRF/F8sdI0j3Wbkz/5rVNRRuVc8UrgRdbCxNhmYXgP3w=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "update-browserslist-db",
+      "version": "1.4.0",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "WPJuOnjI9FWDct4fB+ej4Mz8opLaw5CDcZ2t44tFZ0vIQVYWzBhWR3mkixuUj/A7+vY4V9+ApOZ2YYLwdgq46w=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "vfile",
+      "version": "6.0.3",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "KzIbH/9tXat2u30jf+smMwFCsno4wHVdNmzFyL+T/L3UGqqk6JKfVqOFOZEpZSHADH1k40ab6NUIXZq422ov3Q=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "vfile-message",
+      "version": "4.0.4",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "66ycRswIkNmHH9PHku7ADtv5RVwgIrOcuv3J8Svz6h4qgGRrKVa+9/neuKyJZUXyOpYwLTvS+whZ4R2urHHgQg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "vite",
+      "version": "7.1.12",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "ZWyE8YXEXqJrrSLvYgrRP7p62OziLW7xI5HYGWFzOvupfAlrLvURSzv/FyGyy0eidogEM3ujU+kUG1zuHgb6Ug=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "wavesurfer.js",
+      "version": "7.11.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-3-Clause",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8Q+wwItpjJAlhQ7crQLtKwgfbqqczm5/wx+76K4PptP+MBAjB0OA78+A9OuLnULz/8GpAQ+fKM6s81DonEO0Sg=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "yallist",
+      "version": "3.1.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "ISC",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "zwitch",
+      "version": "2.0.4",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A=="
+        }
+      ],
+      "properties": [
+        {
+          "name": "review_status",
+          "value": "unreviewed"
+        },
+        {
+          "name": "usage",
+          "value": "dev"
+        },
+        {
+          "name": "ecosystem",
+          "value": "npm"
+        },
+        {
+          "name": "dev",
+          "value": "True"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "foley-sound-studio",
+      "dependsOn": [
+        "python-runtime",
+        "node",
+        "electron",
+        "ffmpeg",
+        "ffprobe",
+        "attrs",
+        "colorama",
+        "iniconfig",
+        "jsonschema",
+        "jsonschema-specifications",
+        "numpy",
+        "packaging",
+        "pluggy",
+        "Pygments",
+        "pytest",
+        "referencing",
+        "rpds-py",
+        "scipy",
+        "typing_extensions",
+        "@babel/code-frame",
+        "@babel/compat-data",
+        "@babel/core",
+        "@babel/generator",
+        "@babel/helper-compilation-targets",
+        "@babel/helper-globals",
+        "@babel/helper-module-imports",
+        "@babel/helper-module-transforms",
+        "@babel/helper-plugin-utils",
+        "@babel/helper-string-parser",
+        "@babel/helper-validator-identifier",
+        "@babel/helper-validator-option",
+        "@babel/helpers",
+        "@babel/parser",
+        "@babel/plugin-transform-react-jsx-self",
+        "@babel/plugin-transform-react-jsx-source",
+        "@babel/template",
+        "@babel/traverse",
+        "@babel/types",
+        "@electron-internal/extract-zip",
+        "@electron/get",
+        "semver",
+        "@esbuild/win32-x64",
+        "@jridgewell/gen-mapping",
+        "@jridgewell/remapping",
+        "@jridgewell/resolve-uri",
+        "@jridgewell/sourcemap-codec",
+        "@jridgewell/trace-mapping",
+        "@rolldown/pluginutils",
+        "@rollup/rollup-win32-x64-gnu",
+        "@rollup/rollup-win32-x64-msvc",
+        "@types/babel__core",
+        "@types/babel__generator",
+        "@types/babel__template",
+        "@types/babel__traverse",
+        "@types/debug",
+        "@types/estree",
+        "@types/mdast",
+        "@types/ms",
+        "@types/node",
+        "@types/react",
+        "@types/react-dom",
+        "@types/unist",
+        "@vitejs/plugin-react",
+        "ajv",
+        "bail",
+        "baseline-browser-mapping",
+        "browserslist",
+        "caniuse-lite",
+        "ccount",
+        "character-entities",
+        "convert-source-map",
+        "csstype",
+        "debug",
+        "decode-named-character-reference",
+        "dequal",
+        "devlop",
+        "electron",
+        "electron-to-chromium",
+        "@types/node",
+        "undici-types",
+        "env-paths",
+        "esbuild",
+        "escalade",
+        "escape-string-regexp",
+        "extend",
+        "fast-deep-equal",
+        "fast-uri",
+        "fdir",
+        "gensync",
+        "graceful-fs",
+        "is-plain-obj",
+        "js-tokens",
+        "jsesc",
+        "json-schema-traverse",
+        "json5",
+        "longest-streak",
+        "lru-cache",
+        "markdown-table",
+        "mdast-util-find-and-replace",
+        "mdast-util-from-markdown",
+        "mdast-util-gfm",
+        "mdast-util-gfm-autolink-literal",
+        "mdast-util-gfm-footnote",
+        "mdast-util-gfm-strikethrough",
+        "mdast-util-gfm-table",
+        "mdast-util-gfm-task-list-item",
+        "mdast-util-phrasing",
+        "mdast-util-to-markdown",
+        "mdast-util-to-string",
+        "micromark",
+        "micromark-core-commonmark",
+        "micromark-extension-gfm",
+        "micromark-extension-gfm-autolink-literal",
+        "micromark-extension-gfm-footnote",
+        "micromark-extension-gfm-strikethrough",
+        "micromark-extension-gfm-table",
+        "micromark-extension-gfm-tagfilter",
+        "micromark-extension-gfm-task-list-item",
+        "micromark-factory-destination",
+        "micromark-factory-label",
+        "micromark-factory-space",
+        "micromark-factory-title",
+        "micromark-factory-whitespace",
+        "micromark-util-character",
+        "micromark-util-chunked",
+        "micromark-util-classify-character",
+        "micromark-util-combine-extensions",
+        "micromark-util-decode-numeric-character-reference",
+        "micromark-util-decode-string",
+        "micromark-util-edit-map",
+        "micromark-util-encode",
+        "micromark-util-html-tag-name",
+        "micromark-util-normalize-identifier",
+        "micromark-util-resolve-all",
+        "micromark-util-sanitize-uri",
+        "micromark-util-subtokenize",
+        "micromark-util-symbol",
+        "micromark-util-types",
+        "ms",
+        "nanoid",
+        "node-releases",
+        "picocolors",
+        "picomatch",
+        "playwright-core",
+        "postcss",
+        "progress",
+        "react",
+        "react-dom",
+        "react-refresh",
+        "remark-gfm",
+        "remark-parse",
+        "remark-stringify",
+        "require-from-string",
+        "rollup",
+        "scheduler",
+        "semver",
+        "source-map-js",
+        "sumchecker",
+        "tinyglobby",
+        "trough",
+        "typescript",
+        "undici",
+        "undici-types",
+        "unified",
+        "unist-util-is",
+        "unist-util-stringify-position",
+        "unist-util-visit",
+        "unist-util-visit-parents",
+        "update-browserslist-db",
+        "vfile",
+        "vfile-message",
+        "vite",
+        "wavesurfer.js",
+        "yallist",
+        "zwitch"
+      ]
+    }
+  ]
+}

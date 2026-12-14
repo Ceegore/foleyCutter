@@ -19,8 +19,8 @@
     Überspringt den Renderer-Build (nur wenn dist/ bereits aktuell ist).
 
 .PARAMETER ProjectRoot
-    Optionaler absoluter Projektordner; wird als Argument an den Main
-    weitergegeben. Wird unverändert dem Controller-Protokoll übergeben.
+    Derzeit nicht unterstützt; wird mit Exit-Code 3 abgelehnt (der Main
+    akzeptiert kein --project-root-Argument).
 #>
 [CmdletBinding()]
 param(
@@ -53,21 +53,19 @@ try {
         Fail 3 "dist fehlt. Ohne -SkipBuild ausführen."
     }
 
-    $electronExe = (& node (Join-Path $repoRoot 'scripts/local-tools.mjs') show).Trim() | ConvertFrom-Json
+    $showOutput = & node (Join-Path $repoRoot 'scripts/local-tools.mjs') show
+    if ($LASTEXITCODE -ne 0) { Fail 2 "Tools nicht verifiziert (Exit $LASTEXITCODE). .local/tools.json prüfen." }
+    $electronExe = ($showOutput -join "`n").Trim() | ConvertFrom-Json
     if (-not $electronExe.electron) {
         Fail 2 "Electron-Pfad nicht verifiziert. .local/tools.json prüfen."
     }
 
-    $args = @((Join-Path $repoRoot 'apps/desktop'))
+    $args = @('.')
     if (-not [string]::IsNullOrWhiteSpace($ProjectRoot)) {
-        $abs = [System.IO.Path]::GetFullPath($ProjectRoot)
-        if (-not (Test-Path -LiteralPath $abs -PathType Container)) {
-            Fail 3 "ProjectRoot nicht gefunden: $abs"
-        }
-        $args += "--project-root=$abs"
+        Fail 3 "ProjectRoot wird von dev.ps1 nicht unterstützt (--project-root nicht implementiert)."
     }
 
-    Write-Host "[dev] $($electronExe.electron) $($args -join ' ')"
+    Write-Host "[dev] $($electronExe.electron) ."
     & $electronExe.electron @args
     if ($LASTEXITCODE -ne 0) {
         Fail 4 "Electron beendet mit Exit $LASTEXITCODE"

@@ -1,150 +1,107 @@
-#requires -Version 5.1
+#Requires -Version 7.0
 <#
 .SYNOPSIS
-    P0a Bootstrap: prüft gepinnte Toolchain und installiert Projekt-Abhängigkeiten
-    aus lokalen, geprüften Quellen (npm ci, uv pip sync). KEINE automatische
-    Installation von Node, Python, FFmpeg oder Electron.
-
+  Bootstrap/Verifikation des lokalen Foley Sound Studio.
 .DESCRIPTION
-    Schritte:
-      1. .local/tools.json gegen reale Dateien prüfen (Hash, absoluter Pfad).
-      2. Offline-Electron-Archiv (electron-v<ver>-win32-x64.zip) gegen die in
-         node_modules/electron/checksums.json hinterlegte Prüfsumme prüfen.
-      3. `npm ci --ignore-scripts --no-audit --no-fund` — nur wenn -Install.
-         Electron-Install-Scripts sind gesperrt; das Binary wird über den
-         Pfad-Pin aus .local/tools.json betrieben, nicht über node_modules.
-      4. `uv pip sync --require-hashes` in das Projekt-venv — nur wenn -Install
-         und uv als freigegebene Binärdatei vorliegt (siehe -Uv/-UvSha256).
-      5. Doctor-Aufruf (nur Bericht).
-
-    Exitcodes:
-      0  Alles grün (oder Dry-Run erfolgreich).
-      2  Tool-Verifikation fehlgeschlagen.
-      3  Konfigurations-/Eingabefehler.
-      4  Interner/unerwarteter Fehler.
-
-.PARAMETER Install
-    Führt npm ci und uv pip sync tatsächlich aus. Ohne Switch reine Prüfung.
-
-.PARAMETER SkipNpm
-    Npm-Install überspringen (nur Python-Sync).
-
-.PARAMETER SkipPython
-    Python-Sync überspringen (nur npm).
-
-.PARAMETER Uv
-    Absoluter Pfad zur uv.exe (freigegebene Binärdatei).
-
-.PARAMETER UvSha256
-    Erwarteter SHA-256 der uv.exe (64 Hex-Zeichen, klein).
+  Ohne -Install: prueft gepinnte Tools (.local/tools.json) und beendet mit dessen Exitcode.
+  Mit -Install: richtet eine frische Repo-Kopie ein. Nutzt ausschliesslich angegebene,
+  bereits freigegebene Artefakte; keine Downloads, keine globalen Veraenderungen.
 #>
 [CmdletBinding()]
 param(
-    [switch]$Install,
-    [switch]$SkipNpm,
-    [switch]$SkipPython,
-    [string]$Uv = "",
-    [string]$UvSha256 = ""
+  [switch]$Install,
+  [string]$Python,
+  [string]$Uv,
+  [string]$UvSha256,
+  [string]$ElectronArchive
 )
 
 $ErrorActionPreference = 'Stop'
-Set-StrictMode -Version Latest
+$script:Root = Split-Path -Parent $PSScriptRoot
+Set-Location -LiteralPath $script:Root
 
-$repoRoot = Split-Path -Parent $PSScriptRoot
-Set-Location -LiteralPath $repoRoot
-
-function Fail([int]$code, [string]$message) {
-    Write-Host "ERROR: $message" -ForegroundColor Red
-    exit $code
+function Fail([string]$code, [string]$detail) {
+  [Console]::Error.WriteLine("BOOTSTRAP_ERROR: ${code}: $detail")
+  exit 2
 }
 
-function Info([string]$message) {
-    Write-Host "[bootstrap] $message"
+if (-not $Install) {
+  & node scripts/local-tools.mjs verify
+  exit $LASTEXITCODE
 }
 
-function Sha256File([string]$path) {
-    return (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+# --- -Install: Argumentpruefung -------------------------------------------------
+if ([string]::IsNullOrWhiteSpace($Python))      { Fail 'ARG_MISSING' '-Python (absoluter Pfad zu python 3.12.15)' }
+if ([string]::IsNullOrWhiteSpace($Uv))          { Fail 'ARG_MISSING' '-Uv (absoluter Pfad zu uv.exe)' }
+if ([string]::IsNullOrWhiteSpace($UvSha256))    { Fail 'ARG_MISSING' '-UvSha256 (SHA-256 hex)' }
+if ([string]::IsNullOrWhiteSpace($ElectronArchive)) { Fail 'ARG_MISSING' '-ElectronArchive (Pfad zu electron-v43.2.0-win32-x64.zip)' }
+foreach ($p in @($Python, $Uv, $ElectronArchive)) {
+  if (-not [System.IO.Path]::IsPathRooted($p)) { Fail 'PATH_NOT_ABSOLUTE' $p }
+  if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { Fail 'PATH_NOT_FOUND' $p }
+}
+if ($UvSha256 -notmatch '^[0-9a-f]{64}$') { Fail 'SHA256_INVALID' 'UvSha256 muss 64 Kleinbuchstaben-Hex sein' }
+
+$actualUv = (Get-FileHash -LiteralPath $Uv -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actualUv -ne $UvSha256) { Fail 'UV_SHA256_MISMATCH' "erwartet $UvSha256, gefunden $actualUv" }
+
+# --- Caches ausschliesslich skriptlokal unter .local ----------------------------
+$cacheRoot = Join-Path $script:Root '.local\cache'
+New-Item -ItemType Directory -Force -Path $cacheRoot | Out-Null
+$env:UV_CACHE_DIR      = Join-Path $cacheRoot 'uv'
+$env:PIP_CACHE_DIR     = Join-Path $cacheRoot 'pip'
+$env:npm_config_cache  = Join-Path $cacheRoot 'npm'
+$env:npm_config_fund   = 'false'
+$env:npm_config_audit  = 'false'
+$env:PYTHONNOUSERSITE  = '1'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+
+function Invoke-Checked([string]$label, [string]$exe, [string[]]$argv) {
+  & $exe @argv
+  if ($LASTEXITCODE -ne 0) { Fail 'COMMAND_FAILED' "$label (exit $LASTEXITCODE)" }
 }
 
-try {
-    Info "Repository: $repoRoot"
-    Info "Platform: $([System.Environment]::OSVersion.VersionString) ($env:PROCESSOR_ARCHITECTURE)"
-
-    Info "Prüfe .local/tools.json gegen reale Hashes (read-only)"
-    & node (Join-Path $repoRoot 'scripts/local-tools.mjs') verify
-    if ($LASTEXITCODE -ne 0) {
-        Fail 2 "Tool-Verifikation fehlgeschlagen (Exit $LASTEXITCODE). Vor Installation .local/tools.json korrigieren."
-    }
-
-    # Offline-Artefakt: Electron package checksums.json als Autorität.
-    # Existiert node_modules/electron/checksums.json noch nicht, wird die Prüfung
-    # auf den ersten npm ci verschoben (dieser läuft --ignore-scripts).
-    $checksumsPath = Join-Path $repoRoot 'node_modules/electron/checksums.json'
-    if (Test-Path -LiteralPath $checksumsPath -PathType Leaf) {
-        Info "Prüfe offline Electron-Archiv (checksums.json)"
-        & node (Join-Path $repoRoot 'scripts/local-tools.mjs') check-electron-archive
-        if ($LASTEXITCODE -ne 0) {
-            Fail 2 "Electron-Archiv-Prüfung fehlgeschlagen (Exit $LASTEXITCODE). Cache unter .local/cache/electron/ ergänzen."
-        }
-    } else {
-        Info "node_modules/electron/checksums.json fehlt noch (wird nach npm ci geprüft)"
-    }
-
-    if (-not $Install) {
-        Info "Dry-Run: kein npm ci, kein uv pip sync. Bei Bedarf -Install verwenden."
-        exit 0
-    }
-
-    if (-not $SkipNpm) {
-        Info "npm ci --ignore-scripts (lokale Registry gemäß .npmrc erforderlich)"
-        & npm ci --ignore-scripts --no-audit --no-fund
-        if ($LASTEXITCODE -ne 0) { Fail 4 "npm ci fehlgeschlagen (Exit $LASTEXITCODE)" }
-        # Checksums sind jetzt vorhanden; Offline-Artefakt erneut prüfen.
-        Info "Prüfe offline Electron-Archiv (checksums.json)"
-        & node (Join-Path $repoRoot 'scripts/local-tools.mjs') check-electron-archive
-        if ($LASTEXITCODE -ne 0) {
-            Fail 2 "Electron-Archiv-Prüfung fehlgeschlagen (Exit $LASTEXITCODE). Cache unter .local/cache/electron/ ergänzen."
-        }
-    } else {
-        Info "npm ci übersprungen (-SkipNpm)"
-    }
-
-    if (-not $SkipPython) {
-        if ([string]::IsNullOrWhiteSpace($Uv)) {
-            Fail 3 "Python-Sync angefordert, aber -Uv <uv.exe> fehlt. uv ist eine explizit freigegebene Binärdatei (kein neuer Pflicht-Dependency)."
-        }
-        if ([string]::IsNullOrWhiteSpace($UvSha256) -or $UvSha256 -notmatch '^[0-9a-f]{64}$') {
-            Fail 3 "Python-Sync angefordert, aber -UvSha256 (64 Hex-Zeichen, klein) fehlt."
-        }
-        $uvPath = [System.IO.Path]::GetFullPath($Uv)
-        if (-not (Test-Path -LiteralPath $uvPath -PathType Leaf)) {
-            Fail 3 "uv nicht gefunden: $uvPath"
-        }
-        $uvActual = Sha256File $uvPath
-        if ($uvActual -ne $UvSha256) {
-            Fail 2 "uv-SHA256 stimmt nicht (erwartet $UvSha256, tatsächlich $uvActual)."
-        }
-        $lockFile = Join-Path $repoRoot 'locks/python-win-x64.txt'
-        if (-not (Test-Path -LiteralPath $lockFile -PathType Leaf)) {
-            Fail 3 "Python-Lock fehlt: $lockFile (mit uv pip compile aus locks/python.in erzeugen)."
-        }
-        $venvDir = Join-Path $repoRoot '.venv'
-        if (-not (Test-Path -LiteralPath $venvDir -PathType Container)) {
-            Info "Erzeuge Projekt-venv: $venvDir"
-            & $uvPath venv $venvDir
-            if ($LASTEXITCODE -ne 0) { Fail 4 "uv venv fehlgeschlagen (Exit $LASTEXITCODE)" }
-        }
-        Info "uv pip sync --require-hashes gegen $lockFile in $venvDir"
-        & $uvPath pip sync --require-hashes --python (Join-Path $venvDir 'Scripts/python.exe') $lockFile
-        if ($LASTEXITCODE -ne 0) { Fail 4 "uv pip sync fehlgeschlagen (Exit $LASTEXITCODE)" }
-    } else {
-        Info "Python-Sync übersprungen (-SkipPython)"
-    }
-
-    Info "Bootstrap abgeschlossen"
-    exit 0
+# --- Virtuelle Umgebung -----------------------------------------------------------
+$venvDir     = Join-Path $script:Root '.venv'
+$venvPython  = Join-Path $venvDir 'Scripts\python.exe'
+if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
+  Invoke-Checked 'venv' $Python @('-m', 'venv', $venvDir)
 }
-catch {
-    Write-Host "INTERNAL: $($_.Exception.Message)" -ForegroundColor Red
-    exit 4
+Invoke-Checked 'uv pip sync' $Uv @(
+  'pip', 'sync', '--require-hashes', '--only-binary', ':all:',
+  '--python', $venvPython, 'locks/python-win-x64.txt'
+)
+
+# --- npm-Abhaengigkeiten ----------------------------------------------------------
+Invoke-Checked 'npm ci' 'npm.cmd' @('ci', '--ignore-scripts', '--no-fund', '--no-audit')
+
+# --- Electron-Distribution (nur, wenn noch nicht vorhanden; nie ueberschreiben) ---
+$electronDir  = Join-Path $script:Root 'node_modules\electron'
+$distDir      = Join-Path $electronDir 'dist'
+$pathTxt      = Join-Path $electronDir 'path.txt'
+$checksumFile = Join-Path $electronDir 'checksums.json'
+$archiveName  = [System.IO.Path]::GetFileName($ElectronArchive)
+
+if (Test-Path -LiteralPath $distDir) { Fail 'DIST_EXISTS' "$distDir existiert bereits; wird nicht ueberschrieben" }
+if (-not (Test-Path -LiteralPath $checksumFile -PathType Leaf)) { Fail 'CHECKSUMS_MISSING' $checksumFile }
+$sums = Get-Content -LiteralPath $checksumFile -Raw | ConvertFrom-Json
+$expected = $sums.PSObject.Properties[$archiveName]
+if ($null -eq $expected -or [string]::IsNullOrWhiteSpace($expected.Value)) {
+  Fail 'CHECKSUM_ENTRY_MISSING' "kein Eintrag fuer $archiveName in checksums.json"
 }
+$actualZip = (Get-FileHash -LiteralPath $ElectronArchive -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($actualZip -ne ([string]$expected.Value).ToLowerInvariant()) {
+  Fail 'ELECTRON_SHA256_MISMATCH' "erwartet $($expected.Value), gefunden $actualZip"
+}
+New-Item -ItemType Directory -Force -Path $electronDir | Out-Null
+Expand-Archive -LiteralPath $ElectronArchive -DestinationPath $distDir -Force
+if (-not (Test-Path -LiteralPath (Join-Path $distDir 'electron.exe') -PathType Leaf)) {
+  Fail 'ELECTRON_EXE_MISSING' "$distDir\electron.exe"
+}
+[System.IO.File]::WriteAllText($pathTxt, 'electron.exe', (New-Object System.Text.UTF8Encoding($false)))
+
+Write-Output ''
+Write-Output 'Bootstrap abgeschlossen. Naechste Schritte (separat, nicht Teil dieses Skripts):'
+Write-Output '  1. Gepinnte Tools enroln und .local/tools.json mit absoluten Pfaden und SHA-256 schreiben.'
+Write-Output '  2. node scripts/local-tools.mjs verify'
+Write-Output '  3. npm run test:node / npm run test:python / npm run renderer:typecheck'
+exit 0
