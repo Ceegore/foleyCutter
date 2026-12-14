@@ -1,0 +1,128 @@
+"""Verwalteter Zielordner (managed) – vertikale Integrationstests.
+
+Echte Pipeline: import -> editor.commit -> review.set -> export.preview /
+export.start mit ``kind="managed"`` und ``work_root``. Kein Mocking.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+import unittest
+from pathlib import Path
+
+from test_vertical import _Base, RATE
+
+from foley_engine import delivery  # noqa: E402
+from foley_engine.manifest import MANIFEST_NAME, audio_sidecar_name  # noqa: E402
+from foley_engine.lib.contracts import sha256_file  # noqa: E402
+
+
+class TestManagedExport(_Base):
+    def _accepted(self) -> dict:
+        imp = self._import()
+        self.assertEqual(imp.get("errors", []), [])
+        dto = self._editor_commit(base_name="Klang",
+                                  start=int(RATE * 0.05),
+                                  end=int(RATE * 0.35))
+        accepted = self._accept(dto, dto["warnings"])
+        self.assertEqual(accepted["decision"], "accepted")
+        return self._detail(dto["candidate_id"])
+
+    def _roots(self, tag: str) -> tuple[Path, Path]:
+        target = self._base / f"managed-{tag}"
+        work = self._base / f"work-{tag}"
+        target.mkdir()
+        work.mkdir()
+        return target, work
+
+    def _preview(self, cid: str, target: Path, work: Path) -> dict:
+        return delivery.handle(self.project, self.tools, "export.preview", {
+            "candidate_ids": [cid],
+            "target": str(target),
+            "work_root": str(work),
+            "kind": "managed",
+            "mode": "delta",
+        })
+
+    def _start(self, cid: str, target: Path, work: Path, phash: str) -> dict:
+        return delivery.handle(self.project, self.tools, "export.start", {
+            "candidate_ids": [cid],
+            "target": str(target),
+            "work_root": str(work),
+            "kind": "managed",
+            "mode": "delta",
+            "preview_hash": phash,
+            "mutation_token": "exp-" + uuid.uuid4().hex,
+        })
+
+    def test_managed_initial_publish_then_unchanged_delta(self) -> None:
+        dto = self._accepted()
+        cid = dto["candidate_id"]
+        target, work = self._roots("happy")
+
+        pv = self._preview(cid, target, work)
+        self.assertEqual(pv["kind"], "managed")
+        self.assertEqual(len(pv["items"]), 1)
+        item = pv["items"][0]
+        self.assertEqual(item["action"], "new")
+        self.assertIsNone(item["before"])
+        self.assertEqual(pv["count"], 1)
+        self.assertEqual(pv["blocked"], [])
+
+        res = self._start(cid, target, work, pv["preview_hash"])
+        self.assertTrue(res["verified"])
+        self.assertEqual(res["count"], 1)
+        self.assertEqual(res["status"], "committed")
+
+        live_audio = target / item["name"]
+        live_side = target / audio_sidecar_name(item["name"])
+        self.assertTrue(live_audio.is_file())
+        self.assertTrue(live_side.is_file())
+        self.assertEqual(sha256_file(live_audio), item["audio_sha256"])
+        self.assertEqual(sha256_file(live_side), item["sidecar_sha256"])
+        manifest = json.loads((target / MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(len(manifest["entries"]), 1)
+        self.assertEqual(manifest["entries"][0]["name"], item["name"])
+
+        # Zweiter Lauf: identische Bytes -> keine sichtbare Aenderung.
+        pv2 = self._preview(cid, target, work)
+        self.assertEqual(pv2["count"], 0)
+        self.assertEqual(pv2["unchanged_count"], 1)
+        self.assertEqual(pv2["blocked"], [])
+        res2 = self._start(cid, target, work, pv2["preview_hash"])
+        self.assertTrue(res2["verified"])
+        self.assertEqual(res2["count"], 0)
+        self.assertEqual(res2["status"], "no_changes")
+        self.assertEqual(sha256_file(live_audio), item["audio_sha256"])
+        self.assertEqual(sha256_file(live_side), item["sidecar_sha256"])
+
+    def test_foreign_bytes_block_preview(self) -> None:
+        dto = self._accepted()
+        target, work = self._roots("foreign")
+        cid = dto["candidate_id"]
+        # Erst ermitteln, welchen Zielnamen das Delta anlegen wuerde, dann dort
+        # eine kollidierende fremde Datei platzieren (nicht im Ledger-Baseline).
+        probe = self._preview(cid, target, work)
+        self.assertEqual(len(probe["items"]), 1)
+        dest_name = probe["items"][0]["name"]
+        foreign = target / dest_name
+        foreign.write_bytes(b"not-managed-audio")
+        pv = self._preview(cid, target, work)
+        self.assertEqual(pv["count"], 0)
+        self.assertEqual(pv["eligible_count"], 0)
+        self.assertEqual(len(pv["items"]), 1)
+        self.assertEqual(pv["items"][0]["candidate_id"], cid)
+        reasons = {r["code"] for b in pv["blocked"]
+                   if b.get("candidate_id") == cid for r in b["reasons"]}
+        self.assertTrue(reasons, pv["blocked"])
+        self.assertIn("foreign_target_file", reasons)
+        with self.assertRaises(delivery.ExportError) as ctx:
+            self._start(cid, target, work, pv["preview_hash"])
+        self.assertEqual(ctx.exception.code, "NOTHING_TO_EXPORT")
+        self.assertEqual(foreign.read_bytes(), b"not-managed-audio")
+        self.assertFalse((target / MANIFEST_NAME).exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
