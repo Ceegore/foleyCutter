@@ -1,0 +1,427 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:foley:reference:format:1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "artifact_id",
+    "created_at",
+    "parent",
+    "interval",
+    "recipe",
+    "trace",
+    "tools",
+    "output",
+    "scope",
+    "technical_fingerprint",
+    "encoding"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "format-reference-v1"
+    },
+    "artifact_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "parent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "artifact_id",
+        "audio_sha256",
+        "sidecar_sha256",
+        "source_sha256",
+        "source_basename",
+        "source_stream_index",
+        "project_id",
+        "assignment_id",
+        "sample_rate",
+        "channels",
+        "frames",
+        "decode_operation_id"
+      ],
+      "properties": {
+        "artifact_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "audio_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sidecar_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "source_basename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "source_stream_index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "assignment_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "sample_rate": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "decode_operation_id": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "interval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start_frame",
+        "end_frame_exclusive"
+      ],
+      "properties": {
+        "start_frame": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "end_frame_exclusive": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "recipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "container",
+        "bits",
+        "rate",
+        "channels",
+        "dc_remove",
+        "fade_in",
+        "fade_out",
+        "safe_pre",
+        "safe_tail",
+        "mode",
+        "crossfade",
+        "peak_target_mdb"
+      ],
+      "properties": {
+        "container": {
+          "enum": [
+            "wav",
+            "flac"
+          ]
+        },
+        "bits": {
+          "enum": [
+            16,
+            24
+          ]
+        },
+        "rate": {
+          "enum": [
+            "native",
+            "48000"
+          ]
+        },
+        "channels": {
+          "enum": [
+            "native",
+            "mono"
+          ]
+        },
+        "dc_remove": {
+          "type": "boolean"
+        },
+        "fade_in": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2880000
+        },
+        "fade_out": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2880000
+        },
+        "safe_pre": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2880000
+        },
+        "safe_tail": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2880000
+        },
+        "mode": {
+          "enum": [
+            "one_shot",
+            "loop"
+          ]
+        },
+        "crossfade": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2880000
+        },
+        "peak_target_mdb": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": -60000,
+          "maximum": -3000
+        }
+      }
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "recipe_hash",
+        "operations",
+        "sample_rate",
+        "channels",
+        "frames",
+        "source_metrics",
+        "final_metrics",
+        "seam",
+        "warnings",
+        "semantic",
+        "review",
+        "pcm_sha256"
+      ],
+      "properties": {
+        "version": {
+          "const": "format-reference-v1"
+        },
+        "recipe_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 8,
+          "items": {
+            "type": "object"
+          }
+        },
+        "sample_rate": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "source_metrics": {
+          "type": "object"
+        },
+        "final_metrics": {
+          "type": "object"
+        },
+        "seam": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "uniqueItems": true
+        },
+        "semantic": {
+          "const": "not_checked"
+        },
+        "review": {
+          "const": "unreviewed"
+        },
+        "pcm_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ffmpeg_version",
+        "ffmpeg_sha256",
+        "ffprobe_sha256",
+        "numpy",
+        "scipy",
+        "recipe_code_sha256",
+        "dsp_code_sha256",
+        "adapter_sha256",
+        "python"
+      ],
+      "properties": {
+        "ffmpeg_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "ffmpeg_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "ffprobe_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "numpy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "scipy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "recipe_code_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "dsp_code_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "adapter_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "python": {
+          "type": "string"
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "filename",
+        "sha256",
+        "size_bytes",
+        "container",
+        "codec",
+        "bits",
+        "sample_rate",
+        "channels",
+        "frames"
+      ],
+      "properties": {
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "container": {
+          "enum": [
+            "wav",
+            "flac"
+          ]
+        },
+        "codec": {
+          "enum": [
+            "pcm_s16le",
+            "pcm_s24le",
+            "flac"
+          ]
+        },
+        "bits": {
+          "enum": [
+            16,
+            24
+          ]
+        },
+        "sample_rate": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "scope": {
+      "const": "reference_only_not_export_approved"
+    },
+    "technical_fingerprint": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "encoding": {
+      "type": "object"
+    }
+  }
+}
