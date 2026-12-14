@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "foley.candidate.dto",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["candidate_id", "revision_id", "state_version", "assignment_id",
+               "track_id", "start_frame", "end_frame_exclusive", "frames", "rate",
+               "name", "decision", "warnings", "artifact_id"],
+  "properties": {
+    "candidate_id": {"type": "string", "format": "uuid"},
+    "revision_id": {"type": "string", "format": "uuid"},
+    "state_version": {"type": "integer", "minimum": 0},
+    "assignment_id": {"type": "string", "format": "uuid"},
+    "track_id": {"type": "string", "format": "uuid"},
+    "start_frame": {"type": "integer", "minimum": 0},
+    "end_frame_exclusive": {"type": "integer", "minimum": 1},
+    "frames": {"type": "integer", "minimum": 1},
+    "rate": {"type": "integer", "minimum": 1},
+    "name": {"type": "string", "minLength": 1, "maxLength": 255},
+    "decision": {"type": "string",
+                  "enum": ["unreviewed", "accepted", "rejected", "deferred", "undone"]},
+    "warnings": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {"type": "string", "minLength": 1, "maxLength": 128}
+    },
+    "artifact_id": {"type": "string", "minLength": 0, "maxLength": 64},
+    "native_artifact_id": {"type": ["string", "null"]},
+    "lifecycle": {"type": "string", "enum": ["active", "retired"]},
+    "track_sample_rate": {"type": "integer", "minimum": 1},
+    "track_frames": {"type": "integer", "minimum": 0},
+    "artifact_role": {"type": ["string", "null"]},
+    "format_fingerprint": {"type": ["string", "null"]},
+    "audio_sha256": {"type": ["string", "null"]},
+    "sidecar_sha256": {"type": ["string", "null"]},
+    "proposal_id": {"type": ["string", "null"]},
+    "proposal_state": {"type": ["string", "null"]},
+    "revision_no": {"type": "integer", "minimum": 1},
+    "base_revision_id": {"type": ["string", "null"]},
+    "is_current": {"type": "boolean"},
+    "revisions": {"type": "array", "maxItems": 500, "items": {"type": "object"}}
+  }
+}

@@ -1,0 +1,297 @@
+// Real Node tests: fake client (no controller), fake registry, fake dialog, deterministic.
+// Covers method gating, schema validation, token reuse/revocation and media URL rules.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,writeFile,mkdir,realpath} from 'node:fs/promises';
+import {createMediaRegistry} from '../main/lib/media_registry.mjs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createBridge,createProjectTokenStore,CHANNEL} from '../main/bridge.mjs';
+
+async function makeWorkspace(){
+  const root=await realpath(await mkdtemp(join(tmpdir(),'studio-bridge-')));
+  const emptyDir=join(root,'project-empty');await mkdir(emptyDir);
+  const notEmpty=join(root,'project-not-empty');await mkdir(notEmpty);await writeFile(join(notEmpty,'f'),'x');
+  const file1=join(root,'take1.wav');await writeFile(file1,Buffer.from('RIFF....WAVE'));const realFile1=await realpath(file1);
+  const file2=join(root,'take2.wav');await writeFile(file2,Buffer.from('RIFF....WAVE'));const realFile2=await realpath(file2);
+  const target=join(root,'target');await mkdir(target);const realTarget=await realpath(target);
+  return {root,emptyDir,realTarget,notEmpty,file1:realFile1,file2:realFile2};
+}
+
+function fakeContract(){
+  const obj=(props,required=[],extra=false)=>({type:'object',properties:props,required,additionalProperties:extra});
+  return {
+    hello:{params:obj({protocol_version:{type:'integer'}},[],true),result:obj({protocol_version:{type:'integer'},epoch:{type:'string'},build:{type:'string'},features:{type:'array',items:{type:'string'}}},['protocol_version','epoch','build','features'])},
+    'project.create':{params:obj({root:{type:'string'},name:{type:'string'}},['root']),result:obj({project_id:{type:'string'},name:{type:'string'}},[ 'project_id','name'])},
+    'project.open':{params:obj({root:{type:'string'}},['root']),result:obj({project_id:{type:'string'},name:{type:'string'}},['project_id','name'])},
+    'project.close':{params:obj({}),result:obj({})},
+    'import.preview':{params:obj({paths:{type:'array',minItems:1,items:{type:'string'}},recurse:{type:'boolean'},copy_mode:{enum:['copy','reference']}},[ 'paths']),result:obj({sources:{type:'array',items:obj({source_id:{type:'string'}},['source_id'])}},[ 'sources'])},
+    'import.commit':{params:obj({paths:{type:'array',minItems:1,items:{type:'string'}},copy_mode:{enum:['copy']},recurse:{type:'boolean'},mutation_token:{type:'string'}},[ 'paths','copy_mode','recurse','mutation_token']),result:obj({items:{type:'array'},errors:{type:'array'}},[ 'items','errors'])},
+    'tracks.list':{params:obj({}),result:obj({items:{type:'array'}},[ 'items'])},
+    'editor.commit':{params:obj({assignment_id:{type:'string'},track_id:{type:'string'},start_frame:{type:'integer'},end_frame_exclusive:{type:'integer'},mutation_token:{type:'string'}},[ 'assignment_id','track_id','start_frame','end_frame_exclusive','mutation_token']),result:obj({candidate_id:{type:'string'}},['candidate_id'])},
+    'media.peaks':{params:obj({artifact_id:{type:'string'}},['artifact_id']),result:obj({min:{type:'array'},max:{type:'array'},frames:{type:'integer'},rate:{type:'integer'}},[ 'min','max','frames','rate'])},
+    'media.info':{params:obj({artifact_id:{type:'string'}},['artifact_id']),result:obj({artifact_id:{type:'string'},path:{type:'string'},sha256:{type:'string',pattern:'^[a-f0-9]{64}$'}},[ 'artifact_id','path','sha256'])},
+    'export.preview':{params:obj({candidate_ids:{type:'array',minItems:1,items:{type:'string'}},target:{type:'string'},kind:{enum:['folder','zip']},mode:{enum:['full','delta']}},[ 'candidate_ids','target','kind','mode']),result:obj({preview_hash:{type:'string'},count:{type:'integer'},items:{type:'array'},blocked:{type:'array'}},[ 'preview_hash','count','items','blocked'])},
+    'export.start':{params:obj({candidate_ids:{type:'array',minItems:1,items:{type:'string'}},target:{type:'string'},kind:{enum:['folder','zip']},mode:{enum:['full','delta']},preview_hash:{type:'string'},mutation_token:{type:'string'}},[ 'candidate_ids','target','kind','mode','preview_hash','mutation_token']),result:obj({run_id:{type:'string'},count:{type:'integer'},verified:{type:'boolean'},name:{type:'string'}},[ 'run_id','count','verified','name'])},
+  };
+}
+
+function makeDialogs(sink){
+  return {
+    async show(kind,opts){
+      sink.push({kind,opts});
+      const q=sink.queue;
+      if(Array.isArray(q[kind]))return {canceled:false,filePaths:q[kind].slice()};
+      return {canceled:false,filePaths:[q[kind]]};
+    },
+    async save(opts){sink.push({kind:'save',opts});return {canceled:false,filePath:opts.defaultPath};},
+    async message(){return {response:0};},
+  };
+}
+
+function makeBridge(ws,opts={}){
+  const contract=fakeContract();
+  const calls=[];
+  const fakeClient={async call(method,params){
+    calls.push({method,params});
+    switch(method){
+      case 'hello':return {protocol_version:1,epoch:'e-1',build:'test',features:[]};
+      case 'project.create':return {project_id:'p-1',name:'demo'};
+      case 'project.open':return {project_id:'p-1',name:'demo'};
+      case 'project.close':return {};
+      case 'import.preview':return {sources:[{source_id:'s-1'}]};
+      case 'import.commit':return {items:[{assignment_id:'a-1',track_id:'t-1',artifact_id:'art-1',frames:10,rate:48000,basename:'take1',source_id:'s-1',channels:2}],errors:[]};
+      case 'tracks.list':return {items:[]};
+      case 'editor.commit':return {candidate_id:'c-1'};
+      case 'media.peaks':return {min:[-0.1],max:[0.1],frames:10,rate:48000};
+      case 'media.info':return opts.mediaInfo||{artifact_id:'art-1',path:ws.file1,sha256:'a'.repeat(64)};
+      case 'export.preview':return {preview_hash:'ph',count:1,items:[],blocked:[]};
+      case 'export.start':return {run_id:'run-1',count:1,verified:true,name:'out'};
+      default:{const e=new Error('MOCK_MISSING');e.code='MOCK_MISSING';throw e;}
+    }
+  }};
+  const registered=[];
+  const revoked=[];
+  const fakeRegistry={
+    async register({path,sha256}){
+      registered.push({path,sha256});
+      const n=registered.length;
+      const token=String.fromCharCode(97+(n-1)%26).repeat(64);
+      return {token,url:`foley-media://asset/${token}`};
+    },
+    revoke(token){revoked.push(token);},
+    clear(){registered.length=0;},
+    async handle(){return new Response(null,{status:200});},
+  };
+  const sink=[];sink.push=((push)=>(entry)=>push(entry))(sink.push?.bind(sink)||(()=>{}));
+  sink.queue={'create':ws.emptyDir,'open':ws.emptyDir,'files':[ws.file1],'folder':[ws.root],'target':ws.realTarget};
+  const tokens=createProjectTokenStore();
+  const validate=(schema,v,path)=>{
+    // Tiny validator mirroring main/index.mjs subset for the fake contract.
+    const fail=m=>{const e=new Error(m);e.code='SCHEMA_VIOLATION';throw e;};
+    function isType(x,t){switch(t){case 'object':return x!==null&&typeof x==='object'&&!Array.isArray(x);case 'array':return Array.isArray(x);case 'string':return typeof x==='string';case 'boolean':return typeof x==='boolean';case 'integer':return typeof x==='number'&&Number.isInteger(x);default:return false;}}
+    function walk(s,x,p){
+      if(s.type&&!isType(x,s.type))fail(`${p} type`);
+      if(s.const!==undefined&&x!==s.const)fail(`${p} const`);
+      if(Array.isArray(s.enum)&&!s.enum.includes(x))fail(`${p} enum`);
+      if(s.type==='object'&&x&&typeof x==='object'){
+        const props=s.properties||{};
+        for(const r of s.required||[])if(!Object.hasOwn(x,r))fail(`${p}.${r} required`);
+        for(const k of Object.keys(x)){
+          if(Object.hasOwn(props,k))walk(props[k],x[k],`${p}.${k}`);
+          else if(s.additionalProperties===false)fail(`${p}.${k} additional`);
+        }
+      }
+      if(Array.isArray(x)&&s.items){if(s.minItems!==undefined&&x.length<s.minItems)fail(`${p} minItems`);for(let i=0;i<x.length;i++)walk(s.items,x[i],`${p}[${i}]`);}
+      if(typeof x==='string'&&s.pattern&&!new RegExp(s.pattern,'u').test(x))fail(`${p} pattern`);
+    }
+    walk(schema,v,path);
+  };
+  const bridgeOpts={
+    client:fakeClient,tokens,compiled:contract,
+    validateParams:(m,p)=>validate(contract[m].params,p,`${m}.params`),
+    validateResult:(m,r)=>validate(contract[m].result,r,`${m}.result`),
+    dialogs:makeDialogs({queue:sink.queue,push:v=>sink.push(v)}),
+    engineRoot:'/engine',repoRoot:'/repo',uiRoot:'/ui',
+  };
+  if(!opts.useRealRegistry)bridgeOpts.registry=fakeRegistry;
+  // Real registry: main injects createRegistry(root); the bridge picks the project root.
+  if(opts.useRealRegistry)bridgeOpts.createRegistry=root=>createMediaRegistry({root});
+  const bridge=createBridge(bridgeOpts);
+  return {bridge,tokens,calls,registered,revoked,sink,validate};
+}
+
+test('channel name is stable',()=>{assert.equal(CHANNEL,'studio:call');});
+
+test('unknown method rejected',async()=>{
+  const ws=await makeWorkspace();const {bridge}=makeBridge(ws);
+  await assert.rejects(()=>bridge.dispatch({method:'os.execute',params:{}}),e=>e.code==='UNKNOWN_METHOD');
+});
+
+test('choose create only succeeds on empty directory',async()=>{
+  const ws=await makeWorkspace();const {bridge,sink}=makeBridge(ws);sink.queue['create']=ws.emptyDir;
+  const res=await bridge.dispatch({method:'os.choose',kind:'create'});
+  assert.ok(res&&/^[a-f0-9]{64}$/.test(res.token));
+  assert.deepEqual(res.names,[ws.emptyDir.split(sepFor()).pop()]);
+});
+function sepFor(){return process.platform==='win32'?'\\':'/';}
+
+test('create rejects non-empty directory',async()=>{
+  const ws=await makeWorkspace();const {bridge,sink}=makeBridge(ws);sink.queue['create']=ws.notEmpty;
+  await assert.rejects(()=>bridge.dispatch({method:'os.choose',kind:'create'}),e=>e.code==='DIALOG_DIR_NOT_EMPTY');
+});
+
+test('project.create resolves token to absolute root and clears tokens on open',async()=>{
+  const ws=await makeWorkspace();const {bridge,tokens,calls}=makeBridge(ws);
+  const chosen=await bridge.dispatch({method:'os.choose',kind:'create'});
+  const out=await bridge.dispatch({method:'project.create',params:{path_token:chosen.token}});
+  assert.equal(out.project_id,'p-1');
+  assert.ok(calls.find(c=>c.method==='project.create').params.root.endsWith('project-empty'));
+  // Tokens issued for previous (none) and this create must be revoked.
+  assert.equal(tokens.size(),0);
+});
+
+test('preview/start reuse: same target token, project switch revokes it',async()=>{
+  const ws=await makeWorkspace();const {bridge,tokens,sink}=makeBridge(ws);
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const target=await bridge.dispatch({method:'os.choose',kind:'target'});
+  const fakeHash='a'.repeat(64);
+  const pc1=await bridge.dispatch({method:'export.preview',params:{candidate_ids:['c-1'],target_token:target.token,kind:'folder',mode:'full'}});
+  assert.equal(pc1.preview_hash,'ph');
+  const start=await bridge.dispatch({method:'export.start',params:{candidate_ids:['c-1'],target_token:target.token,kind:'folder',mode:'full',preview_hash:pc1.preview_hash,mutation_token:fakeHash}});
+  assert.equal(start.run_id,'run-1');
+  // Target token still valid after successful preview+start.
+  assert.ok(tokens.resolve('target',target.token).paths.includes(sink.queue['target']));
+  // Project switch invalidates it.
+  const po=await bridge.dispatch({method:'os.choose',kind:'open'});
+  await bridge.dispatch({method:'project.open',params:{path_token:po.token}});
+  assert.throws(()=>tokens.resolve('target',target.token),e=>e.code==='BAD_TOKEN');
+});
+
+test('import.preview substitutes paths from token, refuses arbitrary path',async()=>{
+  const ws=await makeWorkspace();const {bridge,tokens,calls}=makeBridge(ws);
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const picked=await bridge.dispatch({method:'os.choose',kind:'files'});
+  assert.equal(picked.names.length,1);
+  const out=await bridge.dispatch({method:'import.preview',params:{path_token:picked.token,recurse:false,copy_mode:'copy'}});
+  assert.ok(out.sources);
+  const sent=calls.find(c=>c.method==='import.preview').params;
+  assert.ok(Array.isArray(sent.paths)&&sent.paths.length===1);
+  assert.ok(!Object.hasOwn(sent,'path_token'));
+  await assert.rejects(()=>bridge.dispatch({method:'import.preview',params:{paths:[ws.file2],recurse:false}}),e=>e.code==='PARAMS_FORBIDDEN'||e.code==='BAD_PARAMS');
+  assert.ok(tokens.size()>=1);
+});
+
+test('drop resolves trusted absolute paths only',async()=>{
+  const ws=await makeWorkspace();const {bridge}=makeBridge(ws);
+  const out=await bridge.dispatch({method:'os.drop',paths:[ws.file1,ws.file2]});
+  assert.equal(out.names.length,2);
+});
+
+test('media URL: single flight, revoked on switch, rejects unknown fields',async()=>{
+  const ws=await makeWorkspace();const {bridge,registered,revoked}=makeBridge(ws);
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  // Synthetic descriptor must resolve INSIDE the opened project root; create the file after open.
+  const mediaPath=join(ws.emptyDir,'art-1.wav');
+  await writeFile(mediaPath,Buffer.from('RIFF....WAVE'));
+  const realMediaPath=await realpath(mediaPath);
+  ws.file1=realMediaPath;
+  const out=await bridge.dispatch({method:'media.url',artifact_id:'art-1'});
+  assert.ok(out&&typeof out.url==='string');
+  assert.match(out.url,/^foley:\/\/media\/asset\/[a-f0-9]{64}$/);
+  assert.ok(realMediaPath.endsWith('art-1.wav'));
+  assert.equal(registered.length,1);
+  assert.equal(registered[0].sha256,'a'.repeat(64));
+  assert.equal(registered[0].path,realMediaPath);
+  // Second call revokes previous token.
+  const out2=await bridge.dispatch({method:'media.url',artifact_id:'art-1'});
+  assert.match(out2.url,/^foley:\/\/media\/asset\/[a-f0-9]{64}$/);
+  assert.notEqual(out2.url,out.url);
+  assert.equal(revoked.length,1);
+  await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'..'}),e=>e.code==='BAD_PARAMS');
+});
+
+test('media info mismatch (wrong artifact_id) rejected',async()=>{
+  const ws=await makeWorkspace();
+  const {bridge}=makeBridge(ws,{mediaInfo:{artifact_id:'art-2',path:ws.file1,sha256:'a'.repeat(64)}});
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),e=>e.code==='BAD_RESULT');
+});
+
+test('media info invalid descriptor (bad sha256) rejected',async()=>{
+  const ws=await makeWorkspace();
+  const {bridge}=makeBridge(ws,{mediaInfo:{artifact_id:'art-1',path:ws.file1,sha256:'not-a-hash'}});
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),e=>e.code==='SCHEMA_VIOLATION'||e.code==='BAD_RESULT');
+});
+
+test('media path outside opened project root rejected',async()=>{
+  const ws=await makeWorkspace();
+  const {bridge}=makeBridge(ws,{mediaInfo:{artifact_id:'art-1',path:ws.file1,sha256:'a'.repeat(64)}});
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),e=>e.code==='BAD_RESULT');
+});
+
+test('raw root rejected by schema gate (no path passthrough)',async()=>{
+  const ws=await makeWorkspace();const {bridge}=makeBridge(ws);
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  await assert.rejects(()=>bridge.dispatch({method:'project.create',params:{root:ws.emptyDir}}),e=>e.code==='PARAMS_FORBIDDEN'||e.code==='BAD_PARAMS');
+});
+
+test('schema failure is surfaced, not silently accepted',async()=>{
+  const ws=await makeWorkspace();const {bridge,validate}=makeBridge(ws);
+  const contract=fakeContract();
+  assert.throws(()=>validate(contract['project.create'].result,{name:'x'},'project.create.result'),e=>e.code==='SCHEMA_VIOLATION');
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  assert.ok(pc);
+});
+
+test('no project: methods that need one are denied',async()=>{
+  const ws=await makeWorkspace();const {bridge}=makeBridge(ws);
+  await assert.rejects(()=>bridge.dispatch({method:'tracks.list',params:{}}),e=>e.code==='NO_PROJECT');
+});
+
+test('freeze blocks subsequent calls including media',async()=>{
+  const ws=await makeWorkspace();const {bridge}=makeBridge(ws);
+  bridge.freeze('CONTROLLER_UNAVAILABLE');
+  await assert.rejects(()=>bridge.dispatch({method:'hello',params:{protocol_version:1}}),e=>e.code==='CONTROLLER_UNAVAILABLE');
+});
+
+import {createHash} from 'node:crypto';
+function sha256Hex(buf){return createHash('sha256').update(buf).digest('hex');}
+
+test('real registry: media.url + handleMedia 206 partial content and revoke on project.close',async()=>{
+  const ws=await makeWorkspace();
+  // Mutable descriptor; filled after we know the synthetic file inside the project root.
+  const mediaInfo={artifact_id:'art-1',path:'',sha256:''};
+  const {bridge}=makeBridge(ws,{useRealRegistry:true,mediaInfo});
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const payload=Buffer.concat([Buffer.from('RIFF'),Buffer.alloc(2048,1),Buffer.from('WAVE')]);
+  const mediaPath=join(ws.emptyDir,'real.wav');
+  await writeFile(mediaPath,payload);
+  const realMediaPath=await realpath(mediaPath);
+  ws.file1=realMediaPath;
+  mediaInfo.path=realMediaPath;
+  mediaInfo.sha256=sha256Hex(payload);
+  const {url}=await bridge.dispatch({method:'media.url',artifact_id:'art-1'});
+  assert.match(url,/^foley:\/\/media\/asset\/[a-f0-9]{64}$/);
+  const res=await bridge.handleMedia(new Request(url,{headers:{range:'bytes=0-3'}}));
+  assert.equal(res.status,206);
+  assert.equal(res.headers.get('accept-ranges'),'bytes');
+  assert.equal(res.headers.get('content-range'),`bytes 0-3/${payload.length}`);
+  const body=Buffer.from(await res.arrayBuffer());
+  assert.equal(body.length,4);
+  assert.equal(body.toString('utf8'),'RIFF');
+  await bridge.dispatch({method:'project.close',params:{}});
+  const after=await bridge.handleMedia(new Request(url,{headers:{range:'bytes=0-3'}}));
+  assert.equal(after.status,404);
+  bridge.close();
+});

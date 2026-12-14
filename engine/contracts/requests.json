@@ -1,0 +1,367 @@
+{
+  "request.parse": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/request.parse:params",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "input": {"type": ["object", "string", "null"]},
+        "json": {"type": ["string", "null"], "maxLength": 4194304}
+      },
+      "oneOf": [
+        {"required": ["input"]},
+        {"required": ["json"]}
+      ]
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/request.parse:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "catalog_hash", "rows", "warnings"],
+      "properties": {
+        "source": {"type": "string", "enum": ["json", "txt"]},
+        "catalog_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "rows": {
+          "type": "array", "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["external_key", "base_name", "label", "filename",
+                         "expected_count", "scope", "loop", "source_names",
+                         "target_description", "prompt", "parser_rule",
+                         "input_hash"],
+            "properties": {
+              "external_key": {"type": "string", "minLength": 1, "maxLength": 128},
+              "base_name": {"type": "string", "minLength": 1, "maxLength": 200},
+              "label": {"type": "string", "minLength": 1, "maxLength": 200},
+              "filename": {"type": ["string", "null"], "maxLength": 512},
+              "expected_count": {"type": ["integer", "null"], "minimum": 1,
+                                  "maximum": 100000},
+              "scope": {"type": "string", "enum": ["request", "source"]},
+              "loop": {"type": "boolean"},
+              "source_names": {"type": "array", "maxItems": 1000,
+                                "items": {"type": "string", "minLength": 1,
+                                          "maxLength": 512}},
+              "target_description": {"type": ["string", "null"], "maxLength": 8192},
+              "prompt": {"type": ["string", "null"]},
+              "parser_rule": {"type": "string", "enum": [
+                "structured", "prompt_hint", "label"
+              ]},
+              "input_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            }
+          }
+        },
+        "warnings": {
+          "type": "array", "maxItems": 2000,
+          "items": {"type": "string", "minLength": 1, "maxLength": 128}
+        }
+      }
+    }
+  },
+  "request.commit": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/request.commit:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expected_catalog_hash", "mutation_token"],
+      "properties": {
+        "input": {"type": ["object", "string", "null"]},
+        "json": {"type": ["string", "null"], "maxLength": 4194304},
+        "expected_catalog_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "confirmed_warnings": {"type": "boolean"},
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      },
+      "oneOf": [
+        {"required": ["input"]},
+        {"required": ["json"]}
+      ]
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/request.commit:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["catalog_hash", "changed"],
+      "properties": {
+        "catalog_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "changed": {
+          "type": "array", "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["external_key", "revision", "request_id", "changed"],
+            "properties": {
+              "external_key": {"type": "string", "minLength": 1, "maxLength": 128},
+              "revision": {"type": "integer", "minimum": 1},
+              "request_id": {"type": "string", "format": "uuid"},
+              "changed": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "request.assign": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/request.assign:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alias_id", "expected_state_version", "preview_hash",
+                   "mutation_token"],
+      "properties": {
+        "alias_id": {"type": "string", "format": "uuid"},
+        "request_external_key": {"type": ["string", "null"], "maxLength": 128},
+        "expected_state_version": {"type": "integer", "minimum": 0},
+        "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/request.assign:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assignment_id", "preview_hash"],
+      "properties": {
+        "assignment_id": {"type": "string", "format": "uuid"},
+        "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  },
+  "request.bulk_assign": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/request.bulk_assign:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "preview_hash", "mutation_token"],
+      "properties": {
+        "items": {
+          "type": "array", "minItems": 1, "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["alias_id", "request_external_key",
+                         "expected_state_version"],
+            "properties": {
+              "alias_id": {"type": "string", "format": "uuid"},
+              "request_external_key": {"type": ["string", "null"], "maxLength": 128},
+              "expected_state_version": {"type": "integer", "minimum": 0}
+            }
+          }
+        },
+        "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "allow_unassigned": {"type": "boolean"},
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/request.bulk_assign:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applied", "count", "preview_hash"],
+      "properties": {
+        "applied": {
+          "type": "array", "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["assignment_id", "alias_id"],
+            "properties": {
+              "assignment_id": {"type": "string", "format": "uuid"},
+              "alias_id": {"type": "string", "format": "uuid"},
+              "request_external_key": {"type": ["string", "null"], "maxLength": 128}
+            }
+          }
+        },
+        "count": {"type": "integer", "minimum": 1},
+        "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  },
+  "request.list": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/request.list:params",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+        "offset": {"type": "integer", "minimum": 0}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/request.list:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "total", "limit", "offset", "mapping",
+                   "catalog_hash"],
+      "properties": {
+        "items": {
+          "type": "array", "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["request_id", "external_key", "revision", "label",
+                         "base_name", "expected_count", "scope", "counts",
+                         "missing", "surplus"],
+            "properties": {
+              "request_id": {"type": "string", "format": "uuid"},
+              "external_key": {"type": "string", "minLength": 1, "maxLength": 128},
+              "revision": {"type": "integer", "minimum": 1},
+              "label": {"type": "string", "minLength": 1, "maxLength": 200},
+              "base_name": {"type": "string", "minLength": 1, "maxLength": 200},
+              "expected_count": {"type": ["integer", "null"], "minimum": 1,
+                                  "maximum": 100000},
+              "scope": {"type": "string", "enum": ["request", "source"]},
+              "counts": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["active", "accepted", "rejected", "open",
+                             "deferred", "export_ready"],
+                "properties": {
+                  "active": {"type": "integer", "minimum": 0},
+                  "accepted": {"type": "integer", "minimum": 0},
+                  "rejected": {"type": "integer", "minimum": 0},
+                  "open": {"type": "integer", "minimum": 0},
+                  "deferred": {"type": "integer", "minimum": 0},
+                  "export_ready": {"type": "integer", "minimum": 0}
+                }
+              },
+              "missing": {"type": ["integer", "null"], "minimum": 0},
+              "surplus": {"type": ["integer", "null"], "minimum": 0}
+            }
+          }
+        },
+        "total": {"type": "integer", "minimum": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+        "offset": {"type": "integer", "minimum": 0},
+        "mapping": {
+          "type": "array", "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["alias_id", "source_sha256", "basename", "rule",
+                         "request_external_key", "request_id", "request_revision",
+                         "options", "status"],
+            "properties": {
+              "alias_id": {"type": "string", "format": "uuid"},
+              "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "basename": {"type": "string", "minLength": 1, "maxLength": 255},
+              "rule": {"type": "string",
+                        "enum": ["manual", "source_name", "stem", "unresolved"]},
+              "request_external_key": {"type": ["string", "null"]},
+              "request_id": {"type": ["string", "null"], "format": "uuid"},
+              "request_revision": {"type": ["integer", "null"], "minimum": 1},
+              "options": {"type": "array", "maxItems": 200,
+                          "items": {"type": "string", "minLength": 1, "maxLength": 128}},
+              "status": {"type": "string",
+                          "enum": ["matched", "ambiguous", "unassigned"]}
+            }
+          }
+        },
+        "catalog_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  },
+  "naming.preview": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/naming.preview:params",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prefix": {"type": ["string", "null"], "maxLength": 120},
+        "candidate_ids": {
+          "type": ["array", "null"], "maxItems": 200,
+          "items": {"type": "string", "format": "uuid"}
+        }
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/naming.preview:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prefix", "preview_hash", "items"],
+      "properties": {
+        "prefix": {"type": "string", "maxLength": 120},
+        "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "items": {
+          "type": "array", "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["candidate_id", "current_state_version", "namespace",
+                         "variant_no", "current_stem", "proposed_name"],
+            "properties": {
+              "candidate_id": {"type": "string", "format": "uuid"},
+              "current_state_version": {"type": "integer", "minimum": 0},
+              "namespace": {"type": "string", "minLength": 1, "maxLength": 256},
+              "variant_no": {"type": "integer", "minimum": 1},
+              "current_stem": {"type": "string", "minLength": 1, "maxLength": 200},
+              "proposed_name": {"type": "string", "minLength": 1, "maxLength": 255}
+            }
+          }
+        }
+      }
+    }
+  },
+  "naming.apply": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/naming.apply:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["preview_hash", "items", "mutation_token"],
+      "properties": {
+        "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "items": {
+          "type": "array", "minItems": 1, "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["candidate_id", "expected_state_version",
+                         "proposed_name"],
+            "properties": {
+              "candidate_id": {"type": "string", "format": "uuid"},
+              "expected_state_version": {"type": "integer", "minimum": 0},
+              "proposed_name": {"type": "string", "minLength": 1, "maxLength": 255}
+            }
+          }
+        },
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/naming.apply:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["committed", "count"],
+      "properties": {
+        "committed": {
+          "type": "array", "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["candidate_id", "name"],
+            "properties": {
+              "candidate_id": {"type": "string", "format": "uuid"},
+              "name": {"type": "string", "minLength": 1, "maxLength": 255}
+            }
+          }
+        },
+        "count": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}
+
+

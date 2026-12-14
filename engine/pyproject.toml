@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "foley-engine"
+version = "0.1.0"
+description = "Foley Sound Studio Controller (Python)."
+requires-python = ">=3.12,<3.14"
+license = {text = "UNLICENSED"}
+readme = "README.md"
+authors = [{name = "Foley Sound Studio"}]
+dependencies = [
+    "jsonschema>=4.22,<5",
+    "numpy>=1.26,<3",
+    "scipy>=1.11,<2",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<9"]
+
+[tool.setuptools]
+package-dir = {"" = "."}
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["foley_engine*"]
+
+[tool.setuptools.package-data]
+foley_engine = [
+    "migrations/*.sql",
+    "lib/*.py",
+]
+
+[tool.setuptools.include-package-data]
+foley_engine = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -24,7 +24,6 @@ const CSP_POLICY = [
   "connect-src 'self'",
   "worker-src 'self' blob:",
   "form-action 'none'",
-  "frame-ancestors 'none'",
   "base-uri 'none'",
 ].join('; ');
 

@@ -1,0 +1,1039 @@
+{
+  "hello": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/hello:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol_version"],
+      "properties": {
+        "protocol_version": {"type": "integer", "minimum": 1}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/hello:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["protocol_version", "epoch", "build", "features"],
+      "properties": {
+        "protocol_version": {"type": "integer", "minimum": 1},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 32},
+        "build": {"type": "string", "minLength": 1, "maxLength": 128},
+        "features": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {"type": "string", "minLength": 1, "maxLength": 64}
+        }
+      }
+    }
+  },
+  "doctor": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/doctor:params",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/doctor:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "checks"],
+      "properties": {
+        "ok": {"type": "boolean"},
+        "checks": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "status", "detail"],
+            "properties": {
+              "code": {"type": "string", "minLength": 1, "maxLength": 64},
+              "status": {"type": "string", "enum": ["ok", "fail", "warn"]},
+              "detail": {"type": "string", "maxLength": 256}
+            }
+          }
+        }
+      }
+    }
+  },
+  "get_state": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/get_state:params",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/get_state:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "project"],
+      "properties": {
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 32},
+        "project": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["project_id", "root_name", "schema_version"],
+              "properties": {
+                "project_id": {"type": "string", "format": "uuid"},
+                "root_name": {"type": "string", "minLength": 1, "maxLength": 200},
+                "schema_version": {"type": "integer", "minimum": 1}
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "project.create": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/project.create:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root"],
+      "properties": {
+        "root": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "name": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/project.create:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_id", "name", "epoch", "schema_version"],
+      "properties": {
+        "project_id": {"type": "string", "format": "uuid"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 200},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 32},
+        "schema_version": {"type": "integer", "minimum": 1}
+      }
+    }
+  },
+  "project.open": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/project.open:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root"],
+      "properties": {
+        "root": {"type": "string", "minLength": 1, "maxLength": 4096}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/project.open:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_id", "name", "epoch", "schema_version"],
+      "properties": {
+        "project_id": {"type": "string", "format": "uuid"},
+        "name": {"type": "string", "minLength": 0, "maxLength": 200},
+        "epoch": {"type": "string", "minLength": 1, "maxLength": 32},
+        "schema_version": {"type": "integer", "minimum": 1}
+      }
+    }
+  },
+  "project.close": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/project.close:params",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/project.close:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project_id", "closed"],
+      "properties": {
+        "project_id": {"oneOf": [{"type": "string", "format": "uuid"}, {"type": "null"}]},
+        "closed": {"type": "boolean"}
+      }
+    }
+  },
+  "shutdown": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/shutdown:params",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/shutdown:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok"],
+      "properties": {"ok": {"type": "boolean"}}
+    }
+  },
+  "import.preview": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/import.preview:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["paths"],
+      "properties": {
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {"type": "string", "minLength": 1, "maxLength": 4096}
+        },
+        "recurse": {"type": "boolean"},
+        "stream_index": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/import.preview:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "errors"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["basename", "size_bytes"],
+            "properties": {
+              "basename": {"type": "string", "minLength": 1, "maxLength": 255},
+              "size_bytes": {"type": "integer", "minimum": 0}
+            }
+          }
+        },
+        "errors": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["basename", "code"],
+            "properties": {
+              "basename": {"type": "string", "maxLength": 255},
+              "code": {"type": "string", "minLength": 1, "maxLength": 64}
+            }
+          }
+        }
+      }
+    }
+  },
+  "import.commit": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/import.commit:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["paths", "mutation_token"],
+      "properties": {
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {"type": "string", "minLength": 1, "maxLength": 4096}
+        },
+        "recurse": {"type": "boolean"},
+        "copy_mode": {"type": "string", "enum": ["copy", "reference"]},
+        "stream_index": {"type": ["integer", "null"], "minimum": 0},
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/import.commit:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "errors"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["assignment_id", "track_id", "artifact_id", "frames", "rate",
+                         "basename", "source_id", "channels"],
+            "properties": {
+              "assignment_id": {"type": "string", "format": "uuid"},
+              "track_id": {"type": "string", "format": "uuid"},
+              "artifact_id": {"type": "string", "format": "uuid"},
+              "frames": {"type": "integer", "minimum": 0},
+              "rate": {"type": "integer", "minimum": 1},
+              "channels": {"type": "integer", "minimum": 1, "maximum": 32},
+              "basename": {"type": "string", "minLength": 1, "maxLength": 255},
+              "source_id": {"type": "string", "format": "uuid"}
+            }
+          }
+        },
+        "errors": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["basename", "code"],
+            "properties": {
+              "basename": {"type": "string", "maxLength": 255},
+              "code": {"type": "string", "minLength": 1, "maxLength": 64}
+            }
+          }
+        }
+      }
+    }
+  },
+  "tracks.list": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/tracks.list:params",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
+        "offset": {"type": "integer", "minimum": 0}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/tracks.list:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "limit", "offset"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["assignment_id", "track_id", "artifact_id", "frames", "rate",
+                         "basename", "source_id", "channels"],
+            "properties": {
+              "assignment_id": {"type": "string", "format": "uuid"},
+              "track_id": {"type": "string", "format": "uuid"},
+              "artifact_id": {"type": "string", "format": "uuid"},
+              "frames": {"type": "integer", "minimum": 0},
+              "rate": {"type": "integer", "minimum": 1},
+              "channels": {"type": "integer", "minimum": 1, "maximum": 32},
+              "basename": {"type": "string", "minLength": 1, "maxLength": 255},
+              "source_id": {"type": "string", "format": "uuid"}
+            }
+          }
+        },
+        "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
+        "offset": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "editor.commit": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/editor.commit:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assignment_id", "track_id", "start_frame", "end_frame_exclusive",
+                   "mutation_token"],
+      "properties": {
+        "assignment_id": {"type": "string", "format": "uuid"},
+        "track_id": {"type": "string", "format": "uuid"},
+        "start_frame": {"type": "integer", "minimum": 0},
+        "end_frame_exclusive": {"type": "integer", "minimum": 1},
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200},
+        "prefix": {"type": ["string", "null"], "maxLength": 120},
+        "base_name": {"type": "string", "minLength": 1, "maxLength": 120},
+        "candidate_id": {"type": ["string", "null"], "format": "uuid"},
+        "base_revision_id": {"type": ["string", "null"], "format": "uuid"},
+        "expected_state_version": {"type": ["integer", "null"], "minimum": 0},
+        "mode": {"type": "string", "enum": ["new", "existing"]},
+        "origin": {"type": "string",
+                    "enum": ["auto", "editor", "ml", "loop", "import", "reanalyze", "manual"]},
+        "recipe": {"type": ["object", "null"]}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/editor.commit:result",
+      "$ref": "#/$defs/foley.candidate.dto"
+    }
+  },
+  "proposal.list": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/proposal.list:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id"],
+      "properties": {
+        "candidate_id": {"type": "string", "format": "uuid"}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/proposal.list:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "current_revision_id", "state_version", "proposals"],
+      "properties": {
+        "candidate_id": {"type": "string", "format": "uuid"},
+        "current_revision_id": {"type": ["string", "null"], "format": "uuid"},
+        "state_version": {"type": "integer", "minimum": 0},
+        "proposals": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {"$ref": "foley.candidate.dto"}
+        }
+      }
+    }
+  },
+  "proposal.adopt": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/proposal.adopt:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposal_id", "expected_state_version", "mutation_token"],
+      "properties": {
+        "proposal_id": {"type": "string", "format": "uuid"},
+        "expected_state_version": {"type": "integer", "minimum": 0},
+        "decision": {"type": ["string", "null"],
+                      "enum": ["accepted", "rejected", "deferred", null]},
+        "ack": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {"type": "string", "minLength": 1, "maxLength": 128}
+        },
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/proposal.adopt:result",
+      "$ref": "#/$defs/foley.candidate.dto"
+    }
+  },
+  "proposal.dismiss": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/proposal.dismiss:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposal_id", "expected_state_version", "mutation_token"],
+      "properties": {
+        "proposal_id": {"type": "string", "format": "uuid"},
+        "expected_state_version": {"type": "integer", "minimum": 0},
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/proposal.dismiss:result",
+      "$ref": "#/$defs/foley.candidate.dto"
+    }
+  },
+  "candidates.list": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/candidates.list:params",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+        "offset": {"type": "integer", "minimum": 0},
+        "assignment_id": {"type": ["string", "null"], "format": "uuid"},
+        "batch_id": {"type": ["string", "null"], "format": "uuid"},
+        "decision": {"type": ["string", "null"],
+                      "enum": ["accepted", "rejected", "deferred", "unreviewed", "undone", null]},
+        "search": {"type": ["string", "null"], "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/candidates.list:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "total"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {"$ref": "foley.candidate.dto"}
+        },
+        "total": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "candidates.detail": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/candidates.detail:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id"],
+      "properties": {
+        "candidate_id": {"type": "string", "format": "uuid"}
+      }
+    },
+    "result": {
+      "allOf": [
+        {"$schema": "https://json-schema.org/draft/2020-12/schema",
+         "$id": "foley.rpc/candidates.detail:result",
+         "$ref": "foley.candidate.dto"},
+        {
+          "type": "object",
+          "required": ["revisions"],
+          "properties": {
+            "revisions": {
+              "type": "array",
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["revision_id", "revision_no", "origin",
+                             "start_frame", "end_frame_exclusive", "current", "decision"],
+                "properties": {
+                  "revision_id": {"type": "string", "format": "uuid"},
+                  "revision_no": {"type": "integer", "minimum": 1},
+                  "origin": {"type": "string",
+                              "enum": ["auto", "editor", "ml", "loop", "import",
+                                        "reanalyze", "manual"]},
+                  "start_frame": {"type": "integer", "minimum": 0},
+                  "end_frame_exclusive": {"type": "integer", "minimum": 1},
+                  "current": {"type": "boolean"},
+                  "decision": {"type": "string",
+                                "enum": ["accepted", "rejected", "unreviewed", "undone"]}
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "media.info": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/media.info:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_id"],
+      "properties": {
+        "artifact_id": {"type": "string", "format": "uuid"}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/media.info:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_id", "path", "sha256"],
+      "properties": {
+        "artifact_id": {"type": "string", "format": "uuid"},
+        "path": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "size_bytes": {"type": "integer", "minimum": 0},
+        "relative_audio_path": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "artifact_role": {"type": "string", "minLength": 1, "maxLength": 64}
+      }
+    }
+  },
+  "media.peaks": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/media.peaks:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_id", "start_frame", "end_frame_exclusive"],
+      "properties": {
+        "artifact_id": {"type": "string", "format": "uuid"},
+        "start_frame": {"type": "integer", "minimum": 0},
+        "end_frame_exclusive": {"type": "integer", "minimum": 1},
+        "bins": {"type": "integer", "minimum": 1, "maximum": 4096}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/media.peaks:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_id", "start_frame", "end_frame_exclusive", "frames", "rate",
+                   "channels", "bins", "min", "max", "bin_starts", "bin_ends"],
+      "properties": {
+        "artifact_id": {"type": "string", "format": "uuid"},
+        "start_frame": {"type": "integer", "minimum": 0},
+        "end_frame_exclusive": {"type": "integer", "minimum": 1},
+        "frames": {"type": "integer", "minimum": 0},
+        "rate": {"type": "integer", "minimum": 1},
+        "channels": {"type": "integer", "minimum": 1, "maximum": 32},
+        "bins": {"type": "integer", "minimum": 1, "maximum": 4096},
+        "min": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {"type": "number", "minimum": -2.0, "maximum": 2.0}
+        },
+        "max": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {"type": "number", "minimum": -2.0, "maximum": 2.0}
+        },
+        "bin_starts": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {"type": "integer", "minimum": 0}
+        },
+        "bin_ends": {
+          "type": "array",
+          "maxItems": 4096,
+          "items": {"type": "integer", "minimum": 0}
+        }
+      }
+    }
+  },
+  "editor.save_draft": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/editor.save_draft:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assignment_id", "track_id", "start_frame", "end_frame_exclusive",
+                   "expected_state_version", "mutation_token"],
+      "properties": {
+        "assignment_id": {"type": "string", "format": "uuid"},
+        "candidate_id": {"type": ["string", "null"], "format": "uuid"},
+        "base_revision_id": {"type": ["string", "null"], "format": "uuid"},
+        "track_id": {"type": "string", "format": "uuid"},
+        "start_frame": {"type": "integer", "minimum": 0},
+        "end_frame_exclusive": {"type": "integer", "minimum": 1},
+        "loop": {"type": ["object", "null"]},
+        "expected_state_version": {"type": "integer", "minimum": 0},
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/editor.save_draft:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["draft_id", "assignment_id", "track_id", "start_frame",
+                   "end_frame_exclusive", "state_version"],
+      "properties": {
+        "draft_id": {"type": "string", "format": "uuid"},
+        "assignment_id": {"type": "string", "format": "uuid"},
+        "candidate_id": {"type": ["string", "null"], "format": "uuid"},
+        "base_revision_id": {"type": ["string", "null"], "format": "uuid"},
+        "track_id": {"type": "string", "format": "uuid"},
+        "start_frame": {"type": "integer", "minimum": 0},
+        "end_frame_exclusive": {"type": "integer", "minimum": 1},
+        "loop": {"type": ["object", "array", "null"]},
+        "state_version": {"type": "integer", "minimum": 1}
+      }
+    }
+  },
+  "editor.get_draft": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/editor.get_draft:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assignment_id"],
+      "properties": {
+        "assignment_id": {"type": "string", "format": "uuid"},
+        "candidate_id": {"type": ["string", "null"], "format": "uuid"}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/editor.get_draft:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["draft"],
+      "properties": {
+        "draft": {"oneOf": [{"type": "null"}, {"type": "object"}]}
+      }
+    }
+  },
+  "editor.reset": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/editor.reset:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["assignment_id", "expected_state_version", "mutation_token"],
+      "properties": {
+        "assignment_id": {"type": "string", "format": "uuid"},
+        "candidate_id": {"type": ["string", "null"], "format": "uuid"},
+        "expected_state_version": {"type": "integer", "minimum": 0},
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/editor.reset:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["draft_id", "deleted"],
+      "properties": {
+        "draft_id": {"type": "string", "format": "uuid"},
+        "deleted": {"type": "boolean"}
+      }
+    }
+  },
+  "review.set": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/review.set:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "revision_id", "expected_state_version",
+                   "decision", "mutation_token"],
+      "properties": {
+        "candidate_id": {"type": "string", "format": "uuid"},
+        "revision_id": {"type": "string", "format": "uuid"},
+        "expected_state_version": {"type": "integer", "minimum": 0},
+        "decision": {"type": "string", "enum": ["accepted", "rejected", "deferred"]},
+        "ack": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {"type": "string", "minLength": 1, "maxLength": 128}
+        },
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/review.set:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision_id", "decision_no", "decision", "revision_id",
+                   "candidate_id", "state_version", "qc_hash",
+                   "hard_ids", "reviewable_ids"],
+      "properties": {
+        "decision_id": {"type": "string", "format": "uuid"},
+        "decision_no": {"type": "integer", "minimum": 1},
+        "decision": {"type": "string", "enum": ["accepted", "rejected", "deferred"]},
+        "revision_id": {"type": "string", "format": "uuid"},
+        "candidate_id": {"type": "string", "format": "uuid"},
+        "ack": {"type": "array", "maxItems": 500,
+                "items": {"type": "string", "minLength": 1, "maxLength": 128}},
+        "state_version": {"type": "integer", "minimum": 1},
+        "qc_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "hard_ids": {"type": "array", "maxItems": 500,
+                      "items": {"type": "string", "minLength": 1, "maxLength": 128}},
+        "reviewable_ids": {"type": "array", "maxItems": 500,
+                            "items": {"type": "string", "minLength": 1, "maxLength": 128}}
+      }
+    }
+  },
+  "review.bulk": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/review.bulk:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "mutation_token"],
+      "properties": {
+        "kind": {"type": "string", "minLength": 1, "maxLength": 64},
+        "scope_snapshot": {"type": ["array", "null"], "maxItems": 200},
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["candidate_id", "revision_id", "expected_state_version", "decision"],
+            "properties": {
+              "candidate_id": {"type": "string", "format": "uuid"},
+              "revision_id": {"type": "string", "format": "uuid"},
+              "expected_state_version": {"type": "integer", "minimum": 0},
+              "decision": {"type": "string",
+                            "enum": ["accepted", "rejected", "deferred"]},
+              "ack": {
+                "type": "array",
+                "maxItems": 500,
+                "items": {"type": "string", "minLength": 1, "maxLength": 128}
+              }
+            }
+          }
+        },
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/review.bulk:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action_id", "results", "counts", "applied_ids"],
+      "properties": {
+        "action_id": {"type": ["string", "null"], "format": "uuid"},
+        "results": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {"type": "object"}
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["applied", "skipped", "conflict", "total"],
+          "properties": {
+            "applied": {"type": "integer", "minimum": 0},
+            "skipped": {"type": "integer", "minimum": 0},
+            "conflict": {"type": "integer", "minimum": 0},
+            "total": {"type": "integer", "minimum": 0}
+          }
+        },
+        "applied_ids": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["candidate_id", "revision_id", "decision_id"],
+            "properties": {
+              "candidate_id": {"type": "string", "format": "uuid"},
+              "revision_id": {"type": "string", "format": "uuid"},
+              "decision_id": {"type": "string", "format": "uuid"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "review.undo": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/review.undo:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action_id", "candidate_id", "expected_state_version",
+                   "mutation_token"],
+      "properties": {
+        "action_id": {"type": "string", "format": "uuid"},
+        "candidate_id": {"type": "string", "format": "uuid"},
+        "expected_state_version": {"type": "integer", "minimum": 0},
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/review.undo:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision_id", "decision_no", "decision", "revision_id",
+                   "candidate_id", "state_version"],
+      "properties": {
+        "decision_id": {"type": "string", "format": "uuid"},
+        "decision_no": {"type": "integer", "minimum": 1},
+        "decision": {"type": "string", "enum": ["undone"]},
+        "revision_id": {"type": "string", "format": "uuid"},
+        "candidate_id": {"type": "string", "format": "uuid"},
+        "state_version": {"type": "integer", "minimum": 1},
+        "previous_decision": {"type": "string",
+                               "enum": ["accepted", "rejected", "deferred", "unreviewed"]},
+        "previous_decision_no": {"type": "integer", "minimum": 1}
+      }
+    }
+  },
+  "review.action": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/review.action:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action_id"],
+      "properties": {
+        "action_id": {"type": "string", "format": "uuid"},
+        "offset": {"type": "integer", "minimum": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/review.action:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action_id", "kind", "created_at", "scope", "items", "total",
+                   "before_total", "next_offset"],
+      "properties": {
+        "action_id": {"type": "string", "format": "uuid"},
+        "kind": {"type": "string", "minLength": 1, "maxLength": 64},
+        "created_at": {"type": "string", "minLength": 1, "maxLength": 64},
+        "scope": {"type": "string", "minLength": 0, "maxLength": 262144},
+        "items": {"type": "array", "maxItems": 200, "items": {"type": "object"}},
+        "total": {"type": "integer", "minimum": 0},
+        "before_total": {"type": "integer", "minimum": 0},
+        "next_offset": {"type": ["integer", "null"], "minimum": 0}
+      }
+    }
+  },
+  "export.preview": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/export.preview:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_ids", "target", "kind", "mode"],
+      "properties": {
+        "candidate_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {"type": "string", "format": "uuid"}
+        },
+        "target": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "kind": {"type": "string", "enum": ["folder", "zip", "managed"]},
+        "mode": {"type": "string", "enum": ["full", "delta"]},
+        "work_root": {"type": ["string", "null"], "minLength": 1, "maxLength": 4096}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/export.preview:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["preview_hash", "count", "items", "blocked", "kind", "mode",
+                   "target_token", "logical_target_id", "would_create",
+                   "unchanged_count", "eligible_count", "selected_count"],
+      "properties": {
+        "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "count": {"type": "integer", "minimum": 0},
+        "items": {"type": "array", "maxItems": 200, "items": {"type": "object"}},
+        "blocked": {"type": "array", "maxItems": 200, "items": {"type": "object"}},
+        "kind": {"type": "string", "enum": ["folder", "zip", "managed"]},
+        "mode": {"type": "string", "enum": ["full", "delta"]},
+        "target_token": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "logical_target_id": {"type": "string", "minLength": 1, "maxLength": 128},
+        "would_create": {"type": "string", "minLength": 1, "maxLength": 128},
+        "unchanged_count": {"type": "integer", "minimum": 0},
+        "eligible_count": {"type": "integer", "minimum": 0},
+        "selected_count": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "export.start": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/export.start:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_ids", "target", "kind", "mode", "preview_hash",
+                   "mutation_token"],
+      "properties": {
+        "candidate_ids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {"type": "string", "format": "uuid"}
+        },
+        "target": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "kind": {"type": "string", "enum": ["folder", "zip", "managed"]},
+        "mode": {"type": "string", "enum": ["full", "delta"]},
+        "work_root": {"type": ["string", "null"], "minLength": 1, "maxLength": 4096},
+        "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/export.start:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "count", "verified", "name", "status"],
+      "properties": {
+        "run_id": {"type": ["string", "null"], "format": "uuid"},
+        "count": {"type": "integer", "minimum": 0},
+        "verified": {"type": "boolean"},
+        "name": {"type": ["string", "null"], "minLength": 1, "maxLength": 255},
+        "status": {"type": "string", "enum": ["ok", "no_changes"]}
+      }
+    }
+  },
+  "export.verify": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/export.verify:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "maxLength": 4096}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/export.verify:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "issues"],
+      "properties": {
+        "status": {"type": "string", "enum": ["ok", "invalid"]},
+        "path_type": {"type": ["string", "null"], "enum": ["folder", "zip", "managed", null]},
+        "run_id": {"type": ["string", "null"], "format": "uuid"},
+        "entries": {"type": "integer", "minimum": 0},
+        "issues": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "required": ["code"],
+            "properties": {
+              "code": {"type": "string", "minLength": 1, "maxLength": 128},
+              "name": {"type": "string", "minLength": 1, "maxLength": 255}
+            }
+          }
+        }
+      }
+    }
+  },
+  "export.recover": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/export.recover:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "action", "mutation_token"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["folder", "zip", "managed"]},
+        "target": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "work_root": {"type": ["string", "null"], "minLength": 1, "maxLength": 4096},
+        "action": {"type": "string", "enum": ["finish", "rollback"]},
+        "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/export.recover:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "kind", "target", "action", "recovered", "entries", "status"],
+      "properties": {
+        "run_id": {"type": ["string", "null"], "format": "uuid"},
+        "kind": {"type": "string", "enum": ["folder", "zip", "managed"]},
+        "target": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "action": {"type": "string", "enum": ["finish", "rollback"]},
+        "recovered": {"type": "boolean"},
+        "entries": {"type": "integer", "minimum": 0},
+        "status": {"type": "string", "enum": ["ok", "no_changes", "invalid"]}
+      }
+    }
+  }
+}

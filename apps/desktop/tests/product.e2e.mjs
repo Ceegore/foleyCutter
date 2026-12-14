@@ -1,0 +1,392 @@
+// Produkt-E2E: echter Renderer ueber gepinnte Electron-Instanz, echter Controller.
+// Isolation: eindeutiges --user-data-dir unter .local/e2e-<unique>. Synthetische
+// nicht-musikalische Noise-Foley-MKV via lokales gepinntes ffmpeg. Dialoge werden
+// ausschliesslich im Testmain ersetzt; keine Produktmodifikation. Keine stillen Mocks.
+
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join, resolve, dirname, basename} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {randomUUID} from 'node:crypto';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = resolve(HERE, '..', '..', '..');
+
+function log(step, extra) {
+  let tail = '';
+  try { tail = extra === undefined ? '' : ' ' + JSON.stringify(extra); } catch { tail = ''; }
+  process.stderr.write(`[e2e ${new Date().toISOString()}] ${step}${tail}\n`);
+}
+function toolPath(name) {
+  const file = join(REPO, '.local', 'tools.json');
+  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  const hit = raw[name] || (raw.tools && raw.tools[name]);
+  const p = (hit && (hit.path || hit.exe)) || '';
+  if (typeof p !== 'string' || !p) throw new Error(`tools.json: ${name}.path fehlt`);
+  return resolve(REPO, p);
+}
+function ffmpegFixture(ffmpeg, target) {
+  // Geseedetes rosa Rauschen, transienter Hochpass, kein Musikmuster, kein Ton.
+  const graph = '[1:a]highpass=f=250,volume=0.15[out]';
+  const res = spawnSync(ffmpeg, ['-hide_banner',
+    '-f','lavfi','-i','color=c=black:s=320x240:r=25:d=1',
+    '-f','lavfi','-i','anoisesrc=color=pink:duration=1:sample_rate=48000:amplitude=0.15:seed=9',
+    '-filter_complex', graph, '-map','0:v','-map','[out]',
+    '-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-pix_fmt','yuv420p',
+    '-c:a','pcm_s16le','-ar','48000','-ac','2','-shortest', target,
+  ], {cwd: REPO, encoding: 'utf8', shell: false, windowsHide: true});
+  if (res.error) throw new Error(`ffmpeg spawn: ${res.error.code || res.error.message}`);
+  if (res.status !== 0) throw new Error(`ffmpeg exit=${res.status} stderr=${(res.stderr || '').slice(-2000)}`);
+  const st = statSync(target);
+  if (!st.isFile() || st.size < 1024) throw new Error(`Fixture zu klein: ${st.size}`);
+}
+function listFiles(dir) {
+  const out = [];
+  const walk = (d) => {
+    for (const e of readdirSync(d, {withFileTypes: true})) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p); else if (e.isFile()) out.push(p);
+    }
+  };
+  walk(dir);
+  return out;
+}
+function waitFor(fn, {timeoutMs = 10000, intervalMs = 100, label = 'wait'} = {}) {
+  return new Promise((res, rej) => {
+    const t0 = Date.now();
+    let inFlight = false;
+    const tick = () => {
+      if (inFlight) {
+        setTimeout(tick, intervalMs);
+        return;
+      }
+      inFlight = true;
+      Promise.resolve()
+        .then(() => fn())
+        .then((v) => {
+          inFlight = false;
+          if (v) { res(v); return; }
+          if (Date.now() - t0 > timeoutMs) { rej(new Error(`${label} Zeitueberschreitung (${timeoutMs} ms)`)); return; }
+          setTimeout(tick, intervalMs);
+        })
+        .catch((e) => {
+          inFlight = false;
+          rej(e);
+        });
+    };
+    tick();
+  });
+}
+
+const INTERACTION_MS = 15000;
+const HEAVY_MS = 35000;
+
+async function waitOrError(page, locator, {timeoutMs = INTERACTION_MS, label = 'Selektor'} = {}) {
+  const errorLoc = page.locator('.inline-error[role="alert"]');
+  const deadline = Date.now() + timeoutMs;
+  let lastError = null;
+  let settle = () => {};
+  const outcome = new Promise((resolveOutcome) => {
+    settle = resolveOutcome;
+  });
+  let done = false;
+  const finish = (v) => {
+    if (done) return;
+    done = true;
+    settle(v);
+  };
+  const timer = setTimeout(() => finish({kind: 'timeout'}), timeoutMs);
+  const pollInterval = setInterval(async () => {
+    if (done) return;
+    try {
+      const n = await errorLoc.count();
+      if (n === 0) return;
+      const txt = await errorLoc.first().innerText();
+      if (txt) finish({kind: 'error', txt});
+    } catch {
+      /* keep polling until timeout */
+    }
+  }, 150);
+  locator.waitFor({state: 'visible', timeout: timeoutMs}).then(() => finish({kind: 'ok'})).catch((e) => {
+    lastError = e;
+    finish({kind: 'timeout'});
+  });
+  const result = await outcome;
+  clearTimeout(timer);
+  clearInterval(pollInterval);
+  if (result.kind === 'error') {
+    throw new Error(`${label}: Renderer meldet Inline-Fehler: ${result.txt.trim().slice(0, 300)}`);
+  }
+  if (result.kind === 'timeout') {
+    throw new Error(`${label}: Selektor nicht sichtbar innerhalb ${timeoutMs} ms${lastError ? ` (${String(lastError.message || lastError).slice(0, 200)})` : ''} (nach ${Math.max(0, deadline - Date.now())} ms Restzeit)`);
+  }
+}
+
+test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000}, async (t) => {
+  const ffmpeg = toolPath('ffmpeg');
+  const electronExe = resolve(REPO, 'node_modules', 'electron', 'dist', 'electron.exe');
+  assert.equal(existsSync(electronExe), true, `Electron fehlt: ${electronExe}`);
+  assert.equal(existsSync(join(REPO, 'apps', 'desktop', 'main', 'index.mjs')), true, 'Main fehlt');
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8);
+  const runRoot = join(REPO, '.local', `e2e-${stamp}`);
+  const dirs = {
+    run: runRoot,
+    userData: join(runRoot, 'userdata'),
+    project: join(runRoot, 'project'),
+    input: join(runRoot, 'input'),
+    export: join(runRoot, 'export'),
+    shots: join(runRoot, 'shots'),
+    logs: join(runRoot, 'logs'),
+  };
+  for (const p of Object.values(dirs)) mkdirSync(p, {recursive: true});
+  const fixture = join(dirs.input, 'foley-noise.mkv');
+  ffmpegFixture(ffmpeg, fixture);
+  log('run', {root: runRoot, fixture});
+
+  const pageErrors = [];
+  let app;
+  let page;
+  let failure = null;
+  let failureShot = null;
+  const stepOutcomes = [];
+  const recordStep = (name, outcome) => {
+    stepOutcomes.push({name, outcome, at: new Date().toISOString()});
+  };
+  try {
+    const {_electron: electron} = await import('playwright-core');
+    app = await electron.launch({
+      executablePath: electronExe,
+      cwd: REPO,
+      args: ['.', `--user-data-dir=${dirs.userData}`, '--disable-gpu'],
+      env: {...process.env, FOLEY_E2E: '1', FOLEY_E2E_RUN_DIR: runRoot, FOLEY_E2E_NO_TELEMETRY: '1'},
+      timeout: 60000,
+    });
+    await app.evaluate(({dialog}, payload) => {
+      const queue = payload.queue;
+      const original = dialog.showOpenDialog.bind(dialog);
+      dialog.showOpenDialog = async (...args) => {
+        const next = queue.shift();
+        if (!next) return original(...args);
+        return {canceled: false, filePaths: next.paths};
+      };
+      globalThis.__e2eQueue = queue;
+    }, {queue: [{paths: [dirs.project]}, {paths: [fixture]}, {paths: [dirs.export]}]});
+
+    page = await app.firstWindow({timeout: 60000});
+    page.on('pageerror', (e) => {
+      pageErrors.push({kind: 'pageerror', message: String(e?.message || e)});
+      log('pageerror', {message: String(e?.message || e)});
+    });
+    page.on('console', (m) => {
+      if (m.type() === 'error') {
+        pageErrors.push({kind: 'console', message: m.text()});
+        log('console-error', {message: m.text()});
+      }
+    });
+
+    // Beobachte HTMLMediaElement.play ohne Wiedergabe zu verfaelschen oder stummzuschalten.
+    // new Audio() erzeugt ein nicht angehaengtes Element; daher Referenz merken.
+    await page.evaluate(() => {
+      const proto = HTMLMediaElement.prototype;
+      const orig = proto.play;
+      globalThis.__e2ePlayCalls = 0;
+      globalThis.__e2eAudio = null;
+      proto.play = function patched(...a) {
+        globalThis.__e2ePlayCalls += 1;
+        if (!globalThis.__e2eAudio) globalThis.__e2eAudio = this;
+        return orig.apply(this, a);
+      };
+    });
+
+    await page.screenshot({path: join(dirs.shots, '00-splash.png'), fullPage: true});
+    recordStep('splash', 'ok');
+
+    await waitOrError(page, page.getByTestId('project-create'), {timeoutMs: INTERACTION_MS, label: 'project-create'});
+    await page.getByTestId('project-create').click();
+    recordStep('project-create', 'ok');
+    await waitOrError(page, page.getByTestId('import-files'), {timeoutMs: INTERACTION_MS, label: 'import-files'});
+    await page.screenshot({path: join(dirs.shots, '01-start.png'), fullPage: true});
+    recordStep('01-start', 'ok');
+
+    await page.getByTestId('import-files').click();
+    await waitOrError(page, page.locator('.source-row').first(), {timeoutMs: HEAVY_MS, label: 'source-row nach Import'});
+    recordStep('import-files', 'ok');
+    // Erst nachdem die Wellenform-Peaks geladen sind, ist der Editor wirklich bereit.
+    await waitFor(async () => {
+      const busy = await page.locator('.wavehost .busybar, .wavehost [role="progressbar"], .wavehost .busy').count().catch(() => 0);
+      const errs = await page.locator('.wavehost .inline-error').count().catch(() => 0);
+      if (errs > 0) {
+        const t = await page.locator('.wavehost .inline-error').first().innerText().catch(() => '');
+        throw new Error(`Wellenform-Fehler: ${t.trim().slice(0, 300)}`);
+      }
+      const probe = await page.evaluate(() => {
+        const el = document.querySelector('.wavehost');
+        if (!el) return {missing: 'kein wavehost'};
+        const deepQuery = (root, selector) => {
+          if (!root) return null;
+          const direct = root.querySelector ? root.querySelector(selector) : null;
+          if (direct) return direct;
+          const nodes = root.querySelectorAll ? root.querySelectorAll('*') : [];
+          for (const node of nodes) {
+            if (node.shadowRoot) {
+              const hit = deepQuery(node.shadowRoot, selector);
+              if (hit) return hit;
+            }
+          }
+          return null;
+        };
+        const surface = deepQuery(el, 'svg path, svg polyline, canvas');
+        const text = (el.innerText || el.textContent || '') + ' ' + (deepQuery(el, ':scope')?.textContent || '');
+        const loading = /Wellenform wird geladen/i.test(text);
+        return {hasSurface: !!surface, loading};
+      });
+      if (probe.missing) throw new Error(probe.missing);
+      if (busy > 0 || probe.loading) return false;
+      return probe.hasSurface;
+    }, {timeoutMs: HEAVY_MS, intervalMs: 150, label: 'Wellenform-Peaks geladen'});
+    recordStep('peaks', 'ok');
+    await page.screenshot({path: join(dirs.shots, '02-editor.png'), fullPage: true});
+
+    // Render: Der Editor uebernimmt ohne Auswahl den Track als Vollauswahl; sonst meldet
+    // die Render-Schaltflaeche einen echten Controller-Fehler.
+    await waitOrError(page, page.getByTestId('render'), {timeoutMs: INTERACTION_MS, label: 'render'});
+    // Ohne vorherige Wahl setzt der Editor eine Vollauswahl ueber den ganzen Track.
+    await waitFor(async () => {
+      const enabled = await page.getByTestId('render').isEnabled();
+      return enabled ? true : false;
+    }, {timeoutMs: INTERACTION_MS, intervalMs: 150, label: 'Render auswaehlbar (Vollauswahl)'});
+    await page.getByTestId('render').click();
+    recordStep('render-click', 'ok');
+    await waitOrError(page, page.locator('.candidate-row').first(), {timeoutMs: HEAVY_MS, label: 'candidate-row nach Render'});
+    await page.locator('.candidate-row').first().click();
+    recordStep('render', 'ok');
+    await page.screenshot({path: join(dirs.shots, '03-render.png'), fullPage: true});
+
+    // Echte Wiedergabe: Quelle hoeren, aktuellen Zeitfortschritt am Audio-Element lesen.
+    // Das Element stammt aus new Audio() und ist nicht am DOM angehaengt.
+    await page.getByTestId('play').click();
+    await waitFor(() => page.evaluate(() => !!globalThis.__e2eAudio), {timeoutMs: INTERACTION_MS, label: 'Audio-Element erfasst'});
+    const t0 = await waitFor(() => page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      if (!el) return false;
+      const dur = Number(el.duration);
+      const ready = Number(el.readyState) >= 1;
+      if (!ready || !Number.isFinite(dur) || dur <= 0) return false;
+      return {t: Number(el.currentTime) || 0, dur, paused: !!el.paused};
+    }), {timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Audio-Metadaten (HAVE_METADATA)'});
+    assert.ok(t0 && t0.dur > 0, 'Audio-Dauer unbekannt');
+    await waitFor(async () => {
+      const m = await page.evaluate(() => {
+        const el = globalThis.__e2eAudio;
+        return {t: Number(el.currentTime) || 0, ended: !!el.ended};
+      });
+      return m && (m.t > t0.t + 0.05 || m.ended) ? m : false;
+    }, {timeoutMs: INTERACTION_MS, intervalMs: 80, label: 'Wiedergabefortschritt'});
+    const playCalls = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+    assert.ok(playCalls >= 1, 'HTMLMediaElement.play wurde nicht aufgerufen');
+    const timeline = await page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      return {t: Number(el.currentTime) || 0, dur: Number(el.duration) || 0, src: el.currentSrc || el.src};
+    });
+    assert.ok(timeline.dur > 0 && timeline.t > t0.t, 'Echte Medienspur ohne Fortschritt');
+    log('audio', {before: t0.t, after: timeline.t, duration: timeline.dur, playCalls});
+
+    // Warnungen (falls vorhanden) ehrlich bestaetigen; Accept nur ohne Blockade.
+    // Die Checkboxen sind die einzige Bestaetigung — es wird genau der aktuelle UI-Zustand geprueft.
+    const ackBoxes = await page.locator('input[data-testid^="ack-"]').all();
+    recordStep('ack-count', String(ackBoxes.length));
+    for (const cb of ackBoxes) {
+      if (!(await cb.isChecked())) await cb.check();
+    }
+    for (const cb of ackBoxes) {
+      assert.equal(await cb.isChecked(), true, 'Warnung nicht bestaetigt: ' + (await cb.getAttribute('data-testid')));
+    }
+    await waitOrError(page, page.getByTestId('accept'), {timeoutMs: INTERACTION_MS, label: 'accept'});
+    assert.equal(await page.getByTestId('accept').isEnabled(), true, 'Accept blockiert: Warnungen fehlen?');
+    await page.getByTestId('accept').click();
+    recordStep('accept', 'ok');
+
+    // Export: Dialog liefert Zielordner, Vorschau, dann Bestaetigung.
+    await waitOrError(page, page.getByTestId('export'), {timeoutMs: INTERACTION_MS, label: 'export'});
+    assert.equal(await page.getByTestId('export').isEnabled(), true, 'Export blockiert: keine akzeptierte Variante?');
+    await page.getByTestId('export').click();
+    await waitOrError(page, page.locator('.modal'), {timeoutMs: INTERACTION_MS, label: 'Export-Dialog'});
+    await page.getByRole('button', {name: 'Ziel wählen', exact: true}).click();
+    await waitFor(async () => {
+      const txt = await page.locator('.modal .field__path').first().innerText();
+      return txt && !/Noch nicht gewählt/i.test(txt) ? txt : false;
+    }, {timeoutMs: INTERACTION_MS, label: 'Ziel gewaehlt'});
+    await page.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await waitOrError(page, page.locator('.preview-list'), {timeoutMs: HEAVY_MS, label: 'Export-Vorschau'});
+    const previewHash = await page.locator('.preview-list__hash').innerText();
+    assert.ok(/Hash [0-9a-f]{12}/.test(previewHash), `Vorschau-Hash fehlt: ${previewHash}`);
+    await waitOrError(page, page.getByTestId('confirm-export'), {timeoutMs: INTERACTION_MS, label: 'confirm-export'});
+    assert.equal(await page.getByTestId('confirm-export').isEnabled(), true, 'Export-Bestaetigung blockiert');
+    await page.getByTestId('confirm-export').click();
+    await waitOrError(page, page.locator('.inline-success').first(), {timeoutMs: HEAVY_MS, label: 'Export-Erfolg'});
+    const successText = await page.locator('.inline-success').first().innerText();
+    assert.ok(/Export/.test(successText), `Export-Erfolgstext unerwartet: ${successText}`);
+    recordStep('export-success', successText.trim().slice(0, 200));
+    await page.screenshot({path: join(dirs.shots, '04-export.png'), fullPage: true});
+
+    const wavs = await waitFor(() => {
+      const list = listFiles(dirs.export).filter((p) => p.toLowerCase().endsWith('.wav'));
+      return list.length >= 1 ? list : false;
+    }, {timeoutMs: HEAVY_MS, intervalMs: 200, label: 'Export-WAV'});
+    for (const wav of wavs) {
+      const buf = readFileSync(wav);
+      assert.ok(buf.length >= 44, `WAV zu klein: ${wav}`);
+      assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF', `RIFF fehlt: ${wav}`);
+      assert.equal(buf.subarray(8, 12).toString('ascii'), 'WAVE', `WAVE fehlt: ${wav}`);
+    }
+    log('export', {count: wavs.length, base: wavs.map((p) => basename(p))});
+
+    // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
+    const active = await page.locator('.candidate-row.is-active').count();
+    assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');
+
+    const fatal = pageErrors.filter((e) => !/NotAllowedError|play\(\) request|interrupted by a call/i.test(e.message));
+    assert.deepEqual(fatal, [], 'Renderer-Fehler: ' + JSON.stringify(fatal));
+    log('screenshots', {dir: dirs.shots});
+    log('pageerrors', {dir: dirs.logs, list: pageErrors});
+  } catch (e) {
+    failure = e;
+    // Sofortiger Screenshot + begrenzter Seitentext + pageErrors fuer ehrliche Fehlerdiagnose.
+    if (page) {
+      try {
+        failureShot = join(dirs.shots, '99-failure.png');
+        await page.screenshot({path: failureShot, fullPage: true});
+      } catch (shotErr) {
+        log('failure-shot-fehler', {message: String(shotErr?.message || shotErr)});
+      }
+      try {
+        const bodyText = await page.evaluate(() => (document.body && document.body.innerText) || '');
+        const bounded = bodyText.slice(0, 1300);
+        log('failure-body', {length: bodyText.length, text: bounded});
+        writeFileSync(join(dirs.logs, 'failure-body.txt'), bounded);
+      } catch (bodyErr) {
+        log('failure-body-fehler', {message: String(bodyErr?.message || bodyErr)});
+      }
+      log('failure-pageerrors', {list: pageErrors});
+    }
+    log('failure-steps', {steps: stepOutcomes});
+    if (pageErrors.length > 0) {
+      log('renderer-errors-waehrend-fehlers', {count: pageErrors.length, list: pageErrors});
+    }
+    throw e;
+  } finally {
+    try { writeFileSync(join(dirs.logs, 'pageerrors.json'), JSON.stringify(pageErrors, null, 2)); } catch { /* ignore */ }
+    try { writeFileSync(join(dirs.logs, 'steps.json'), JSON.stringify(stepOutcomes, null, 2)); } catch { /* ignore */ }
+    if (app) {
+      try { await app.close(); } catch (err) {
+        log('close-fallback', {message: String(err?.message || err)});
+        try { app.process()?.kill('SIGKILL'); } catch { /* ignore */ }
+      }
+    }
+    log('artefakte', {runRoot, shots: dirs.shots, logs: dirs.logs, failure: failure ? String(failure.message || failure) : null, failureShot, steps: stepOutcomes.length, pageErrorCount: pageErrors.length});
+  }
+});
