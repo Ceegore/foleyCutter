@@ -601,6 +601,42 @@ def _run_migrations(conn: sqlite3.Connection) -> None:
         _write_tx(conn, lambda c: c.execute(f"PRAGMA user_version={SCHEMA_VERSION}"))
     elif current != SCHEMA_VERSION:
         raise StoreError("SCHEMA_MISMATCH", f"DB-Version {current} != {SCHEMA_VERSION}")
+    # Additive Requests-Spalten ausserhalb der user_version-Achse, idempotent
+    # und in eigener Transaktion. Bestandsdaten bleiben unveraendert; neue
+    # DBs erhalten die Spalten direkt nach 001.
+    _apply_requests_additive(conn)
+
+
+def _apply_requests_additive(conn: sqlite3.Connection) -> None:
+    """Idempotente additive Migration ``requests.sql`` (keine user_version)."""
+    pending: list[str] = []
+    specs = (
+        ("request", "mapping_rule", "TEXT"),
+        ("request", "input_json", "TEXT"),
+        ("request", "input_hash", "TEXT"),
+        ("request", "source_names_json", "TEXT"),
+        ("request", "scope", "TEXT"),
+        ("assignment", "request_generation", "INTEGER"),
+    )
+    for table, column, sqltype in specs:
+        if not _has_column(conn, table, column):
+            pending.append(f"ALTER TABLE {table} ADD COLUMN {column} {sqltype}")
+    if not pending:
+        return
+
+    def _apply(c: sqlite3.Connection) -> None:
+        for stmt in pending:
+            c.execute(stmt)
+
+    _write_tx(conn, _apply)
+
+
+def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:
+    for row in conn.execute(f"PRAGMA table_info({table})").fetchall():
+        name = row[1] if not hasattr(row, "keys") else row["name"]
+        if name == column:
+            return True
+    return False
 
 
 def _apply_script(conn: sqlite3.Connection, name: str) -> None:
