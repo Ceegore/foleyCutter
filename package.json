@@ -1,0 +1,37 @@
+{
+  "name": "foley-sound-studio",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lokales Foley Sound Studio",
+  "main": "apps/desktop/main/index.mjs",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "tools:verify": "node scripts/local-tools.mjs verify",
+    "tools:show": "node scripts/local-tools.mjs show",
+    "renderer:build": "vite build --config apps/desktop/vite.config.ts",
+    "renderer:typecheck": "tsc --noEmit -p apps/desktop/tsconfig.json",
+    "test:node": "node --test apps/desktop/tests/*.test.mjs",
+    "test:python": "node scripts/local-tools.mjs run-python -- -m pytest -c engine/pyproject.toml engine/tests scripts/test_toolchain.py",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "@vitejs/plugin-react": "5.1.1",
+    "ajv": "8.17.1",
+    "electron": "43.2.0",
+    "playwright-core": "1.56.1",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
+    "typescript": "5.9.3",
+    "unified": "11.0.5",
+    "vite": "7.1.12",
+    "wavesurfer.js": "7.11.1"
+  }
+}

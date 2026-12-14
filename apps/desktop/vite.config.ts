@@ -1,0 +1,69 @@
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
+import react from '@vitejs/plugin-react';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, 'renderer');
+const outDir = resolve(here, 'dist');
+const entry = resolve(root, 'index.html');
+
+/**
+ * Strikte Produktions-CSP für das Renderer-Bundle. Medien laufen ausschließlich
+ * über den in der Main registrierten `app://`-Handler; `connect-src` bleibt auf
+ * denselben Ursprung beschränkt, damit keine Telemetrie oder Remote-RPC möglich
+ * ist. `dev:build` (nicht dev:serve) bleibt bewusst eng.
+ */
+const CSP_POLICY = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "media-src 'self' app: foley:",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+].join('; ');
+
+function cspPlugin(): Plugin {
+  return {
+    name: 'foley-strict-csp',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return html.replace(
+        /<meta\s+http-equiv="Content-Security-Policy"[^>]*>\s*/i,
+        '',
+      ).replace(
+        /<head>/i,
+        `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP_POLICY}" />`,
+      );
+    },
+  };
+}
+
+export default defineConfig({
+  root,
+  base: './',
+  plugins: [react(), cspPlugin()],
+  build: {
+    outDir,
+    emptyOutDir: true,
+    target: 'chrome120',
+    sourcemap: false,
+    rollupOptions: {
+      input: entry,
+      output: {
+        entryFileNames: 'assets/[name]-[hash].js',
+        chunkFileNames: 'assets/[name]-[hash].js',
+        assetFileNames: 'assets/[name]-[hash][extname]',
+      },
+    },
+  },
+  server: {
+    strictPort: true,
+    host: '127.0.0.1',
+  },
+});

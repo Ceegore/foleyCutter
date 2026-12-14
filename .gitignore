@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node / Electron
+node_modules/
+out/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Lokale, maschinenabhängige Konfiguration und Belege (nie committen)
+.local/
+reports/
+*.log
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Nutzermedien / Laufzeitdaten (Sicherheitsnetz; Projekte liegen außerhalb des Repos)
+*.wav
+*.mp4
+*.mov
+*.mkv

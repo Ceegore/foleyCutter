@@ -1,0 +1,31 @@
+# Architekturentscheidungen (ADR)
+
+Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Auswirkung.
+
+## ADR-001 Electron + React/TS/Vite + Python-Controller
+
+- Status: akzeptiert (P0a-Grundlage)
+- Kontext: Lokales Windows-Tool, kein Netz, ein Projekt gleichzeitig, SQLite bleibt in einer Hand.
+- Entscheidung: Ein Electron-Prozess (Main/Preload/Renderer), ein Python-Controller mit SQLite, FFmpeg/FFprobe als lokale Unterprozesse. Kein HTTP/RPC-Server, keine zweite GUI, keine DB in Node.
+- Auswirkung: Renderer ist untrusted UI; Node validiert IPC und Tokens; Python ist autoritativ für Zustand, Audio, Provenance, Export. Paket-/Build-Optionen (Electron-Forge o.ä.) werden erst nach realem P0b-Fenster festgelegt.
+
+## ADR-002 Flaches Repo statt Monorepo
+
+- Status: akzeptiert
+- Kontext: Ein Produkt, ein Release, keine getrennten Workspaces nötig.
+- Entscheidung: Root-`package.json` (Electron 43.2.0, ESM-Main `.mjs`, Preload `.cjs`, React/TS-Vite-Renderer), Python-Paket unter `engine/foley_engine` mit Start `python -m foley_engine` aus `engine`.
+- Auswirkung: Kein npm-Workspaces-Mechanismus, keine gespiegelten Vertragsquellen. Skripte und Python-Engine bleiben getrennt einbindbar (Dev-Tools via `scripts/`, Produktvia `engine/src`-Pfadregel sobald Packaging entschieden ist).
+
+## ADR-003 P0a-Werkzeugbündelung in `scripts/toolchain.py` und `scripts/doctor.ps1`
+
+- Status: akzeptiert
+- Kontext: P0a muss Werkzeugpin-Kandidat erzeugen, Hashes/SQLite-Gate prüfen und Beobachtungen als Report speichern, ohne echte Lizenz-/Produktabnahme zu erzeugen. Das Vorgehen muss ohne Adminrechte, ohne Netz, ohne Installation und ohne Drive-by-Shell ausführbar sein.
+- Entscheidung:
+  - `scripts/toolchain.py` bietet `enroll`, `verify` und `report` mit fester Argumentliste (argparse), ausschließlich absoluten Pfaden, festen Beobachtungsargumenten je Werkzeug und Timeouts.
+  - Auf Windows: ausschließlich `.exe`; Symlinks/Reparse-Points für Werkzeugpfade werden abgelehnt.
+  - Enrollment erzeugt `.local/tools.json` exklusiv (`xb`), enthält absolute Pfade und SHA-256. `verify` prüft Pfade, Hashes und SQLite- sowie FFmpeg-Buildconfigs gegen die Enrollment-Datei.
+  - SQLite-Gate blockiert, wenn die geladene SQLite-Version nicht in einem WAL-reset-fix-korrigierten Zweig (≥3.44.6 / ≥3.50.7 / ≥3.51.3) liegt.
+  - FFmpeg/FFprobe mit `--enable-nonfree` blockieren; GPL markiert `gpl_review_required` (keine Freigabe).
+  - `report` schreibt `doctor.json`, `python_inventory.json`, `npm_inventory.json` (nur bei vorhandenem `package-lock.json`) in einen neuen Zielordner; bestehende Dateien/Zielordner werden nicht überschrieben.
+  - `scripts/doctor.ps1` ruft `scripts/reference/doctor.py` und `scripts/reference/license_inventory.py` unverändert auf, mit explizit genehmigten absoluten Pfaden; es lügt keine Freigabe.
+- Auswirkung: `.local/` enthält Kandidaten; Übernahme in `.locks/` erfolgt erst nach menschlicher Prüfung von Hashes, Buildconfig, Lizenzen und SBOM. Der Report ist Beleg, keine Abnahme.
