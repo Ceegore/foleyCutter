@@ -642,6 +642,7 @@ def _import_commit_inner(p: Any, tools: Mapping[str, str],
     fp = tools["ffprobe"]
 
     items: list[dict] = []
+    probe_memo: dict[tuple[str, int, str, Optional[int]], dict] = {}
     conn = p.db
 
     # Import-Order global pro Commit, persistiert in source.import_order.
@@ -664,6 +665,7 @@ def _import_commit_inner(p: Any, tools: Mapping[str, str],
                 alias_order=next_alias_order,
                 projects_sources=projects_sources,
                 artifacts_dir=artifacts_dir,
+                probe_memo=probe_memo,
             )
         except _store.StoreError:
             raise
@@ -702,6 +704,7 @@ def _import_one_inner(
     alias_order: int,
     projects_sources: Path,
     artifacts_dir: Path,
+    probe_memo: Optional[dict] = None,
 ) -> dict:
     ff = tools["ffmpeg"]
     fp = tools["ffprobe"]
@@ -721,8 +724,14 @@ def _import_one_inner(
     # ohne Hash-Mismatch, weil wir danach erneut hashen).
     initial_sha = _sha256_file(source_path)
 
-    # Probe (Strukturpruefung + Stream-Wahl).
-    probe = _probe_audio_streams(fp, source_path, suffix, stream_index)
+    # Probe (Strukturpruefung + Stream-Wahl) mit commit-lokaler Memo.
+    memo_key = (initial_sha, size, suffix, stream_index)
+    if probe_memo is not None and memo_key in probe_memo:
+        probe = probe_memo[memo_key]
+    else:
+        probe = _probe_audio_streams(fp, source_path, suffix, stream_index)
+        if probe_memo is not None and probe.get("chosen") is not None:
+            probe_memo[memo_key] = probe
     chosen = probe.get("chosen")
     if chosen is None:
         # Mehrere Audiospuren ohne explizite Wahl.
@@ -733,52 +742,54 @@ def _import_one_inner(
     clone_artifact_dir = artifacts_dir / artifact_id
     track_id = _uid()
 
-    if copy_mode == "copy":
-        src_dir = projects_sources / source_id
-        if src_dir.exists():
-            raise ValueError("SOURCE_ID_COLLISION")
-        src_dir.mkdir(parents=True, exist_ok=False)
-        final_ext = suffix if suffix else ".bin"
-        local = src_dir / f"original{final_ext}"
-        try:
-            actual_sha = _stage_and_publish(
-                source_path, local,
-                expected_size=size, max_bytes=SIZE_LIMIT_BYTES,
-            )
-        except Exception:
-            _remove_dir_if_empty(src_dir)
-            raise
-        working = local
-        local_ref = _relpath(p, local)
-    else:
-        # Referenzmodus: keine Hardlink-Kopie; Decode arbeitet auf Original.
-        actual_sha = initial_sha
-        working = source_path
-        local_ref = _relpath_from_outside(p, source_path)
-
-    if actual_sha != initial_sha:
-        # Bytes haben sich waehrend des Kopierens/Verifizierens geaendert.
-        if copy_mode == "copy":
-            _remove_dir_if_empty(local.parent)
-        raise ValueError("SOURCE_CHANGED")
-
-    # Dedup: gleicher SHA bereits vorhanden?
+    # Dedup: gleicher SHA bereits vorhanden? Wir pruefen den Bestand vor
+    # Copy/Decode, damit ein bereits dekodierter Track ohne erneute Arbeit
+    # wiederverwendet werden kann. Die Bytes werden dafuer nicht kopiert;
+    # Ein Bestandstreffer wird nach der Pruefung der Quellbytes bestaetigt.
     existing = p.db.execute(
         "SELECT id, original_basename, local_ref, size_bytes FROM source "
         "WHERE project_id=? AND sha256=?",
-        (p.id, actual_sha),
+        (p.id, initial_sha),
     ).fetchone()
 
-    if existing is not None:
-        # Bestehende Source: Alias hinzufuegen / Assignment erzeugen (falls
-        # diese Datei/Verwendung noch nicht erfasst).
+    working: Optional[Path] = None
+    local_ref: Optional[str] = None
+    if existing is None:
         if copy_mode == "copy":
-            _remove_dir_if_empty(local.parent)
+            src_dir = projects_sources / source_id
+            if src_dir.exists():
+                raise ValueError("SOURCE_ID_COLLISION")
+            src_dir.mkdir(parents=True, exist_ok=False)
+            final_ext = suffix if suffix else ".bin"
+            local = src_dir / f"original{final_ext}"
+            try:
+                actual_sha = _stage_and_publish(
+                    source_path, local,
+                    expected_size=size, max_bytes=SIZE_LIMIT_BYTES,
+                )
+            except Exception:
+                _remove_dir_if_empty(src_dir)
+                raise
+            working = local
+            local_ref = _relpath(p, local)
+        else:
+            # Referenzmodus: keine Hardlink-Kopie; Decode arbeitet auf Original.
+            actual_sha = initial_sha
+            working = source_path
+            local_ref = _relpath_from_outside(p, source_path)
+        if actual_sha != initial_sha:
+            # Bytes haben sich waehrend des Kopierens/Verifizierens geaendert.
+            if copy_mode == "copy" and local is not None:
+                _remove_dir_if_empty(local.parent)
+            raise ValueError("SOURCE_CHANGED")
+        created_source = True
+        source_local_ref = local_ref if copy_mode == "copy" else str(source_path)
+    else:
+        # Bestehende Source: die Bytes der aktuellen Quelle muessen weiterhin
+        # identisch sein (Change-Erkennung vor Wiederverwendung).
         source_id = existing["id"]
         created_source = False
         source_local_ref = existing["local_ref"]
-        # Datei muss weiterhin auf denselben Bytes liegen; Referenz-Modus
-        # kann abweichen (z.B. Original ersetzt) -> harte Ablehnung.
         if source_local_ref:
             try:
                 disk = _abs_from_rel(p, source_local_ref) \
@@ -786,11 +797,13 @@ def _import_one_inner(
                     else Path(source_local_ref)
             except ValueError:
                 disk = source_path
-            if not disk.is_file() or _sha256_file(disk) != actual_sha:
+            if not disk.is_file() or _sha256_file(disk) != initial_sha:
                 raise ValueError("HASH_MISMATCH")
-    else:
-        created_source = True
-        source_local_ref = local_ref if copy_mode == "copy" else str(source_path)
+        # Fuer einen neuen Alias/Assignment braucht der Referenzmodus die
+        # aktuellen Quellbytes; der Decode ist bei einem verifizierten
+        # Bestandstrack jedoch nicht erneut noetig.
+        working = None
+        local_ref = None
 
     # Persistenz fuer den Rest im Caller (transaktional).
     conn = p.db
@@ -871,96 +884,115 @@ def _import_one_inner(
 
     assignment_id = _uid()
 
-    # Native Decode. ``media.decode`` legt das Zielverzeichnis selbst
-    # exklusiv an (``exist_ok=False``); wir duerfen es hier nicht
-    # vorab erzeugen, sonst kollidiert das mkdir.
-    try:
-        decoded = decode_one(
-            tools, working, clone_artifact_dir,
-            source_id=source_id, artifact_id=artifact_id,
-            stream_index=int(chosen["index"]),
+    # Wiederverwendung eines bereits verifizierten nativen Tracks fuer
+    # (source, stream). Der Track/Artefakt kann nur uebernommen werden, wenn
+    # Pfade, Datei-Hashes, Sidecar und Identitaet der Quelle belegt sind.
+    reused = _verified_existing_track(
+        p, source_id, int(chosen["index"]), source_path=source_path,
+        expected_sha=initial_sha, expected_size=size,
+    )
+    if reused is not None:
+        track_id = reused["track_id"]
+        artifact_id = reused["artifact_id"]
+        frames = reused["frames"]
+        rate = reused["rate"]
+        channels = reused["channels"]
+    else:
+        # Native Decode. ``media.decode`` legt das Zielverzeichnis selbst
+        # exklusiv an (``exist_ok=False``); wir duerfen es hier nicht
+        # vorab erzeugen, sonst kollidiert das mkdir.
+        if working is None:
+            # Bestehende Source ohne nutzbaren Track und ohne Kopie:
+            # Dekodierung nur ueber eine verifizierte lokale Quelle.
+            raise ValueError("HASH_MISMATCH")
+        try:
+            decoded = decode_one(
+                tools, working, clone_artifact_dir,
+                source_id=source_id, artifact_id=artifact_id,
+                stream_index=int(chosen["index"]),
+            )
+        except Exception:
+            _remove_dir_if_empty(clone_artifact_dir)
+            raise
+
+    if reused is None:
+        # Sanity: Decode-Frames skalieren mit Rate.
+        frames = int(decoded["frames"])
+        rate = int(decoded["rate"])
+        channels = int(decoded["channels"])
+        if frames <= 0 or rate <= 0 or channels <= 0:
+            _remove_dir_if_empty(clone_artifact_dir)
+            raise ValueError("DECODE_EMPTY")
+        if frames > rate * SCHEMA_SECONDS_LIMIT:
+            _remove_dir_if_empty(clone_artifact_dir)
+            raise ValueError("DECODE_LIMIT")
+
+        # Artefakt-Sidecar liegt bereits.
+        audio_path = clone_artifact_dir / "audio.wav"
+        try:
+            audio_size = _regular(audio_path).st_size
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError("DECODE_EMPTY") from exc
+        if audio_size <= 0:
+            raise ValueError("DECODE_EMPTY")
+        audio_sha = _sha256_file(audio_path)
+        if audio_sha != decoded["sha256"]:
+            raise ValueError("HASH_MISMATCH")
+
+        # track + artifact in DB.
+        channel_layout = "mono" if channels == 1 else "stereo"
+        tech = {
+            "sample_rate": rate,
+            "channels": channels,
+            "channel_layout": channel_layout,
+            "frames": frames,
+            "duration_seconds": frames / rate,
+        }
+        axis_mapping = {
+            "proxy_rate": None,
+            "native_rate": rate,
+            "native_frames": frames,
+            "mapping": "native_decode",
+        }
+        conn.execute(
+            "INSERT INTO track("
+            "id,source_id,parent_track_id,artifact_id,sample_rate,channel_count,"
+            "channel_layout,frame_count,stream_index,axis_mapping_json,created_at"
+            ") VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                track_id, source_id, None, None, rate, channels, channel_layout,
+                frames, int(chosen["index"]),
+                json.dumps(axis_mapping, sort_keys=True, separators=(",", ":")),
+                now,
+            ),
         )
-    except Exception:
-        _remove_dir_if_empty(clone_artifact_dir)
-        raise
 
-    # Sanity: Decode-Frames skalieren mit Rate.
-    frames = int(decoded["frames"])
-    rate = int(decoded["rate"])
-    channels = int(decoded["channels"])
-    if frames <= 0 or rate <= 0 or channels <= 0:
-        _remove_dir_if_empty(clone_artifact_dir)
-        raise ValueError("DECODE_EMPTY")
-    if frames > rate * SCHEMA_SECONDS_LIMIT:
-        _remove_dir_if_empty(clone_artifact_dir)
-        raise ValueError("DECODE_LIMIT")
-
-    # Artefakt-Sidecar liegt bereits.
-    audio_path = clone_artifact_dir / "audio.wav"
-    try:
-        audio_size = _regular(audio_path).st_size
-    except Exception as exc:  # noqa: BLE001
-        raise ValueError("DECODE_EMPTY") from exc
-    if audio_size <= 0:
-        raise ValueError("DECODE_EMPTY")
-    audio_sha = _sha256_file(audio_path)
-    if audio_sha != decoded["sha256"]:
-        raise ValueError("HASH_MISMATCH")
-
-    # track + artifact in DB.
-    channel_layout = "mono" if channels == 1 else "stereo"
-    tech = {
-        "sample_rate": rate,
-        "channels": channels,
-        "channel_layout": channel_layout,
-        "frames": frames,
-        "duration_seconds": frames / rate,
-    }
-    axis_mapping = {
-        "proxy_rate": None,
-        "native_rate": rate,
-        "native_frames": frames,
-        "mapping": "native_decode",
-    }
-    conn.execute(
-        "INSERT INTO track("
-        "id,source_id,parent_track_id,artifact_id,sample_rate,channel_count,"
-        "channel_layout,frame_count,stream_index,axis_mapping_json,created_at"
-        ") VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-        (
-            track_id, source_id, None, None, rate, channels, channel_layout,
-            frames, int(chosen["index"]),
-            json.dumps(axis_mapping, sort_keys=True, separators=(",", ":")),
-            now,
-        ),
-    )
-
-    rel_audio = _relpath(p, audio_path).lstrip("./")
-    sidecar_path = audio_path.with_name(audio_path.name + ".provenance.json")
-    rel_sidecar = _relpath(p, sidecar_path).lstrip("./")
-    sidecar_sha = _sha256_file(sidecar_path)
-    format_fingerprint = hashlib.sha256(
-        json.dumps(
-            {"codec": "pcm_f32le", "rate": rate, "channels": channels, "frames": frames},
-            sort_keys=True, separators=(",", ":"),
-        ).encode("utf-8")
-    ).hexdigest()
-    conn.execute(
-        "INSERT INTO artifact("
-        "id,owner_type,owner_id,artifact_role,format_fingerprint,"
-        "relative_audio_path,relative_sidecar_path,audio_hash,sidecar_hash,"
-        "size_bytes,tech_json,state,created_at"
-        ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (
-            artifact_id, "track", track_id, "pcm_master",
-            format_fingerprint, rel_audio, rel_sidecar,
-            audio_sha, sidecar_sha, audio_size,
-            json.dumps(tech, sort_keys=True, separators=(",", ":")),
-            "published", now,
-        ),
-    )
-    # Bidirektionale Referenz track.artifact_id.
-    conn.execute("UPDATE track SET artifact_id=? WHERE id=?", (artifact_id, track_id))
+        rel_audio = _relpath(p, audio_path).lstrip("./")
+        sidecar_path = audio_path.with_name(audio_path.name + ".provenance.json")
+        rel_sidecar = _relpath(p, sidecar_path).lstrip("./")
+        sidecar_sha = _sha256_file(sidecar_path)
+        format_fingerprint = hashlib.sha256(
+            json.dumps(
+                {"codec": "pcm_f32le", "rate": rate, "channels": channels, "frames": frames},
+                sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        conn.execute(
+            "INSERT INTO artifact("
+            "id,owner_type,owner_id,artifact_role,format_fingerprint,"
+            "relative_audio_path,relative_sidecar_path,audio_hash,sidecar_hash,"
+            "size_bytes,tech_json,state,created_at"
+            ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                artifact_id, "track", track_id, "pcm_master",
+                format_fingerprint, rel_audio, rel_sidecar,
+                audio_sha, sidecar_sha, audio_size,
+                json.dumps(tech, sort_keys=True, separators=(",", ":")),
+                "published", now,
+            ),
+        )
+        # Bidirektionale Referenz track.artifact_id.
+        conn.execute("UPDATE track SET artifact_id=? WHERE id=?", (artifact_id, track_id))
 
     # Assignment + exception_code: kein NO_EVENTS, weil Analyse spaeter folgt.
     conn.execute(
@@ -971,7 +1003,7 @@ def _import_one_inner(
         ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             assignment_id, project_id, source_id, alias_id, None,
-            int(chosen["index"]), logical_key, None, 0, 0, None,
+            int(chosen["index"]), logical_key, None, int(alias_order), 0, None,
             now,
         ),
     )
@@ -989,6 +1021,90 @@ def _import_one_inner(
         "_source_order": source_order,
         "_alias_order": alias_order,
     }
+
+
+def _verified_existing_track(
+    p: Any,
+    source_id: str,
+    stream_index: int,
+    *,
+    source_path: Path,
+    expected_sha: str,
+    expected_size: int,
+) -> Optional[dict]:
+    """Liefert einen verifizierten ``pcm_master``-Track fuer (source, stream).
+
+    Wiederverwendung ist nur erlaubt, wenn Track- und Artefaktzeile
+    vorhanden sind und die Datei-Realitaet zur DB passt: relative Pfade
+    unter der Projektwurzel, regulaere Dateien ohne Reparse-Point, Groesse
+    und SHA-256 des WAV sowie die Sidecar-Datei stimmen mit den
+    gespeicherten Werten. Die Quelle selbst wird ueber ``source_path``
+    erneut identifiziert (gleiche Bytes/Groesse).
+
+    Fehlen oder widersprechen die Fakten, wird ``None`` zurueckgegeben; der
+    Aufrufer muss dann neu dekodieren oder ablehnen.
+    """
+    conn = p.db
+    row = conn.execute(
+        "SELECT t.id AS track_id, t.frame_count, t.sample_rate, "
+        "       t.channel_count, t.artifact_id AS track_artifact_id, "
+        "       a.id AS artifact_id, a.relative_audio_path, "
+        "       a.relative_sidecar_path, a.audio_hash, a.sidecar_hash, "
+        "       a.size_bytes, a.state "
+        "FROM track t JOIN artifact a ON a.id=t.artifact_id "
+        "WHERE t.source_id=? AND t.stream_index=? AND a.owner_type='track' "
+        "AND a.artifact_role='pcm_master' AND a.state='published' "
+        "ORDER BY t.created_at, t.id LIMIT 1",
+        (source_id, stream_index),
+    ).fetchone()
+    if row is None:
+        return None
+    if row["track_artifact_id"] != row["artifact_id"]:
+        return None
+    try:
+        audio_path = _abs_from_rel(p, row["relative_audio_path"])
+        sidecar_path = _abs_from_rel(p, row["relative_sidecar_path"])
+    except ValueError:
+        return None
+    try:
+        if not _is_regular_no_reparse(audio_path):
+            return None
+        if not _is_regular_no_reparse(sidecar_path):
+            return None
+        if int(_regular(audio_path).st_size) != int(row["size_bytes"]):
+            return None
+        if _sha256_file(audio_path) != row["audio_hash"]:
+            return None
+        if _sha256_file(sidecar_path) != row["sidecar_hash"]:
+            return None
+        try:
+            _safe_source_path(source_path)
+        except ValueError:
+            return None
+        st = source_path.lstat()
+        if int(st.st_size) != expected_size:
+            return None
+        if _sha256_file(source_path) != expected_sha:
+            return None
+    except (OSError, ValueError):
+        return None
+    return {
+        "track_id": row["track_id"],
+        "artifact_id": row["artifact_id"],
+        "frames": int(row["frame_count"]),
+        "rate": int(row["sample_rate"]),
+        "channels": int(row["channel_count"]),
+    }
+
+
+def _is_regular_no_reparse(path: Path) -> bool:
+    try:
+        st = path.lstat()
+    except OSError:
+        return False
+    if not stat.S_ISREG(st.st_mode) or _is_reparse_stat(st):
+        return False
+    return True
 
 
 def _alias_key(name: str) -> str:
@@ -1032,16 +1148,27 @@ def _tracks_list(p: Any, q: Mapping[str, Any]) -> dict:
     if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
         raise ValueError("BAD_OFFSET")
 
+    # Mehrere Tracks pro (source, stream) sind Altbestand aus fruehen
+    # Importen. Fuer die Anzeige zaehlt pro Assignment genau ein Track
+    # (der verifizierte primaere), damit keine Duplikate entstehen.
     rows = p.db.execute(
         "SELECT a.id AS assignment_id, t.id AS track_id, ar.id AS artifact_id, "
         "       t.frame_count AS frames, t.sample_rate AS rate, "
-        "       t.channel_count AS channels, s.original_basename AS basename, "
+        "       t.channel_count AS channels, "
+        "       COALESCE(sa.observed_basename, s.original_basename) AS basename, "
         "       s.id AS source_id, a.order_index AS order_index, "
         "       a.created_at AS created_at "
         "FROM assignment a "
-        "JOIN track t ON t.source_id=a.source_id AND t.stream_index=a.stream_index "
+        "JOIN track t ON t.id = ("
+        "    SELECT t2.id FROM track t2 "
+        "    JOIN artifact ar2 ON ar2.id=t2.artifact_id "
+        "    WHERE t2.source_id=a.source_id AND t2.stream_index=a.stream_index "
+        "    AND ar2.state='published' "
+        "    ORDER BY t2.created_at, t2.id LIMIT 1"
+        ") "
         "JOIN artifact ar ON ar.id=t.artifact_id "
         "JOIN source s ON s.id=a.source_id "
+        "LEFT JOIN source_alias sa ON sa.id=a.source_alias_id "
         "WHERE a.project_id=? AND ar.state='published' "
         "ORDER BY a.order_index, a.created_at, a.id "
         "LIMIT ? OFFSET ?",

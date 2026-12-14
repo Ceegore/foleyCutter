@@ -117,7 +117,7 @@ def _common_dto(conn, cand_row, rev_row, track_row, artifact_row, decision_row,
         "frames": frames,
         "rate": track_rate,
         "name": artifact_row["relative_audio_path"].split("/")[-1] if artifact_row else "",
-        "decision": decision_row["decision"] if decision_row else "unreviewed",
+        "decision": (decision_row["decision"] if decision_row else "unreviewed") if (decision_row is None or decision_row["decision"] != "undone") else "unreviewed",
         "warnings": warnings,
         "artifact_id": artifact_id,
         "native_artifact_id": native_artifact_id,
@@ -239,9 +239,9 @@ def _list(conn, q: Mapping[str, Any]) -> dict:
         args.append(batch_id)
     if decision is not None:
         clauses.append(
-            "COALESCE((SELECT d.decision FROM review_decision d "
+            "COALESCE(NULLIF((SELECT d.decision FROM review_decision d "
             "WHERE d.candidate_id=c.id AND d.revision_id=c.current_revision_id "
-            "ORDER BY d.decision_no DESC LIMIT 1), 'unreviewed')=?"
+            "ORDER BY d.decision_no DESC LIMIT 1), 'undone'), 'unreviewed')=?"
         )
         args.append(decision)
     if search is not None:

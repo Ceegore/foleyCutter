@@ -275,12 +275,14 @@ def _qc_severities(p: Project, revision_id: str) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# Format profile (V1: WAV24 / 48 kHz / native channels)
+# Format profile (derived from the verified sidecar output metadata; WAV24 /
+# 48 kHz / native channels stays the reference policy for unchanged items)
 # ---------------------------------------------------------------------------
 
 def _format_policy() -> dict:
-    """Reference default format for product export. Currently a single fixed
-    format; every element is included in the format hash."""
+    """Reference default format for product export. Every element is included
+    in the format hash; item-level exports derive the actual policy from the
+    verified sidecar output metadata (container/codec/rate/channels)."""
     return {
         "schema": "export-format-v1",
         "container": "wav",
@@ -293,6 +295,50 @@ def _format_policy() -> dict:
 def _format_hash(policy: dict) -> str:
     raw = json.dumps(policy, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def _policy_from_sidecar(data: dict) -> tuple[dict, dict]:
+    """Derive the item format policy from the *verified* sidecar output.
+
+    Supported: WAV/FLAC, 16/24 bit (codec ``pcm_s16le``/``pcm_s24le``/``flac``),
+    any positive sample rate, 1..32 channels. The channel hint keeps the
+    historical ``"native"`` label unless the sidecar names ``"mono"``.
+    Returns ``(policy, output)``; raises :class:`ExportError` on unsupported
+    or missing values instead of assuming a default.
+    """
+    output = data.get("output")
+    if not isinstance(output, dict):
+        raise ExportError("SIDECAR_OUTPUT")
+    container = output.get("container")
+    codec = output.get("codec")
+    if container not in ("wav", "flac") or not isinstance(codec, str):
+        raise ExportError("SIDECAR_FORMAT")
+    bits = output.get("bits")
+    if not isinstance(bits, int) or isinstance(bits, bool) or bits not in (16, 24):
+        raise ExportError("SIDECAR_FORMAT")
+    if container == "wav":
+        if codec != f"pcm_s{bits}le":
+            raise ExportError("SIDECAR_FORMAT")
+    elif codec != "flac":
+        raise ExportError("SIDECAR_FORMAT")
+    sample_rate = output.get("sample_rate")
+    if not isinstance(sample_rate, int) or isinstance(sample_rate, bool) or sample_rate <= 0:
+        sample_rate = None
+    if sample_rate is None:
+        raise ExportError("SIDECAR_FORMAT")
+    channels = output.get("channels")
+    if not isinstance(channels, int) or isinstance(channels, bool) or not 1 <= channels <= 32:
+        raise ExportError("SIDECAR_CHANNELS")
+    hint = "mono" if channels == 1 else "native"
+    policy = {
+        "schema": "export-format-v1",
+        "container": container,
+        "codec": codec,
+        "bits": bits,
+        "sample_rate": sample_rate,
+        "channels": hint,
+    }
+    return policy, output
 
 
 def _stable_fingerprint(entry: dict) -> str:
@@ -440,15 +486,20 @@ def _resolve_pair(p: Project, tools: dict, dto: dict, artifact: sqlite3.Row,
     mf.check_pair_names(name)
     if unicodedata.normalize("NFC", name) != name:
         raise ExportError("BAD_AUDIO_NAME")
-    format_policy = _format_policy()
+    format_policy, output = _policy_from_sidecar(_read_sidecar(sidecar_path))
+    expected_ext = "." + format_policy["container"]
+    if not name.lower().endswith(expected_ext):
+        raise ExportError("BAD_AUDIO_NAME")
+    sample_rate = int(output["sample_rate"])
+    channels = int(output["channels"])
     return {
         "candidate_id": dto["candidate_id"],
         "revision_id": revision_row["revision_id"],
         "artifact_id": artifact["id"],
         "format_hash": _format_hash(format_policy),
-        "sample_rate": int(dto["rate"]),
-        "channels": int(_channels_from_sidecar(sidecar_path)),
-        "frames": int(dto["end_frame_exclusive"]) - int(dto["start_frame"]),
+        "sample_rate": sample_rate,
+        "channels": channels,
+        "frames": int(output["frames"]),
         "name": name,
         "path": name,
         "audio_sha256": audio_sha,
@@ -463,15 +514,8 @@ def _resolve_pair(p: Project, tools: dict, dto: dict, artifact: sqlite3.Row,
     }
 
 
-def _channels_from_sidecar(sidecar_path: Path) -> int:
-    """Extract channel count from the immutable sidecar bound to the audio.
-
-    The product sidecar written by ``rendering``/``render_media`` carries the
-    actual output format under ``output`` (containers and codecs), not a
-    ``track`` object. We therefore read ``output.channels`` and fall back to a
-    few compatible shapes; any missing or implausible value blocks the pair
-    instead of silently assuming stereo.
-    """
+def _read_sidecar(sidecar_path: Path) -> dict:
+    """Read the immutable sidecar bound to the audio as a strict JSON object."""
     try:
         raw = sidecar_path.read_bytes()
     except OSError as exc:
@@ -484,6 +528,17 @@ def _channels_from_sidecar(sidecar_path: Path) -> int:
         raise ExportError("SIDECAR_JSON") from exc
     if not isinstance(data, dict):
         raise ExportError("SIDECAR_JSON")
+    return data
+
+
+def _channels_from_sidecar(sidecar_path: Path) -> int:
+    """Extract channel count from the immutable sidecar bound to the audio.
+
+    The product sidecar written by ``rendering``/``render_media`` carries the
+    actual output format under ``output``; any missing or implausible value
+    blocks the pair instead of silently assuming stereo.
+    """
+    data = _read_sidecar(sidecar_path)
     channels: Any = None
     output = data.get("output")
     if isinstance(output, dict):
@@ -747,6 +802,9 @@ def preview(p: Project, tools: dict, q: dict) -> dict:
             })
 
     # Full deltas bind to a specific format; no cross-format assumptions.
+    # Each item carries its actual (sidecar-derived) format hash; the preview
+    # fingerprint covers those values individually so cross-format changes are
+    # always visible and stale previews are rejected.
     fingerprint_doc = _fingerprint_doc(
         items, blocked, kind, mode, p.id,
         target_token=_target_token(target),
@@ -793,6 +851,9 @@ def _fingerprint_doc(items: list[dict], blocked: list[dict],
                 "artifact_id": i["artifact_id"],
                 "state_version": i.get("state_version"),
                 "stable_fingerprint": i["stable_fingerprint"],
+                "format_hash": i["format_hash"],
+                "sample_rate": i["sample_rate"],
+                "channels": i["channels"],
                 "audio_sha256": i["audio_sha256"],
                 "sidecar_sha256": i["sidecar_sha256"],
                 "name": i["name"],

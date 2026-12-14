@@ -160,7 +160,21 @@ def _candidate_name(conn: Any, candidate_id: str) -> str:
     ).fetchone()
     if stem_row is None:
         raise ValueError("NAME_RESERVATION_MISSING")
-    return preview_name("", stem_row["canonical_name_key"], int(row["variant_no"]), "wav")
+    art = conn.execute(
+        "SELECT a.relative_audio_path FROM candidate c "
+        "JOIN artifact a ON a.owner_type='revision' AND a.owner_id=c.current_revision_id "
+        "WHERE c.id=? AND a.state='published' AND a.artifact_role='pcm_master' LIMIT 1",
+        (candidate_id,),
+    ).fetchone()
+    if art is not None and isinstance(art["relative_audio_path"], str) \
+            and art["relative_audio_path"]:
+        return Path(art["relative_audio_path"]).name
+    stem = stem_row["canonical_name_key"]
+    variant_no = int(row["variant_no"])
+    suffix = f"_v{variant_no:03d}"
+    if stem.endswith(suffix):
+        stem = stem[: -len(suffix)]
+    return preview_name("", stem, variant_no, "wav")
 
 
 # ---------------------------------------------------------------------------
@@ -527,7 +541,7 @@ def cut(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict[str, Any
 def _reservation_stem(stem: str, variant_no: int) -> str:
     # Reservierungsschluessel enthaelt Variante, damit Kollisionen pro
     # Kandidat sauber bleiben; ``preview_name`` ergaenzt Suffix noch einmal.
-    return stem
+    return f"{stem}_v{variant_no:03d}"
 
 
 def _fresh_dto_after_replay(p: Any, response: Mapping[str, Any]) -> dict[str, Any]:
@@ -838,22 +852,40 @@ def dismiss_proposal(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
             "SELECT id, track_id, start_frame, end_frame_exclusive FROM revision WHERE id=?",
             (prop["revision_id"],),
         ).fetchone()
+        if rev is None:
+            raise ValueError("REVISION_MISSING")
+        art = conn.execute(
+            "SELECT id FROM artifact WHERE owner_type='revision' AND owner_id=? "
+            "ORDER BY rowid LIMIT 1",
+            (prop["revision_id"],),
+        ).fetchone()
+        artifact_id = art["id"] if art is not None else None
         cand2 = conn.execute(
             "SELECT id, assignment_id, name_namespace, variant_no, current_revision_id, "
             "lifecycle, state_version FROM candidate WHERE id=?",
             (prop["candidate_id"],),
         ).fetchone()
-        dto = _candidate_dto(conn, cand2, rev, proposal_id=proposal_id)
+        dto = _candidate_dto(conn, cand2, rev, artifact_id=artifact_id,
+                             proposal_id=proposal_id)
         result["dto"] = dto
         return {
             "candidate_id": dto["candidate_id"],
             "revision_id": dto["revision_id"],
             "proposal_id": proposal_id,
+            "artifact_id": artifact_id,
             "state_version": dto["state_version"],
         }
 
     response = p.mutate("proposal.dismiss", token, _strip_token(q), _apply)
     dto = result.get("dto") or _fresh_dto_after_replay(p, response)
+    if dto.get("artifact_id") is None:
+        art = p.db.execute(
+            "SELECT id FROM artifact WHERE owner_type='revision' AND owner_id=? "
+            "ORDER BY rowid LIMIT 1",
+            (dto["revision_id"],),
+        ).fetchone()
+        if art is not None:
+            dto["artifact_id"] = art["id"]
     return dto
 
 
