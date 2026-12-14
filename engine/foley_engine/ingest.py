@@ -165,6 +165,67 @@ def _identity_key(st: os.stat_result) -> tuple[int, int, int]:
     return (int(st.st_dev), int(st.st_ino), int(st.st_size), int(st.st_mtime_ns))
 
 
+def _lexical_absolute(path: Any) -> str:
+    """Rein lexikalische Pfadpruefung ohne Dateisystem-Zugriff.
+
+    Lehnt relative Pfade, UNC, ADS, NUL und ``..``-Segmente ab. Gibt den
+    absoluten Pfad unveraendert (ohne ``realpath``) zurueck.
+    """
+    if not isinstance(path, (str, os.PathLike)):
+        raise ValueError("BAD_PATH")
+    raw = os.fspath(path)
+    if not isinstance(raw, str) or not raw:
+        raise ValueError("BAD_PATH")
+    if "\x00" in raw:
+        raise ValueError("BAD_PATH")
+    if len(raw) > 4096:
+        raise ValueError("BAD_PATH")
+    if raw.startswith("\\\\") or raw.startswith("//"):
+        raise ValueError("UNC_NOT_SUPPORTED")
+    if not os.path.isabs(raw):
+        raise ValueError("BAD_PATH")
+    stripped = raw[2:] if os.name == "nt" and len(raw) >= 2 and raw[1] == ":" else raw
+    if ":" in stripped:
+        raise ValueError("ADS_NOT_SUPPORTED")
+    parts = re.split(r"[\\/]+", raw)
+    if any(part == ".." for part in parts):
+        raise ValueError("PATH_TRAVERSAL")
+    return raw
+
+
+def _check_no_reparse_components(path: str) -> os.stat_result:
+    """Prueft jede Komponente auf Reparse-Points/Symlinks, liefert Endstat."""
+    p = Path(path)
+    if not os.path.isabs(path):
+        raise ValueError("BAD_PATH")
+    anchor = Path(p.anchor) if p.anchor else p
+    current = anchor
+    st = current.stat()
+    if _is_reparse_stat(st):
+        raise ValueError("REPARSE_NOT_SUPPORTED")
+    try:
+        parts = p.relative_to(anchor).parts
+    except ValueError as exc:
+        raise ValueError("BAD_PATH") from exc
+    for part in parts:
+        current = current / part
+        try:
+            st = current.lstat()
+        except OSError as exc:
+            raise ValueError("SOURCE_MISSING") from exc
+        if _is_reparse_stat(st):
+            raise ValueError("REPARSE_NOT_SUPPORTED")
+    return st
+
+
+def _safe_directory_path(path: Any) -> Path:
+    raw = _lexical_absolute(path)
+    st = _check_no_reparse_components(raw)
+    if not stat.S_ISDIR(st.st_mode):
+        raise ValueError("SOURCE_MISSING")
+    return Path(raw)
+
+
 def _safe_source_path(path: Any) -> Path:
     """Validiert absoluten Pfad ohne Reparse/UNC-/ADS-Varianten.
 
@@ -188,28 +249,30 @@ def _safe_source_path(path: Any) -> Path:
     if ":" in stripped:
         raise ValueError("ADS_NOT_SUPPORTED")
     p = Path(raw)
-    if not p.is_file():
-        raise ValueError("SOURCE_MISSING")
-    st = p.lstat()
+    st = _check_no_reparse_components(raw)
     if not stat.S_ISREG(st.st_mode):
+        if stat.S_ISDIR(st.st_mode):
+            raise ValueError("SOURCE_IS_DIR")
         raise ValueError("UNSAFE_SOURCE")
-    if _is_reparse_stat(st):
-        raise ValueError("REPARSE_NOT_SUPPORTED")
     return p.absolute()
 
 
 def _enumerate_walk(dirpath: Path, rel_prefix: str, depth: int,
-                    collected: list) -> None:
+                    collected: list, errors: list, *, recurse: bool) -> None:
     if depth > MAX_DEPTH:
-        raise ValueError("RECURSE_DEPTH")
+        errors.append({"basename": dirpath.name, "code": "RECURSE_DEPTH"})
+        return
     try:
-        entries = list(os.scandir(dirpath))
-    except OSError as exc:
-        raise ValueError("SOURCE_MISSING") from exc
+        with os.scandir(dirpath) as it:
+            entries = sorted(it, key=lambda e: (os.path.normcase(e.name), e.name))
+    except OSError:
+        errors.append({"basename": dirpath.name, "code": "SOURCE_MISSING"})
+        return
     for entry in entries:
         try:
             st = entry.stat(follow_symlinks=False)
         except OSError:
+            errors.append({"basename": entry.name, "code": "SOURCE_MISSING"})
             continue
         if _is_reparse_stat(st):
             continue
@@ -218,12 +281,14 @@ def _enumerate_walk(dirpath: Path, rel_prefix: str, depth: int,
             continue
         rel = f"{rel_prefix}{name}"
         if stat.S_ISDIR(st.st_mode):
-            _enumerate_walk(Path(entry.path), rel + "/", depth + 1, collected)
+            if recurse:
+                _enumerate_walk(Path(entry.path), rel + "/", depth + 1,
+                                collected, errors, recurse=recurse)
             continue
         if not stat.S_ISREG(st.st_mode):
             continue
-        suffix = Path(name).suffix.lower()
-        if suffix not in EXT_SUPPORTED:
+        if Path(name).suffix.lower() not in EXT_SUPPORTED:
+            errors.append({"basename": name, "code": "UNSUPPORTED_SOURCE_FORMAT"})
             continue
         collected.append(
             (os.path.normcase(rel), name, os.path.abspath(entry.path), Path(entry.path))
@@ -231,44 +296,72 @@ def _enumerate_walk(dirpath: Path, rel_prefix: str, depth: int,
 
 
 def _enumerate_paths(paths: Iterable, *, recurse: bool, errors: list) -> list[Path]:
-    """Enumeriert Dateien stabil nach normalisiertem relativem Pfad.
+    """Enumeriert Dateien/Ordner stabil nach normalisiertem relativem Pfad.
 
     Recurse Points/Symlinks werden uebersprungen (kein Junction-Loop).
-    Sortiert nach ``normcase(relpath)``; tie-break Originalname.
+    Sortiert nach ``normcase(relpath)``; tie-break Originalname. Duplikate
+    werden ueber den Windows-casefold-Schluessel des absoluten Pfads
+    entfernt.
     """
     collected: list[tuple[str, str, str, Path]] = []  # (relkey, basename, abspath, Path)
 
     for candidate in paths:
+        name_hint = _basename_for_error(candidate)
         try:
-            p = _safe_source_path(candidate)
+            raw = _lexical_absolute(candidate)
+            st = _check_no_reparse_components(raw)
         except ValueError as exc:
-            errors.append({"basename": _basename_for_error(candidate), "code": str(exc)})
+            errors.append({"basename": name_hint, "code": str(exc)})
             continue
-        suffix = p.suffix.lower()
-        if suffix not in EXT_SUPPORTED:
+        p = Path(raw)
+        if stat.S_ISDIR(st.st_mode):
+            base = p.name or str(p)
+            try:
+                with os.scandir(p) as it:
+                    entries = sorted(it, key=lambda e: (os.path.normcase(e.name), e.name))
+            except OSError:
+                errors.append({"basename": base, "code": "SOURCE_MISSING"})
+                continue
+            for entry in entries:
+                try:
+                    est = entry.stat(follow_symlinks=False)
+                except OSError:
+                    errors.append({"basename": entry.name, "code": "SOURCE_MISSING"})
+                    continue
+                if _is_reparse_stat(est):
+                    continue
+                if stat.S_ISDIR(est.st_mode):
+                    if recurse:
+                        rel = (base + "/" + entry.name + "/")
+                        _enumerate_walk(Path(entry.path), rel, 1,
+                                        collected, errors, recurse=True)
+                    continue
+                if not stat.S_ISREG(est.st_mode):
+                    continue
+                if Path(entry.name).suffix.lower() not in EXT_SUPPORTED:
+                    errors.append({"basename": entry.name,
+                                   "code": "UNSUPPORTED_SOURCE_FORMAT"})
+                    continue
+                relkey = os.path.normcase(base + "/" + entry.name)
+                collected.append((relkey, entry.name,
+                                  os.path.abspath(entry.path), Path(entry.path)))
+            continue
+        if not stat.S_ISREG(st.st_mode):
+            errors.append({"basename": p.name, "code": "UNSAFE_SOURCE"})
+            continue
+        if p.suffix.lower() not in EXT_SUPPORTED:
             errors.append({"basename": p.name, "code": "UNSUPPORTED_SOURCE_FORMAT"})
             continue
-        if not recurse:
-            collected.append((os.path.normcase(p.name), p.name, str(p), p))
-            continue
-        try:
-            collected.append((os.path.normcase(p.name), p.name, str(p), p))
-            _enumerate_walk(p.parent, "", 0, collected) if False else None
-            # Ordner-Rekursion fuer Quellen, die als Ordner markiert sind,
-            # ist im Dialog des Main-Prozesses aufgeloest; hier behandeln wir
-            # nur Dateien. Ein Ordner-Drop wird vom Aufrufer auf Dateien
-            # reduziert, daher ist der ``recurse``-Pfad hier bewusst nur die
-            # Datei selbst.
-        except ValueError as exc:
-            errors.append({"basename": p.name, "code": str(exc)})
+        collected.append((os.path.normcase(p.name), p.name, str(p), p))
 
     collected.sort(key=lambda r: (r[0], r[1]))
-    seen: dict[str, Path] = {}
+    seen: set[str] = set()
     out: list[Path] = []
     for _relkey, _name, abspath, p in collected:
-        if abspath in seen:
+        key = os.path.abspath(abspath).casefold()
+        if key in seen:
             continue
-        seen[abspath] = p
+        seen.add(key)
         out.append(p)
     return out
 
@@ -542,6 +635,8 @@ def _preview(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict:
 
     for c in candidates:
         try:
+            cstat = _check_no_reparse_components(str(c))
+            _ = cstat
             st = c.stat()
             size = st.st_size
             if size <= 0:

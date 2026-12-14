@@ -164,7 +164,8 @@ class ScaleImportTests(unittest.TestCase):
         # source/assignment-Zeile, keine neue Nummer.
         res2 = _ingest.handle(
             self.p, self.tools, "import.commit",
-            {"paths": paths, "copy_mode": "copy",
+            {"paths": [str(self.tmp / "inbox")], "recurse": True,
+             "copy_mode": "copy",
              "mutation_token": "t01b-" + uuid.uuid4().hex},
         )
         self.assertEqual(res2["errors"], [])

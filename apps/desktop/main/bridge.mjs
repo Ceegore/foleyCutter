@@ -349,8 +349,11 @@ export function createBridge(opts){
       effective=n;
     }else if(method==='import.preview'||method==='import.commit'){
       if(!p.path_token)reject('BAD_PARAMS');
-      const hit=tokens.resolve(p.kind==='folder'?'folder':'files',p.path_token);
-      const n={...p,paths:hit.paths};delete n.path_token;delete n.kind;
+      const isFolder=p.kind==='folder';
+      const hit=tokens.resolve(isFolder?'folder':'files',p.path_token);
+      const n={...p,paths:hit.paths};
+      if(isFolder)n.recurse=true;
+      delete n.path_token;delete n.kind;
       effective=n;
     }else if(EXPORT_TARGET_METHODS.has(method)){
       if(!p.target_token)reject('BAD_PARAMS');

@@ -164,9 +164,12 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
   // Start-Foley.cmd startet in beiden Faellen electron.exe . aus dem App-Root (cwd).
   const launchArgs = ['.', `--user-data-dir=${dirs.userData}`, '--disable-gpu'];
   for (const p of Object.values(dirs)) mkdirSync(p, {recursive: true});
-  const fixture = join(dirs.input, 'foley-noise.mkv');
+  const folderMode = process.env.FOLEY_E2E_FOLDER === '1';
+  const fixtureDir = folderMode ? join(dirs.input, 'Geräusche', 'Unterordner') : dirs.input;
+  mkdirSync(fixtureDir, {recursive: true});
+  const fixture = join(fixtureDir, 'foley-noise.mkv');
   ffmpegFixture(ffmpeg, fixture);
-  log('run', {root: runRoot, fixture});
+  log('run', {root: runRoot, fixture, folderMode});
 
   const pageErrors = [];
   let app;
@@ -195,7 +198,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         return {canceled: false, filePaths: next.paths};
       };
       globalThis.__e2eQueue = queue;
-    }, {queue: [{paths: [dirs.project]}, {paths: [fixture]}, {paths: [dirs.export]}]});
+    }, {queue: [{paths: [dirs.project]}, {paths: [folderMode ? dirs.input : fixture]}, {paths: [dirs.export]}]});
 
     page = await app.firstWindow({timeout: 60000});
     page.on('pageerror', (e) => {
@@ -229,11 +232,12 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
     await waitOrError(page, page.getByTestId('project-create'), {timeoutMs: INTERACTION_MS, label: 'project-create'});
     await page.getByTestId('project-create').click();
     recordStep('project-create', 'ok');
-    await waitOrError(page, page.getByTestId('import-files'), {timeoutMs: INTERACTION_MS, label: 'import-files'});
+    const importTrigger = folderMode ? page.getByTestId('import-folder') : page.getByTestId('import-files');
+    await waitOrError(page, importTrigger, {timeoutMs: INTERACTION_MS, label: folderMode ? 'import-folder' : 'import-files'});
     await page.screenshot({path: join(dirs.shots, '01-start.png'), fullPage: true});
     recordStep('01-start', 'ok');
 
-    await page.getByTestId('import-files').click();
+    await importTrigger.click();
     // Vorschau ist Standard: entweder import-confirm erscheint oder (Preflight aus) .source-row.
     await waitOrError(page, page.getByTestId('import-confirm').or(page.locator('.source-row').first()), {timeoutMs: HEAVY_MS, label: 'import-confirm oder source-row nach Import'});
     if (await page.getByTestId('import-confirm').count()) {

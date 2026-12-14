@@ -204,7 +204,7 @@ export function ImportPanel(): JSX.Element {
           path_token: entry.token,
           kind: entry.kind,
           copy_mode: copyMode,
-          recurse: false,
+          recurse: entry.kind === 'folder',
           mutation_token,
         };
         const res = (await studio.call('import.commit', params)) as CommitResult;
@@ -275,7 +275,7 @@ export function ImportPanel(): JSX.Element {
         const res = (await studio.call('import.preview', {
           path_token: entry.token,
           kind: entry.kind,
-          recurse: false,
+          recurse: entry.kind === 'folder',
         })) as PreviewResult;
         const items = Array.isArray(res?.items) ? res.items : [];
         const errs = Array.isArray(res?.errors) ? res.errors : [];
