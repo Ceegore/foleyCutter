@@ -150,7 +150,6 @@ export function Wave({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      const totalSpan = Math.max(1, frames);
       const vStart = view.start;
       const vEnd = view.end;
       const vSpan = Math.max(1, vEnd - vStart);
@@ -228,14 +227,8 @@ export function Wave({
       if (data) {
         const bins = Math.min(data.min.length, data.max.length);
         const peakFrames = peaks?.frames && peaks.frames > 0 ? peaks.frames : frames || 1;
-        const peakRate = peaks?.rate && peaks.rate > 0 ? peaks.rate : rate;
-        const useDuration = peakRate > 0 && peakFrames > 0;
-        const xStartBin = useDuration
-          ? (vStart * peakRate / peakFrames) * bins
-          : (vStart / totalSpan) * bins;
-        const pxPerBin = useDuration
-          ? ((vSpan * peakRate / peakFrames) * bins) / Math.max(1, w)
-          : ((vSpan / totalSpan) * bins) / Math.max(1, w);
+        const xStartBin = (vStart / peakFrames) * bins;
+        const pxPerBin = ((vSpan / peakFrames) * bins) / Math.max(1, w);
 
         // echte Spitzenampitude im sichtbaren Bereich für relative Skalierung
         let visiblePeak = 0;
@@ -251,10 +244,7 @@ export function Wave({
         }
         // Bei sehr leisen Signalen (< 2 % Vollausschlag) relativ anheben, um Dynamik zu zeigen.
         // Keine Verstärkung, wenn Spitze bereits groß genug ist; Stille bleibt flach.
-        const floorPeak = 0.004;
-        const audibleScale = visiblePeak > floorPeak ? Math.min(1, 0.85 / visiblePeak) : 0;
-        const gain = audibleScale >= 1 ? 1 : Math.max(1, Math.min(60, audibleScale || 0));
-        const useGain = visiblePeak > floorPeak ? gain : 1;
+        const useGain = visiblePeak > 0 ? Math.max(1, Math.min(250, 0.86 / visiblePeak)) : 1;
 
         ctx.fillStyle = 'rgba(127, 240, 205, 0.78)';
         const cols = Math.max(1, Math.floor(w));

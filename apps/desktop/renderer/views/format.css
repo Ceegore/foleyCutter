@@ -1,0 +1,208 @@
+.format-controls {
+  border: 1px solid var(--border-hairline, #22302b);
+  border-radius: var(--radius-sm, 3px);
+  background: var(--bg-panel-2, #16201d);
+  min-width: 0;
+}
+
+.format-controls__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  background: transparent;
+  border: none;
+  color: var(--fg-primary, #e6efeb);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.format-controls__header:hover {
+  background: var(--bg-panel-3, #1b2622);
+}
+
+.format-controls__chev {
+  color: var(--fg-muted, #6d7f79);
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  width: 10px;
+  flex-shrink: 0;
+}
+
+.format-controls__title {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.format-controls__summary {
+  margin-left: auto;
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  color: var(--fg-muted, #6d7f79);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.format-controls__panel {
+  padding: 10px;
+  border-top: 1px solid var(--border-hairline, #22302b);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.format-controls__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.format-controls__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.format-controls__field--wide {
+  grid-column: 1 / -1;
+}
+
+.format-controls__label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--fg-muted, #6d7f79);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.format-controls__seg {
+  display: inline-flex;
+  border: 1px solid var(--border-hairline, #22302b);
+  border-radius: var(--radius-sm, 3px);
+  overflow: hidden;
+  background: var(--bg-inset, #0a100e);
+  min-width: 0;
+}
+
+.format-controls__segbtn {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--border-hairline, #22302b);
+  color: var(--fg-secondary, #a4b4b0);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.format-controls__segbtn:last-child {
+  border-right: none;
+}
+
+.format-controls__segbtn:hover {
+  color: var(--fg-primary, #e6efeb);
+}
+
+.format-controls__segbtn.is-active {
+  background: var(--bg-panel-3, #1b2622);
+  color: var(--accent-mint, #7ff0cd);
+}
+
+.format-controls__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--fg-secondary, #a4b4b0);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.format-controls__check input {
+  accent-color: var(--accent-mint-deep, #3aa896);
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.format-controls__num {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bg-inset, #0a100e);
+  border: 1px solid var(--border-hairline, #22302b);
+  border-radius: var(--radius-sm, 3px);
+  padding: 0 8px;
+  height: 28px;
+  min-width: 0;
+}
+
+.format-controls__num:focus-within {
+  border-color: var(--accent-mint-deep, #3aa896);
+}
+
+.format-controls__num input {
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--fg-primary, #e6efeb);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+}
+
+.format-controls__num input::placeholder {
+  color: var(--fg-muted, #6d7f79);
+}
+
+.format-controls__suffix {
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  color: var(--fg-muted, #6d7f79);
+  flex-shrink: 0;
+}
+
+.format-controls__hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--fg-muted, #6d7f79);
+  overflow-wrap: anywhere;
+}
+
+.format-controls__notices {
+  margin: 0;
+  padding: 8px 10px 8px 24px;
+  border: 1px solid rgba(240, 193, 107, 0.36);
+  background: rgba(240, 193, 107, 0.05);
+  border-radius: var(--radius-sm, 3px);
+  color: var(--warning, #f0c16b);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.format-controls__notices li {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .format-controls__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -1,0 +1,268 @@
+.rv-root {
+  position: relative;
+}
+
+.rv-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 12, 10, 0.66);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 70;
+  padding: 24px;
+}
+
+.rv-dialog {
+  width: min(780px, 94vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  background: #101a17;
+  color: #e6efe9;
+  border: 1px solid rgba(127, 240, 205, 0.25);
+  border-radius: 12px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.rv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid rgba(127, 240, 205, 0.12);
+}
+
+.rv-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.rv-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.rv-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid rgba(127, 240, 205, 0.12);
+  border-radius: 10px;
+  padding: 12px;
+  background: rgba(13, 22, 19, 0.6);
+}
+
+.rv-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #a4d7c6;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.rv-headrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rv-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rv-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.rv-field--grow {
+  flex: 1 1 220px;
+}
+
+.rv-field input,
+.rv-field select {
+  background: #0b1310;
+  color: #e6efe9;
+  border: 1px solid rgba(164, 180, 176, 0.3);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.rv-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.rv-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #bfd1cb;
+  flex-wrap: wrap;
+}
+
+.rv-muted {
+  color: #7f8f8a;
+  font-size: 11px;
+}
+
+.rv-hint {
+  margin: 0;
+  font-size: 12px;
+  color: #8ba49c;
+}
+
+.rv-busy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #a4d7c6;
+}
+
+.rv-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rv-item {
+  border: 1px solid rgba(127, 240, 205, 0.12);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(13, 22, 19, 0.45);
+}
+
+.rv-item__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rv-item__meta {
+  font-size: 12px;
+  color: #bfd1cb;
+}
+
+.rv-item__row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rv-item__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid rgba(127, 240, 205, 0.08);
+}
+
+.rv-state {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(127, 240, 205, 0.12);
+  color: #a4d7c6;
+}
+
+.rv-state--pending {
+  background: rgba(243, 165, 92, 0.16);
+  color: #f3a55c;
+}
+
+.rv-state--ready {
+  background: rgba(127, 240, 205, 0.16);
+  color: #7ff0cd;
+}
+
+.rv-state--adopted {
+  background: rgba(127, 240, 205, 0.22);
+  color: #7ff0cd;
+}
+
+.rv-state--dismissed {
+  background: rgba(164, 180, 176, 0.16);
+  color: #98a7a3;
+}
+
+.rv-state--stale {
+  background: rgba(229, 115, 115, 0.16);
+  color: #e57373;
+}
+
+.rv-badge {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(127, 240, 205, 0.2);
+  color: #7ff0cd;
+}
+
+.rv-warn {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(243, 165, 92, 0.1);
+  border: 1px solid rgba(243, 165, 92, 0.3);
+  font-size: 12px;
+}
+
+.rv-warn ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rv-warn label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #f3d3b0;
+}
+
+.rv-warn code {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11px;
+  color: #f3c79a;
+}
+
+.rv-foot {
+  padding: 10px 16px;
+  border-top: 1px solid rgba(127, 240, 205, 0.12);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

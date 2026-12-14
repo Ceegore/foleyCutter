@@ -13,6 +13,7 @@ import {
   type Candidate,
   type ImportedItem,
   type PeaksResult,
+  type Studio,
 } from './studio-api';
 import { useStudio } from './StudioProvider';
 import { initialSnapshot, type SessionSummary, type StudioSnapshot } from './StudioState';
@@ -144,6 +145,7 @@ export interface StudioStoreValue {
     candidateId?: string;
     baseRevisionId?: string;
     expectedStateVersion?: number;
+    recipe?: Record<string, unknown>;
   }): Promise<Candidate>;
   setDecision(
     candidate: Candidate,
@@ -168,6 +170,32 @@ async function newMutationToken(): Promise<string> {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+const PAGE_LIMIT = 200;
+const MAX_PAGES = 100;
+
+async function fetchAllPages<T>(
+  studio: Studio,
+  method: 'tracks.list' | 'candidates.list',
+  unwrap?: (items: T[], total: number | null) => T[],
+): Promise<T[]> {
+  const collected: T[] = [];
+  let offset = 0;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const res = (await studio.call(method, { limit: PAGE_LIMIT, offset })) as {
+      items?: T[];
+      total?: number;
+    };
+    const items = Array.isArray(res?.items) ? res.items : [];
+    collected.push(...items);
+    const total = typeof res?.total === 'number' ? res.total : null;
+    if (items.length < PAGE_LIMIT) break;
+    if (total !== null && collected.length >= total) break;
+    if (items.length === 0) break;
+    offset += PAGE_LIMIT;
+  }
+  return unwrap ? unwrap(collected, null) : collected;
+}
+
 export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.Element {
   const { studio, notify } = useStudio();
   const [state, dispatch] = useReducer(reducer, initialSnapshot);
@@ -182,8 +210,7 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
       if (!studio) return;
       dispatch({ type: 'items/loading' });
       try {
-        const res = (await studio.call('tracks.list', {})) as { items?: ImportedItem[] };
-        const items = Array.isArray(res?.items) ? res.items : [];
+        const items = await fetchAllPages<ImportedItem>(studio, 'tracks.list');
         let selected = assignSelect ?? null;
         if (selected && !items.some((i) => i.assignment_id === selected)) selected = null;
         if (!selected && items.length) selected = items[0]!.assignment_id;
@@ -242,13 +269,9 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
     if (!studio) return;
     dispatch({ type: 'candidates/loading' });
     try {
-      const res = (await studio.call('candidates.list', { limit: 200, offset: 0 })) as {
-        items?: Candidate[];
-        total?: number;
-      };
-      const items = Array.isArray(res?.items) ? res.items : [];
+      const items = await fetchAllPages<Candidate>(studio, 'candidates.list');
       dispatch({ type: 'candidates/loaded', items });
-      if (typeof res?.total === 'number') dispatch({ type: 'candidates/total', total: res.total });
+      dispatch({ type: 'candidates/total', total: items.length });
     } catch (err) {
       dispatch({ type: 'candidates/error', message: errorText(err) });
     }
@@ -306,6 +329,7 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
       candidateId?: string;
       baseRevisionId?: string;
       expectedStateVersion?: number;
+      recipe?: Record<string, unknown>;
     }) => {
       if (!studio) throw new Error('Kein Controller');
       const token = await newMutationToken();
@@ -322,6 +346,7 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
       if (args.baseRevisionId) params['base_revision_id'] = args.baseRevisionId;
       if (typeof args.expectedStateVersion === 'number')
         params['expected_state_version'] = args.expectedStateVersion;
+      if (args.recipe) params['recipe'] = args.recipe;
       const res = (await studio.call('editor.commit', params)) as Candidate;
       dispatch({ type: 'render/done', candidate: res });
       dispatch({ type: 'candidates/replace', item: res });
@@ -355,10 +380,7 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
       await studio.call('review.set', params);
       // Nach jeder Entscheidung Liste neu laden, um serverseitige
       // state_version und decision zu übernehmen.
-      const list = (await studio.call('candidates.list', { limit: 200, offset: 0 })) as {
-        items?: Candidate[];
-      };
-      const items = Array.isArray(list?.items) ? list.items : [];
+      const items = await fetchAllPages<Candidate>(studio, 'candidates.list');
       dispatch({ type: 'candidates/loaded', items });
       const refreshed =
         items.find((c) => c.candidate_id === candidate.candidate_id) ?? candidate;

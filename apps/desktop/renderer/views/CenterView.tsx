@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useStudio } from '../state/StudioProvider';
 import { useStudioStore } from '../state/StudioStore';
 import { Wave } from '../components/Wave';
@@ -6,9 +6,25 @@ import { Icon } from '../components/Icon';
 import { EmptyState, BusyBar } from '../components/Busy';
 import { formatFrame, formatRate } from '../components/Format';
 import { NumberField, TextField } from '../components/Field';
+import FormatControls, { initialFormat, type FormatChoice } from './FormatControls';
 import { useSharedMediaPlayer } from '../player/useMediaPlayer';
+import RevisionTools from './RevisionTools';
 
-export function CenterView(): JSX.Element {
+interface CenterViewProps {
+  playbackRef?: MutableRefObject<((ids: string[], loop: boolean) => void) | null>;
+}
+
+function isTextInputFocused(): boolean {
+  const el = document.activeElement;
+  if (!el || !(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (el.closest('[role="dialog"]')) return true;
+  return false;
+}
+
+export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
   const { studio, notify } = useStudio();
   const {
     state,
@@ -25,8 +41,10 @@ export function CenterView(): JSX.Element {
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefix, setPrefix] = useState('');
   const [baseName, setBaseName] = useState('');
+  const [format, setFormat] = useState<FormatChoice>(() => ({ ...initialFormat }));
   const [playheadSource, setPlayheadSource] = useState<string | null>(null);
   const [ackedWarnings, setAckedWarnings] = useState<string[]>([]);
+  const focusedCandidateIdRef = useRef<string | null>(null);
 
   const activeItem = useMemo(
     () => state.items.find((i) => i.assignment_id === state.selectedAssignmentId) ?? null,
@@ -78,6 +96,18 @@ export function CenterView(): JSX.Element {
     };
   }, [playbackKey, player]);
 
+  useEffect(() => {
+    if (!playbackRef) return;
+    playbackRef.current = (ids, loop) => {
+      if (!ids.length) return;
+      const mode = loop ? 'loop' : ids.length === 1 ? 'single' : 'sequence';
+      void player.playList(ids, mode);
+    };
+    return () => {
+      playbackRef.current = null;
+    };
+  }, [playbackRef, player]);
+
   const handleSelection = (sel: { start: number; end: number }) => {
     setSelection(sel.start, sel.end);
   };
@@ -111,6 +141,7 @@ export function CenterView(): JSX.Element {
         end: state.selection.end,
         ...(trimmedPrefix ? { prefix: trimmedPrefix } : {}),
         ...(trimmedBaseName ? { baseName: trimmedBaseName } : {}),
+        recipe: { ...format },
       });
       notify(`Variante erzeugt: ${candidate.name}`);
       if (studio) {
@@ -202,6 +233,73 @@ export function CenterView(): JSX.Element {
     }
   };
 
+  const handleKeyboard = (e: KeyboardEvent) => {
+    if (e.defaultPrevented) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (isTextInputFocused()) return;
+    const target = e.target;
+    if (target instanceof HTMLElement && target.closest('button')) {
+      if (e.key === ' ' || e.key === 'Enter') return;
+    }
+    const key = e.key;
+    if (key === ' ' || key === 'Spacebar') {
+      e.preventDefault();
+      if (player.isActive()) player.pause();
+      else void player.resume();
+      return;
+    }
+    if (!activeItem) return;
+
+    if (key === 'Escape') {
+      player.stop();
+      return;
+    }
+
+    const openCandidates = state.candidates;
+    const idx = openCandidates.findIndex((c) => c.candidate_id === activeCandidate?.candidate_id);
+    if (key === 'ArrowDown' || key === 'ArrowRight') {
+      e.preventDefault();
+      if (openCandidates.length) {
+        const next = openCandidates[idx < 0 ? 0 : Math.min(openCandidates.length - 1, idx + 1)];
+        if (next) selectCandidate(next.candidate_id);
+      }
+      return;
+    }
+    if (key === 'ArrowUp' || key === 'ArrowLeft') {
+      e.preventDefault();
+      if (openCandidates.length) {
+        const prev = openCandidates[idx < 0 ? 0 : Math.max(0, idx - 1)];
+        if (prev) selectCandidate(prev.candidate_id);
+      }
+      return;
+    }
+
+    const wantsDecision = !e.repeat;
+    if (!wantsDecision) return;
+    if (focusedCandidateIdRef.current !== (activeCandidate?.candidate_id ?? null)) return;
+
+    const keyLower = key.toLowerCase();
+    if (keyLower === 'a' && activeCandidate && activeCandidate.decision !== 'accepted') {
+      if (activeCandidate.warnings.some((w) => !ackedWarnings.includes(w))) {
+        notify('Alle Warnungen müssen vor dem Akzeptieren bestätigt werden', 'info');
+        return;
+      }
+      e.preventDefault();
+      void handleAccept();
+    } else if (keyLower === 'd' && activeCandidate && activeCandidate.decision !== 'rejected') {
+      e.preventDefault();
+      void handleReject();
+    } else if (keyLower === 's' && activeCandidate) {
+      e.preventDefault();
+      void handleDefer();
+    }
+  };
+
+  useEffect(() => {
+    window.addEventListener('keydown', handleKeyboard);
+    return () => window.removeEventListener('keydown', handleKeyboard);
+  });
+
   if (!activeItem) {
     return (
       <section className="panel panel--center" aria-label="Editor">
@@ -227,7 +325,7 @@ export function CenterView(): JSX.Element {
 
       <div className="editor-strip">
         <div className="editor-strip__tc" aria-live="off">
-          <span className="tc__label">Playhead</span>
+          <span className="tc__label">Position</span>
           <code>{formatFrame(playhead, rate)}</code>
         </div>
         <div className="editor-strip__tc">
@@ -303,7 +401,7 @@ export function CenterView(): JSX.Element {
           max={totalFrames}
         />
         <TextField
-          label="Prefix"
+          label="Präfix"
           value={prefix}
           onChange={setPrefix}
           placeholder="optional"
@@ -332,6 +430,10 @@ export function CenterView(): JSX.Element {
           <span>{renderError}</span>
         </div>
       ) : null}
+
+      <FormatControls value={format} onChange={setFormat} />
+
+      <RevisionTools onListen={(id) => void player.playList([id], 'single')} />
 
       <div className="transport" role="toolbar" aria-label="Transport">
         <button
@@ -402,7 +504,7 @@ export function CenterView(): JSX.Element {
                           onChange={(e) => toggleWarning(w, e.target.checked)}
                           data-testid={`ack-${w}`}
                         />
-                        <code>{w}</code>
+                        <code title={w}>{w === 'SEMANTIC_QUALITY_NOT_CHECKED' ? 'Klang bitte selbst prüfen' : w}</code>
                       </label>
                     </li>
                   ))}

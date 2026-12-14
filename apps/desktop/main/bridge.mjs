@@ -150,6 +150,10 @@ function sanitizeZipName(value){
   return name;
 }
 
+function isAudioArtifactPath(path){
+  const m=/\.(wav|flac)$/i.exec(typeof path==='string'?path:'');
+  return Boolean(m);
+}
 function buildPublicUrl(token){
   if(typeof token!=='string'||!TOKEN_HASH_RE.test(token))reject('BAD_RESULT');
   return `foley://media/asset/${token}`;
@@ -416,6 +420,7 @@ export function createBridge(opts){
       validateResult('media.info',info);
       if(!info||info.artifact_id!==artifactId)reject('BAD_RESULT');
       if(!isAbsolute(info.path)||info.path.includes('\x00'))reject('BAD_RESULT');
+      if(!isAudioArtifactPath(info.path))reject('MEDIA_PATH_REJECTED');
       if(!TOKEN_HASH_RE.test(info.sha256))reject('BAD_RESULT');
       // Reject reparse/escape: canonicalize once in Main before the registry sees it.
       let canonical;

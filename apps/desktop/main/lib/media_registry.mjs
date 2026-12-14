@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import { byteRange } from './range.mjs';
 
 const inside = (root, path) => {const rel=relative(root,path); return rel!=='' && rel!=='..' && !rel.startsWith('..'+sep) && !isAbsolute(rel);};
+const audioFormat = path => {const lower=path.toLowerCase(); if(lower.endsWith('.wav'))return {ext:'.wav',contentType:'audio/wav'}; if(lower.endsWith('.flac'))return {ext:'.flac',contentType:'audio/flac'}; return null;};
 const stamp = s => [s.dev,s.ino,s.size,s.mtimeNs,s.ctimeNs].join(':');
 const empty = (status,headers={}) => new Response(null,{status,headers:{'Cache-Control':'no-store',...headers}});
 const tokenPattern = /^[a-f0-9]{64}$/;
@@ -26,7 +27,8 @@ export async function createMediaRegistry({root,ttlMs=300000,maxTokens=128,maxBy
   }
   async function register({path,sha256}){
     // Only Main/Controller calls this after project+artifact authorization.
-    if(typeof sha256!=='string'||!tokenPattern.test(sha256)||typeof path!=='string'||!isAbsolute(path)||resolve(path)!==path||!path.toLowerCase().endsWith('.wav'))throw Error('BAD_MEDIA_DESCRIPTOR');
+    const format=typeof path==='string'?audioFormat(path):null;
+    if(typeof sha256!=='string'||!tokenPattern.test(sha256)||typeof path!=='string'||!isAbsolute(path)||resolve(path)!==path||!format)throw Error('BAD_MEDIA_DESCRIPTOR');
     sweep();if(tokens.size>=maxTokens)throw Error('MEDIA_TOKEN_LIMIT');
     const {h,s}=await checkedOpen(path);
     try{
@@ -35,7 +37,7 @@ export async function createMediaRegistry({root,ttlMs=300000,maxTokens=128,maxBy
       if(hash.digest('hex')!==sha256||stamp(await h.stat({bigint:true}))!==stamp(s))throw Error('MEDIA_HASH_MISMATCH');
       // Concurrent registrations may have consumed the capacity while hashing.
       sweep();if(tokens.size>=maxTokens)throw Error('MEDIA_TOKEN_LIMIT');
-      const token=randomBytes(32).toString('hex');tokens.set(token,{path,stamp:stamp(s),expires:now()+ttlMs});
+      const token=randomBytes(32).toString('hex');tokens.set(token,{path,stamp:stamp(s),expires:now()+ttlMs,contentType:format.contentType});
       return {token,url:`foley-media://asset/${token}`};
     }finally{await h.close();}
   }
@@ -49,8 +51,10 @@ export async function createMediaRegistry({root,ttlMs=300000,maxTokens=128,maxBy
       const opened=await checkedOpen(item.path);h=opened.h;
       if(tokens.get(token)!==item||item.expires<=now()){await h.close();return empty(404);}
       if(stamp(opened.s)!==item.stamp){await h.close();revoke(token);return empty(409);}
+      const format=audioFormat(item.path);
+      if(!format||format.contentType!==item.contentType){await h.close();return empty(404);}
       const size=Number(opened.s.size),range=byteRange(request.method==='HEAD'?null:request.headers.get('range'),size);
-      const headers={'Cache-Control':'no-store','Content-Type':'audio/wav','Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff'};
+      const headers={'Cache-Control':'no-store','Content-Type':item.contentType,'Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff'};
       if(range.contentRange)headers['Content-Range']=range.contentRange;
       if(range.status===416){await h.close();return empty(416,headers);}
       headers['Content-Length']=String(range.endExclusive-range.start);

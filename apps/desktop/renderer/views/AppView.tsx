@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useStudioStore } from '../state/StudioStore';
 import { useStudio } from '../state/StudioProvider';
 import { SplashView } from './SplashView';
@@ -13,6 +13,7 @@ export function AppView(): JSX.Element {
   const { state } = useStudioStore();
   const { helloError, connected } = useStudio();
   const [showSplash, setShowSplash] = useState(!state.projectId);
+  const playbackRef = useRef<((ids: string[], loop: boolean) => void) | null>(null);
 
   if (!connected && helloError) {
     return (
@@ -37,8 +38,12 @@ export function AppView(): JSX.Element {
       <AppHeader onBackToSplash={() => setShowSplash(true)} />
       <main className="app-grid">
         <ImportPanel />
-        <CenterView />
-        <RightRail />
+        <CenterView playbackRef={playbackRef} />
+        <RightRail
+          onSequence={(ids, loop) => {
+            playbackRef.current?.(ids, loop);
+          }}
+        />
       </main>
       <ActionRail />
       <Toasts />

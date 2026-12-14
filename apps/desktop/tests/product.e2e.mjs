@@ -14,19 +14,23 @@ import {randomUUID} from 'node:crypto';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..');
-
-function log(step, extra) {
-  let tail = '';
-  try { tail = extra === undefined ? '' : ' ' + JSON.stringify(extra); } catch { tail = ''; }
-  process.stderr.write(`[e2e ${new Date().toISOString()}] ${step}${tail}\n`);
+// Optionaler Modus: Test gegen eine tatsaechlich installierte App (Payload-Root),
+// z.B. FOLEY_E2E_INSTALLED=C:\...\FoleySoundStudio-Dev. Wenn gesetzt, wird die
+// installierte Electron-Instanz, das installierte tools.json und der installierte
+// Arbeitsordner verwendet; Testartefakte bleiben immer unter REPO/.local.
+const INSTALLED_ROOT_ENV = process.env.FOLEY_E2E_INSTALLED;
+const INSTALLED_ROOT = INSTALLED_ROOT_ENV ? resolve(INSTALLED_ROOT_ENV) : null;
+function installedToolsJson() {
+  const cfg = resolve(INSTALLED_ROOT, '.local', 'tools.json');
+  return JSON.parse(readFileSync(cfg, 'utf8'));
 }
 function toolPath(name) {
-  const file = join(REPO, '.local', 'tools.json');
-  const raw = JSON.parse(readFileSync(file, 'utf8'));
+  const base = INSTALLED_ROOT || REPO;
+  const raw = JSON.parse(readFileSync(join(base, '.local', 'tools.json'), 'utf8'));
   const hit = raw[name] || (raw.tools && raw.tools[name]);
   const p = (hit && (hit.path || hit.exe)) || '';
   if (typeof p !== 'string' || !p) throw new Error(`tools.json: ${name}.path fehlt`);
-  return resolve(REPO, p);
+  return INSTALLED_ROOT ? p : resolve(REPO, p);
 }
 function ffmpegFixture(ffmpeg, target) {
   // Geseedetes rosa Rauschen, transienter Hochpass, kein Musikmuster, kein Ton.
@@ -42,6 +46,12 @@ function ffmpegFixture(ffmpeg, target) {
   if (res.status !== 0) throw new Error(`ffmpeg exit=${res.status} stderr=${(res.stderr || '').slice(-2000)}`);
   const st = statSync(target);
   if (!st.isFile() || st.size < 1024) throw new Error(`Fixture zu klein: ${st.size}`);
+}
+
+function log(step, extra) {
+  let tail = '';
+  try { tail = extra === undefined ? '' : ' ' + JSON.stringify(extra); } catch { tail = ''; }
+  process.stderr.write(`[e2e ${new Date().toISOString()}] ${step}${tail}\n`);
 }
 function listFiles(dir) {
   const out = [];
@@ -127,9 +137,18 @@ async function waitOrError(page, locator, {timeoutMs = INTERACTION_MS, label = '
 
 test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000}, async (t) => {
   const ffmpeg = toolPath('ffmpeg');
-  const electronExe = resolve(REPO, 'node_modules', 'electron', 'dist', 'electron.exe');
+  const electronExe = INSTALLED_ROOT
+    ? resolve(INSTALLED_ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')
+    : resolve(REPO, 'node_modules', 'electron', 'dist', 'electron.exe');
+  const appCwd = INSTALLED_ROOT ? INSTALLED_ROOT : REPO;
   assert.equal(existsSync(electronExe), true, `Electron fehlt: ${electronExe}`);
-  assert.equal(existsSync(join(REPO, 'apps', 'desktop', 'main', 'index.mjs')), true, 'Main fehlt');
+  assert.equal(
+    existsSync(INSTALLED_ROOT
+      ? resolve(INSTALLED_ROOT, 'apps', 'desktop', 'main', 'index.mjs')
+      : join(REPO, 'apps', 'desktop', 'main', 'index.mjs')),
+    true,
+    'Main fehlt',
+  );
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8);
   const runRoot = join(REPO, '.local', `e2e-${stamp}`);
@@ -142,6 +161,8 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
     shots: join(runRoot, 'shots'),
     logs: join(runRoot, 'logs'),
   };
+  // Start-Foley.cmd startet in beiden Faellen electron.exe . aus dem App-Root (cwd).
+  const launchArgs = ['.', `--user-data-dir=${dirs.userData}`, '--disable-gpu'];
   for (const p of Object.values(dirs)) mkdirSync(p, {recursive: true});
   const fixture = join(dirs.input, 'foley-noise.mkv');
   ffmpegFixture(ffmpeg, fixture);
@@ -160,8 +181,8 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
     const {_electron: electron} = await import('playwright-core');
     app = await electron.launch({
       executablePath: electronExe,
-      cwd: REPO,
-      args: ['.', `--user-data-dir=${dirs.userData}`, '--disable-gpu'],
+      cwd: appCwd,
+      args: launchArgs,
       env: {...process.env, FOLEY_E2E: '1', FOLEY_E2E_RUN_DIR: runRoot, FOLEY_E2E_NO_TELEMETRY: '1'},
       timeout: 60000,
     });
@@ -213,6 +234,12 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
     recordStep('01-start', 'ok');
 
     await page.getByTestId('import-files').click();
+    // Vorschau ist Standard: entweder import-confirm erscheint oder (Preflight aus) .source-row.
+    await waitOrError(page, page.getByTestId('import-confirm').or(page.locator('.source-row').first()), {timeoutMs: HEAVY_MS, label: 'import-confirm oder source-row nach Import'});
+    if (await page.getByTestId('import-confirm').count()) {
+      await waitFor(async () => await page.getByTestId('import-confirm').isEnabled(), {timeoutMs: INTERACTION_MS, label: 'import-confirm auswaehlbar'});
+      await page.getByTestId('import-confirm').click();
+    }
     await waitOrError(page, page.locator('.source-row').first(), {timeoutMs: HEAVY_MS, label: 'source-row nach Import'});
     recordStep('import-files', 'ok');
     // Erst nachdem die Wellenform-Peaks geladen sind, ist der Editor wirklich bereit.
