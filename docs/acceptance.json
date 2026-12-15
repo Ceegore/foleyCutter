@@ -1,959 +1,1105 @@
 {
-  "schema_version": 1,
-  "tests": {
-    "T01": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T02": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T03": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T04": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T05": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T06": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T07": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T08": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T09": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T10": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T11": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T12": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T13": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T14": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T15": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T16": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T17": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T18": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T19": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T20": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T21": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T22": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T23": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T24": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T25": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T26": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T27": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T28": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T29": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T30": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T31": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T32": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T33": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T34": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T35": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T36": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T37": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T38": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T39": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T40": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T41": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T42": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T43": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T44": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T45": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T46": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T47": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T48": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T49": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T50": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T51": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T52": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T53": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T54": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T55": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T56": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T57": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T58": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T59": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T60": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T61": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T62": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T63": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T64": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T65": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T66": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T67": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T68": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T69": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T70": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T71": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T72": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T73": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T74": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T75": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T76": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T77": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T78": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T79": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T80": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T81": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T82": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T83": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T84": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T85": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T86": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T87": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T88": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T89": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T90": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T91": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T92": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T93": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T94": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T95": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T96": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T97": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T98": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T99": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T100": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T101": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T102": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T103": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T104": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T105": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
-    },
-    "T106": {
-      "status": "not_run",
-      "command": null,
-      "report": null,
-      "commit": null,
-      "environment": null,
-      "reason": "Product test not executed by reference kit",
-      "evidence": []
+ "schema_version": 1,
+ "tests": {
+  "T01": {
+   "status": "pass",
+   "phase": "P2a",
+   "command": "$env:PYTHONPATH=\"$pwd/engine\"; .venv/Scripts/python -B -m pytest -o addopts=\"\" -vv --tb=short engine/tests/test_scale.py engine/tests/test_pcm.py engine/tests/test_formats.py",
+   "report": "docs/evidence/target35.txt",
+   "commit": "f07c5d388131647984a6935f54d892a72d903959",
+   "environment": {
+    "os": "Windows 11 Pro x64 Build 26200",
+    "date": "2026-12-15"
+   },
+   "reason": "Nur 101 identische Kopien als Import- und Dedupefall. Reimport geprüft.",
+   "evidence": [
+    {
+     "path": "docs/evidence/target35.txt",
+     "sha256": "45b9638874cc0afd4ddeb7a2f6602e3e4acac3ff3fbe48b9a727e9489eb34261"
     }
+   ]
+  },
+  "T02": {
+   "status": "not_run",
+   "phase": "P2a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T03": {
+   "status": "not_run",
+   "phase": "P2a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T04": {
+   "status": "not_run",
+   "phase": "P2b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T05": {
+   "status": "not_run",
+   "phase": "P2b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T06": {
+   "status": "not_run",
+   "phase": "P2c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T07": {
+   "status": "not_run",
+   "phase": "P2c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T08": {
+   "status": "not_run",
+   "phase": "P1b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T09": {
+   "status": "not_run",
+   "phase": "P3b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T10": {
+   "status": "not_run",
+   "phase": "P3b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T11": {
+   "status": "not_run",
+   "phase": "P3b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T12": {
+   "status": "not_run",
+   "phase": "P3c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T13": {
+   "status": "pass",
+   "phase": "P3c",
+   "command": "$env:PYTHONPATH=\"$pwd/engine\"; .venv/Scripts/python -B -m pytest -o addopts=\"\" -vv --tb=short engine/tests/test_scale.py engine/tests/test_pcm.py engine/tests/test_formats.py",
+   "report": "docs/evidence/target35.txt",
+   "commit": "f07c5d388131647984a6935f54d892a72d903959",
+   "environment": {
+    "os": "Windows 11 Pro x64 Build 26200",
+    "date": "2026-12-15"
+   },
+   "reason": "Nur synthetische Signale. Reale Medien nicht geprüft.",
+   "evidence": [
+    {
+     "path": "docs/evidence/target35.txt",
+     "sha256": "45b9638874cc0afd4ddeb7a2f6602e3e4acac3ff3fbe48b9a727e9489eb34261"
+    }
+   ]
+  },
+  "T14": {
+   "status": "not_run",
+   "phase": "P3c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T15": {
+   "status": "not_run",
+   "phase": "P3a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T16": {
+   "status": "not_run",
+   "phase": "P5a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T17": {
+   "status": "not_run",
+   "phase": "P3b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T18": {
+   "status": "not_run",
+   "phase": "P5a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T19": {
+   "status": "blocked",
+   "phase": "P10b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Holdout-Kalibrierung T19 blockiert: reale Foley-Labels/Korpus fehlen (G2)",
+   "evidence": []
+  },
+  "T20": {
+   "status": "not_run",
+   "phase": "P5b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T21": {
+   "status": "not_run",
+   "phase": "P5b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T22": {
+   "status": "not_run",
+   "phase": "P5c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T23": {
+   "status": "not_run",
+   "phase": "P5a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T24": {
+   "status": "not_run",
+   "phase": "P6a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T25": {
+   "status": "not_run",
+   "phase": "P6a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T26": {
+   "status": "not_run",
+   "phase": "P6b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T27": {
+   "status": "not_run",
+   "phase": "P6b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T28": {
+   "status": "not_run",
+   "phase": "P7b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T29": {
+   "status": "not_run",
+   "phase": "P7c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T30": {
+   "status": "not_run",
+   "phase": "P7c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T31": {
+   "status": "not_run",
+   "phase": "P7b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T32": {
+   "status": "not_run",
+   "phase": "P7a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T33": {
+   "status": "not_run",
+   "phase": "P7a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T34": {
+   "status": "not_run",
+   "phase": "P1c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T35": {
+   "status": "not_run",
+   "phase": "P3c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T36": {
+   "status": "not_run",
+   "phase": "P7c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T37": {
+   "status": "not_run",
+   "phase": "P4b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T38": {
+   "status": "not_run",
+   "phase": "P4a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T39": {
+   "status": "not_run",
+   "phase": "P7c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T40": {
+   "status": "not_run",
+   "phase": "P4b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T41": {
+   "status": "not_run",
+   "phase": "P4c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T42": {
+   "status": "not_run",
+   "phase": "P8a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T43": {
+   "status": "not_run",
+   "phase": "P8a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T44": {
+   "status": "not_run",
+   "phase": "P8b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T45": {
+   "status": "not_run",
+   "phase": "P9a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T46": {
+   "status": "blocked",
+   "phase": "P9b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Genehmigter Modellversuch blockiert: kein Modell freigegeben (G4)",
+   "evidence": []
+  },
+  "T47": {
+   "status": "blocked",
+   "phase": "P9b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Realer Separator A/B blockiert: kein zugelassenes Modell (G4)",
+   "evidence": []
+  },
+  "T48": {
+   "status": "not_run",
+   "phase": "P9a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T49": {
+   "status": "blocked",
+   "phase": "P11a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Clean-Windows-VM ohne Admin und offline nicht ausgeführt; reale Windows-Umgebung fehlt",
+   "evidence": []
+  },
+  "T50": {
+   "status": "not_run",
+   "phase": "P0b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T51": {
+   "status": "pass",
+   "phase": "P0a",
+   "command": "pwsh -NoProfile -File scripts/doctor.ps1 -Config (Resolve-Path \"../Foley Sound Studio/.local/tools.json\").Path -Label studio35 -NpmLock (Resolve-Path \"../Foley Sound Studio/package-lock.json\").Path ; pwsh -NoProfile -File scripts/doctor.ps1 -Config \"$pwd/.local/negative35.json\" -Label reject35",
+   "report": "docs/evidence/studio35-verify.txt",
+   "commit": "f07c5d388131647984a6935f54d892a72d903959",
+   "environment": {
+    "os": "Windows 11 Pro x64 Build 26200",
+    "date": "2026-12-15"
+   },
+   "reason": "Lokale Prüfung der installierten SQLite 3.53.1 auf Windows 11 Pro x64 Build 26200 vom 2026-12-15 mit Quell-ID c88b22011a54b4f6fbd149e9f8e4de77658ce58143a1af0e3785e4e6475127e9, passend zu https://sqlite.org/releaselog/3_53_1.html, und WAL-Reset-Fix ab 3.51.3 laut https://sqlite.org/wal.html. Private Installation unter ../Foley Sound Studio/Start-Foley.cmd gemäß out/Studio-Windows-x64-r2/manifest.json. Gegenprobe reject35 mit älterem lokalem Python und echtem Digest endet mit Exitcode 2 und Problem SQLITE_WAL_FIX_NOT_EVIDENCED (version=3.49.1), alle anderen Binaries identisch. Keine Verteilung und keine Gates freigegeben.",
+   "evidence": [
+    {
+     "path": "docs/evidence/studio35-verify.txt",
+     "sha256": "55b160092d00e9982b3a6a0b69403421560944be7790c7376df37ef188c02774"
+    },
+    {
+     "path": "docs/evidence/reject35-verify.txt",
+     "sha256": "ac349fef5bfb35dff21bb33b11ae3401816ea4ddaeceea97ad4b30faeb97da72"
+    },
+    {
+     "path": "docs/evidence/wal35.txt",
+     "sha256": "1fc4c8c90eba7fd767826757d98749a5c175d178143a4485cec35a5b3b0dca2b"
+    }
+   ]
+  },
+  "T52": {
+   "status": "not_run",
+   "phase": "P1a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T53": {
+   "status": "not_run",
+   "phase": "P4a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T54": {
+   "status": "not_run",
+   "phase": "P5a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T55": {
+   "status": "not_run",
+   "phase": "P2b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T56": {
+   "status": "not_run",
+   "phase": "P2c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T57": {
+   "status": "not_run",
+   "phase": "P1b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T58": {
+   "status": "pass",
+   "phase": "P3c",
+   "command": "$env:PYTHONPATH=\"$pwd/engine\"; .venv/Scripts/python -B -m pytest -o addopts=\"\" -vv --tb=short engine/tests/test_scale.py engine/tests/test_pcm.py engine/tests/test_formats.py",
+   "report": "docs/evidence/target35.txt",
+   "commit": "f07c5d388131647984a6935f54d892a72d903959",
+   "environment": {
+    "os": "Windows 11 Pro x64 Build 26200",
+    "date": "2026-12-15"
+   },
+   "reason": "Nur synthetische Ein-, Zwei- und wenige Framefälle. Reale Medien nicht geprüft.",
+   "evidence": [
+    {
+     "path": "docs/evidence/target35.txt",
+     "sha256": "45b9638874cc0afd4ddeb7a2f6602e3e4acac3ff3fbe48b9a727e9489eb34261"
+    }
+   ]
+  },
+  "T59": {
+   "status": "not_run",
+   "phase": "P3a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T60": {
+   "status": "not_run",
+   "phase": "P3c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T61": {
+   "status": "not_run",
+   "phase": "P3a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T62": {
+   "status": "not_run",
+   "phase": "P4a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T63": {
+   "status": "not_run",
+   "phase": "P5a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T64": {
+   "status": "not_run",
+   "phase": "P5b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T65": {
+   "status": "not_run",
+   "phase": "P6b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T66": {
+   "status": "not_run",
+   "phase": "P7a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T67": {
+   "status": "not_run",
+   "phase": "P7a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T68": {
+   "status": "not_run",
+   "phase": "P7b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T69": {
+   "status": "not_run",
+   "phase": "P7b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T70": {
+   "status": "not_run",
+   "phase": "P7c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T71": {
+   "status": "not_run",
+   "phase": "P7b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T72": {
+   "status": "not_run",
+   "phase": "P10b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T73": {
+   "status": "not_run",
+   "phase": "P10b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T74": {
+   "status": "blocked",
+   "phase": "P11a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Clean-Windows mit Standardbenutzer, offline, zweite Instanz, Upgrade/Restore nicht ausgeführt; Windows-Umgebung fehlt",
+   "evidence": []
+  },
+  "T75": {
+   "status": "not_run",
+   "phase": "P2a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T76": {
+   "status": "not_run",
+   "phase": "P6b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T77": {
+   "status": "not_run",
+   "phase": "P6b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T78": {
+   "status": "not_run",
+   "phase": "P4a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T79": {
+   "status": "not_run",
+   "phase": "P2c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T80": {
+   "status": "not_run",
+   "phase": "P4a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T81": {
+   "status": "not_run",
+   "phase": "P5b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T82": {
+   "status": "not_run",
+   "phase": "P1b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T83": {
+   "status": "not_run",
+   "phase": "P3b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T84": {
+   "status": "not_run",
+   "phase": "P3a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T85": {
+   "status": "not_run",
+   "phase": "P3c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T86": {
+   "status": "not_run",
+   "phase": "P4c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T87": {
+   "status": "not_run",
+   "phase": "P4c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T88": {
+   "status": "not_run",
+   "phase": "P5b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T89": {
+   "status": "not_run",
+   "phase": "P7a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T90": {
+   "status": "not_run",
+   "phase": "P7b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T91": {
+   "status": "not_run",
+   "phase": "P7b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T92": {
+   "status": "not_run",
+   "phase": "P7c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T93": {
+   "status": "not_run",
+   "phase": "P7b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T94": {
+   "status": "not_run",
+   "phase": "P10b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T95": {
+   "status": "not_run",
+   "phase": "P4b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T96": {
+   "status": "not_run",
+   "phase": "P2a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T97": {
+   "status": "not_run",
+   "phase": "P5a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T98": {
+   "status": "not_run",
+   "phase": "P3a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T99": {
+   "status": "not_run",
+   "phase": "P3a",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T100": {
+   "status": "not_run",
+   "phase": "P3b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T101": {
+   "status": "not_run",
+   "phase": "P4c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T102": {
+   "status": "not_run",
+   "phase": "P4b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T103": {
+   "status": "not_run",
+   "phase": "P5c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T104": {
+   "status": "not_run",
+   "phase": "P7c",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T105": {
+   "status": "not_run",
+   "phase": "P7b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
+  },
+  "T106": {
+   "status": "not_run",
+   "phase": "P10b",
+   "command": null,
+   "report": null,
+   "commit": null,
+   "environment": null,
+   "reason": "Vollständiger Nachweis ausstehend. Teilprüfungen und Lücken siehe docs/COVERAGE.md.",
+   "evidence": []
   }
+ }
 }

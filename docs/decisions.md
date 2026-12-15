@@ -7,7 +7,7 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
 - Status: akzeptiert (P0a-Grundlage)
 - Kontext: Lokales Windows-Tool, kein Netz, ein Projekt gleichzeitig, SQLite bleibt in einer Hand.
 - Entscheidung: Ein Electron-Prozess (Main/Preload/Renderer), ein Python-Controller mit SQLite, FFmpeg/FFprobe als lokale Unterprozesse. Kein HTTP/RPC-Server, keine zweite GUI, keine DB in Node.
-- Auswirkung: Renderer ist untrusted UI; Node validiert IPC und Tokens; Python ist autoritativ für Zustand, Audio, Provenance, Export. Paket-/Build-Optionen (Electron-Forge o.ä.) werden erst nach realem P0b-Fenster festgelegt.
+- Auswirkung: Renderer ist untrusted UI. Node validiert IPC und Tokens. Python ist autoritativ für Zustand, Audio, Provenance, Export. Paket-/Build-Optionen (Electron-Forge o.ä.) werden erst nach realem P0b-Fenster festgelegt.
 
 ## ADR-002 Flaches Repo statt Monorepo
 
@@ -29,3 +29,26 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - `report` schreibt `doctor.json`, `python_inventory.json`, `npm_inventory.json` (nur bei vorhandenem `package-lock.json`) in einen neuen Zielordner; bestehende Dateien/Zielordner werden nicht überschrieben.
   - `scripts/doctor.ps1` ruft `scripts/reference/doctor.py` und `scripts/reference/license_inventory.py` unverändert auf, mit explizit genehmigten absoluten Pfaden; es lügt keine Freigabe.
 - Auswirkung: `.local/` enthält Kandidaten; Übernahme in `.locks/` erfolgt erst nach menschlicher Prüfung von Hashes, Buildconfig, Lizenzen und SBOM. Der Report ist Beleg, keine Abnahme.
+
+## ADR-004 Eigenes Paketformat in `scripts/package.py` statt Installer-Suite
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: Das Werkzeug bleibt ein lokales Windows-x64-Tool ohne Netz. Ein Installer mit Registry-Einträgen, Verknüpfungen oder Adminrechten war nicht nötig. Der Paketbau muss offline laufen und darf nur eingecheckte oder lokal gepinnte Artefakte verwenden.
+- Entscheidung:
+  - `scripts/package.py build --output <ordner>` erzeugt ein portables Verzeichnis. Der Aufbau läuft in einem temporären Geschwisterordner und wird am Ende umbenannt. Ein bestehender Zielordner wird abgelehnt.
+  - Gebündelt werden gebündeltes Python aus `sys.base_prefix`, die Site-Packages aus der Projekt-venv, `node.exe`, `ffmpeg.exe` und `ffprobe.exe` aus den Pins in `.local/tools.json`, die Electron-Distribution, eine minimale Main-Abhängigkeits-Closure aus `package-lock.json` v3 sowie Root-Dateien, Locks, Skripte, App-Verzeichnisse, Engine, `third_party` und die Dokumente.
+  - Werkzeug-Pins werden vor jedem Kopieren geprüft. Symlinks und Reparse-Points werden beim Kopieren übersprungen. Das Manifest enthält sortierte relative Pfade mit SHA-256.
+  - Die gebündelte Python-Startprüfung läuft mit `-I -B` und prüft Kernimporte sowie `sys.prefix`.
+  - `Install.ps1` prüft die übergebene Manifest-Prüfsumme und installiert in einen neuen Zielordner ohne Registry-Einträge, ohne Verknüpfungen und ohne Administratorrechte. Die Startroutine ist `Start-Foley.cmd`.
+- Auswirkung: Die getestete private Installation liegt unter `../Foley Sound Studio`, Commit `f07c5d388131647984a6935f54d892a72d903959`. Das gebaute Paket `out/Studio-Windows-x64-r2` hat die Manifest-Prüfsumme `ceaa008311d56a531b4edec8ecd77228ff7d2715a6e5ad9d937c0d655ba52549` (SHA-256). Es gibt keinen MSI- oder Store-Weg und keine automatische Aktualisierung. Ein Code-Signatur-Schritt, Deinstallation und Rollback über mehrere Versionen fehlen. Lizenz- und Drittanbieterprüfung stehen aus, das Paket ist keine Freigabe.
+
+## ADR-005 Eigene Canvas-Wellenform statt wavesurfer.js
+
+- Status: akzeptiert als Abweichung (Privatentwicklung, keine Freigabe)
+- Kontext: `wavesurfer.js` 7.11.1 ist weiterhin als Dev-Abhängigkeit gelistet. Die Wiedergabe soll über ein einzelnes HTML-Audioelement laufen, damit der Produkt-E2E-Test `HTMLMediaElement.play`, `duration` und `currentTime` beobachten kann. Die Wellenform muss Auswahlbereich, Kantenziehen und Peaks aus dem Controller anzeigen, ohne dass eine zweite Audiomaschine entsteht.
+- Entscheidung: Die Wellenform im Editor wird auf einem Canvas selbst gezeichnet. Peaks kommen aus dem Python-Controller. Die Wiedergabe nutzt ein eigenes `Audio`-Objekt. `wavesurfer.js` wird nicht importiert.
+- Auswirkung:
+  - Weniger bewegliche Teile und ein Playback-Pfad, der zu Sequenz, Endlos und Loop passt.
+  - Der E2E-Test kann Fortschritt und Play-Aufrufe ohne Ersatz-Audiosenke prüfen.
+  - Eigene Pflege von Zeichnen, Skalierung, DPI und Kanteninteraktion. Keine Wellenform-Bibliothek für spätere Effekte oder Multispur.
+  - Die ungenutzte Dev-Abhängigkeit `wavesurfer.js` steht noch in `package.json` und gehört in die offene Lizenz- und Drittanbieterprüfung.

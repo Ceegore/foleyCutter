@@ -1,0 +1,2 @@
+docs/evidence/*.txt text eol=lf
+docs/screenshots/*.png binary

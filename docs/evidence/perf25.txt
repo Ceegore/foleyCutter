@@ -1,0 +1,6 @@
+>>> .venv/Scripts/python.exe -B engine/scripts/benchmark.py --out .local/benchmark-20261214T224049Z.json
+{
+  "out": ".local\\benchmark-20261214T224049Z.json",
+  "cases": 5,
+  "matcher_ok": true
+}
