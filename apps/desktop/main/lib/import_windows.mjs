@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 
 const SLICE=16;
 const MAX_PATHS=500;
+const CALL_TIMEOUT_MS=15*60*1000;
 
 function fail(code){const e=new Error(code);e.code=code;return e;}
 
@@ -35,7 +36,7 @@ export async function importWindows({method,params,folder,client,validateParams,
 
     let result;
     try{
-      result=await client.call(method,q,120000);
+      result=await client.call(method,q,CALL_TIMEOUT_MS);
     }catch(e){
       if(offset===0){
         if(e&&e.code==='TIMEOUT')throw fail('STATUS_UNKNOWN');

@@ -38,6 +38,7 @@ test('files import.commit chunked by 16 with stable deterministic tokens',async(
     guard:noop,
   });
   assert.equal(client.calls.length,3);
+  assert.ok(client.calls.every(c=>Number.isSafeInteger(c.timeout)&&c.timeout>120000&&c.timeout<=15*60*1000));
   assert.deepEqual(client.calls.map(c=>c.params.paths.length),[16,16,8]);
   assert.deepEqual(client.calls.map(c=>c.params.mutation_token),[
     sha(`import.commit\u0000${base}\u00000`),

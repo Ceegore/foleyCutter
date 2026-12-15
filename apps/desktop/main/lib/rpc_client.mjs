@@ -3,6 +3,7 @@ import {spawn} from 'node:child_process';
 import {isAbsolute} from 'node:path';
 import {TextDecoder} from 'node:util';
 const LIMIT=1024*1024;
+const MAX_CALL_TIMEOUT_MS=15*60*1000;
 const own=(o,k)=>Object.hasOwn(o,k);
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const exact=(x,keys)=>obj(x)&&Object.keys(x).length===keys.length&&keys.every(k=>own(x,k));
@@ -90,7 +91,7 @@ export class RpcClient {
   }
   async call(method,params={},timeoutMs=5000){
     if(this.#closed||this.#closing)throw new RpcFailure('CONTROLLER_UNAVAILABLE');
-    if(!this.#methods.has(method)||!obj(params)||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>120000)throw new RpcFailure('BAD_REQUEST');
+    if(!this.#methods.has(method)||!obj(params)||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>MAX_CALL_TIMEOUT_MS)throw new RpcFailure('BAD_REQUEST');
     if(this.#pending.size>=this.#maxPending||this.#child.stdin.writableNeedDrain)throw new RpcFailure('BACKPRESSURE');
     // Bound expired IDs. Explicit restart/reconciliation, never silent replay.
     if(this.#expired.size>=256)throw new RpcFailure('RECONNECT_REQUIRED');

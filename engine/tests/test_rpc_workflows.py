@@ -310,6 +310,33 @@ def test_proposal_adopt_switches_current_revision(workdir: dict) -> None:
     assert after["current_revision_id"] == prop["revision_id"]
     assert after["state_version"] == adopted["state_version"]
 
+    # Zweiter Vorschlag mit expliziter Entscheidung ("Übernehmen & akzeptieren").
+    # Die Antwort enthält decision_id und muss weiterhin das Kandidaten-DTO
+    # erfüllen.
+    current = ctl.ok("candidates.detail", {"candidate_id": dto["candidate_id"]})
+    prop2 = ctl.ok("editor.commit", {
+        "assignment_id": track["assignment_id"], "track_id": track["track_id"],
+        "candidate_id": current["candidate_id"], "base_revision_id": current["revision_id"],
+        "expected_state_version": current["state_version"], "mode": "existing",
+        "start_frame": int(RATE * 0.06), "end_frame_exclusive": int(RATE * 0.20),
+        "mutation_token": "cut3-" + uuid.uuid4().hex,
+    })
+    listing2 = ctl.ok("proposal.list", {"candidate_id": dto["candidate_id"]})
+    prop2_dto = next(p for p in listing2["proposals"]
+                     if p["proposal_id"] == prop2["proposal_id"])
+    adopted2 = ctl.ok("proposal.adopt", {
+        "proposal_id": prop2["proposal_id"],
+        "expected_state_version": listing2["state_version"],
+        "decision": "accepted",
+        "ack": sorted(prop2_dto["warnings"]),
+        "mutation_token": "adopt2-" + uuid.uuid4().hex,
+    })
+    assert adopted2["candidate_id"] == dto["candidate_id"]
+    assert adopted2["decision"] == "accepted"
+    assert isinstance(adopted2.get("decision_id"), str)
+    after2 = ctl.ok("proposal.list", {"candidate_id": dto["candidate_id"]})
+    assert after2["state_version"] == adopted2["state_version"]
+
 
 def test_bulk_review_on_two_rendered_candidates_and_undo(workdir: dict) -> None:
     ctl: ControllerProcess = workdir["ctl"]
@@ -356,6 +383,27 @@ def test_bulk_review_on_two_rendered_candidates_and_undo(workdir: dict) -> None:
     assert det_a2["decision"] == "unreviewed"
     det_b2 = ctl.ok("candidates.detail", {"candidate_id": b["candidate_id"]})
     assert det_b2["decision"] == "accepted"
+
+    # Wiederholte Review-Runde: Bulk auf einen zuvor per Undo
+    # zurueckgenommenen Kandidaten. Die Undo-Antwort muss den Vorzustand als
+    # gueltiges RPC-Enum (unreviewed, nicht undone) ausweisen.
+    det_a_before = ctl.ok("candidates.detail", {"candidate_id": a["candidate_id"]})
+    bulk2 = ctl.ok("review.bulk", {
+        "kind": "review.bulk", "items": [{
+            "candidate_id": a["candidate_id"], "revision_id": a["revision_id"],
+            "expected_state_version": det_a_before["state_version"],
+            "decision": "rejected",
+        }],
+        "mutation_token": "bulk2-" + uuid.uuid4().hex,
+    })
+    det_a_after = ctl.ok("candidates.detail", {"candidate_id": a["candidate_id"]})
+    undo_round2 = ctl.ok("review.undo", {
+        "action_id": bulk2["action_id"], "candidate_id": a["candidate_id"],
+        "expected_state_version": det_a_after["state_version"],
+        "mutation_token": "undo-round2-" + uuid.uuid4().hex,
+    })
+    assert undo_round2["previous_decision"] == "rejected"
+    assert undo_round2["prior_before_decision"] == "unreviewed"
 
     # Zweites Undo mit alter Version -> CAS-Konflikt, kein Doppel-Undo.
     again = ctl.request("review.undo", {

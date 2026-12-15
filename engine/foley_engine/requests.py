@@ -519,6 +519,38 @@ def _assignment_hash(snapshot: list[dict[str, Any]]) -> str:
                            "rows": snapshot})
 
 
+def _manual_overrides(conn: Any, project_id: str) -> dict[str, Optional[str]]:
+    """Liest die dauerhaft gesetzten manuellen Zuordnungen.
+
+    Prioritaet laut Masterplan: explizite Nutzerzuordnung vor automatischer
+    Source-/Stamm-Heuristik. Eine Zuordnung ist manuell, sobald sie auf eine
+    Request-Revision zeigt oder ein frueherer manueller Zustand (Version > 0
+    bzw. Request-Generation) auch nach dem bewussten Aufheben fortbesteht.
+    Frisch importierte Assignments (Version 0, keine Generation) bleiben
+    automatisch.
+    """
+    rows = conn.execute(
+        "SELECT a.source_alias_id AS alias_id, a.request_id, "
+        "       a.request_generation, a.state_version, r.external_key "
+        "FROM assignment a LEFT JOIN request r ON r.id=a.request_id "
+        "WHERE a.project_id=? ORDER BY a.order_index, a.id",
+        (project_id,),
+    ).fetchall()
+    overrides: dict[str, Optional[str]] = {}
+    for row in rows:
+        alias_id = row["alias_id"]
+        if not isinstance(alias_id, str) or not alias_id:
+            continue
+        if row["request_id"] is not None:
+            key = row["external_key"]
+            if isinstance(key, str) and key:
+                overrides.setdefault(alias_id, key)
+            continue
+        if int(row["state_version"] or 0) > 0 or int(row["request_generation"] or 0) > 0:
+            overrides.setdefault(alias_id, None)
+    return overrides
+
+
 # ---------------------------------------------------------------------------
 # mapping(): aus lib.request_plan, auf DB-Snapshot angewendet
 # ---------------------------------------------------------------------------
@@ -772,11 +804,10 @@ def _request_assign(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
     row = next((r for r in current["rows"] if r["alias_id"] == alias_id), None)
     if row is None:
         raise ValueError("UNKNOWN_ASSIGNMENT")
-    if request_external_key is not None:
-        if row["status"] in ("ambiguous", "unassigned"):
-            raise ValueError("MAPPING_UNRESOLVED")
-        if row["request_external_key"] != request_external_key:
-            raise ValueError("MAPPING_MISMATCH")
+    # Explizite Nutzerzuordnung darf automatische Vorschlaege aufloesen und
+    # auch eine bestehende/mehrdeutige Zuordnung bewusst ersetzen. Die
+    # Zulaessigkeit des Ziels prueft _apply_single_mapping innerhalb der
+    # Mutation; der Preview-Hash sichert den Katalog-/Assignment-Snapshot.
 
     def _apply() -> Mapping[str, Any]:
         asg = p.db.execute(
@@ -898,10 +929,9 @@ def _bulk_assign(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError("UNKNOWN_ASSIGNMENT")
         if key is None and not allow_unassigned:
             raise ValueError("MAPPING_UNRESOLVED")
-        if key is not None and row["request_external_key"] != key:
-            raise ValueError("MAPPING_MISMATCH")
-        if key is not None and row["status"] != "matched":
-            raise ValueError("MAPPING_UNRESOLVED")
+        # Auch ein Bulk-Mapping ist eine explizite Nutzerzuordnung und darf
+        # automatische Vorschlaege ersetzen. Das Ziel wird in der Mutation
+        # gegen den Katalog geprueft.
 
     def _apply() -> Mapping[str, Any]:
         conn = p.db
@@ -933,7 +963,7 @@ def _preview_payload(p: Any) -> dict[str, Any]:
     """Interne Mapping-Preview auf echten DB-Daten."""
     sources = _sources_snapshot(p.db, p.id)
     catalog = _load_catalog(p.db, p.id)
-    rows = _propose_mapping(sources, catalog, None)
+    rows = _propose_mapping(sources, catalog, _manual_overrides(p.db, p.id))
     assignments = _assignments_snapshot(p.db, p.id)
     catalog_hash = _catalog_hash(catalog)
     assignment_hash = _assignment_hash(assignments)
@@ -970,8 +1000,8 @@ def _request_list(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
 
     catalog = _load_catalog(p.db, p.id)
     sources = _sources_snapshot(p.db, p.id)
-    explicit = {}
-    preview_rows = _propose_mapping(sources, catalog, explicit)
+    preview_data = _preview_payload(p)
+    preview_rows = preview_data["rows"]
 
     # Soll/Ist je Request-Revision zaehlen (nur aktive Candidates).
     active = _active_candidate_rows(p.db, p.id)
@@ -1056,7 +1086,7 @@ def _request_list(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
         "offset": offset,
         "mapping": mapping,
         "catalog_hash": _catalog_hash(catalog),
-        "preview_hash": _preview_payload(p)["preview_hash"],
+        "preview_hash": preview_data["preview_hash"],
     }
 
 

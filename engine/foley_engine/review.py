@@ -490,11 +490,20 @@ def _undo(conn, q: Mapping[str, Any]) -> dict:
     marker = _insert_decision(conn, cid, target["revision_id"], "undone", [],
                               batch_action_id=action_id, undo_for=undo_for)
     new_version = _bump_version(conn, cid, expected)
+    # "undone" ist ein Historienmarker, aber keine gueltige Vor-Entscheidung
+    # im RPC-Ergebnis (der Vertrag kennt dort nur unreviewed). Nach aussen
+    # entspricht eine zurueckgenommene Entscheidung wieder "unreviewed".
+    previous_decision = prev["decision"]
+    if previous_decision == "undone":
+        previous_decision = "unreviewed"
+    prior_before = prior["decision"] if prior else "unreviewed"
+    if prior_before == "undone":
+        prior_before = "unreviewed"
     marker.update({
         "state_version": new_version,
-        "previous_decision": prev["decision"],
+        "previous_decision": previous_decision,
         "previous_decision_no": prev["decision_no"],
-        "prior_before_decision": prior["decision"] if prior else "unreviewed",
+        "prior_before_decision": prior_before,
     })
     return marker
 

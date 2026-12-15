@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useState, type MutableRefObject } from 'react';
 import { useStudio } from '../state/StudioProvider';
 import { useStudioStore } from '../state/StudioStore';
 import { Wave } from '../components/Wave';
@@ -32,7 +32,6 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
     clearSelection,
     setPlayhead,
     commitRender,
-    refreshPeaks,
     loadCandidates,
     setDecision,
     selectCandidate,
@@ -44,7 +43,6 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
   const [format, setFormat] = useState<FormatChoice>(() => ({ ...initialFormat }));
   const [playheadSource, setPlayheadSource] = useState<string | null>(null);
   const [ackedWarnings, setAckedWarnings] = useState<string[]>([]);
-  const focusedCandidateIdRef = useRef<string | null>(null);
 
   const activeItem = useMemo(
     () => state.items.find((i) => i.assignment_id === state.selectedAssignmentId) ?? null,
@@ -144,14 +142,10 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
         recipe: { ...format },
       });
       notify(`Variante erzeugt: ${candidate.name}`);
-      if (studio) {
-        await refreshPeaks(
-          activeItem.assignment_id,
-          candidate.artifact_id,
-          activeItem.frames,
-        );
-        await loadCandidates();
-      }
+      // Die Wellenform bleibt die der ausgewaehlten Quelle (Guide §4/§6).
+      // Ein Peak-Reload des kuerzeren Variantenartefakts mit der Track-Laenge
+      // wuerde BAD_BOUNDS ausloesen; die Kandidatenansicht nutzt das neue DTO.
+      await loadCandidates();
       selectCandidate(candidate.candidate_id);
       setSelection(candidate.start_frame, candidate.end_frame_exclusive);
     } catch (err) {
@@ -201,7 +195,9 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
     ? 'Akzeptiert'
     : activeCandidate?.decision === 'rejected'
       ? 'Abgelehnt'
-      : 'Ungeprüft';
+      : activeCandidate?.decision === 'deferred'
+        ? 'Zurückgestellt'
+        : 'Ungeprüft';
 
   const handleAccept = async () => {
     if (!activeCandidate) return;
@@ -274,9 +270,7 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
       return;
     }
 
-    const wantsDecision = !e.repeat;
-    if (!wantsDecision) return;
-    if (focusedCandidateIdRef.current !== (activeCandidate?.candidate_id ?? null)) return;
+    if (e.repeat) return;
 
     const keyLower = key.toLowerCase();
     if (keyLower === 'a' && activeCandidate && activeCandidate.decision !== 'accepted') {

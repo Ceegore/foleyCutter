@@ -86,6 +86,8 @@ function decisionLabel(decision: Candidate['decision']): string {
       return 'Akzeptiert';
     case 'rejected':
       return 'Abgelehnt';
+    case 'deferred':
+      return 'Zurückgestellt';
     default:
       return 'Ungeprüft';
   }
@@ -113,6 +115,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
   const [listError, setListError] = useState<string | null>(null);
 
   const [marked, setMarked] = useState<Set<string>>(() => new Set());
+  const [markingScope, setMarkingScope] = useState(false);
   const [acked, setAcked] = useState<Set<string>>(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
@@ -187,7 +190,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     if (!studio) return undefined;
     void fetchList(offset);
     return undefined;
-  }, [studio, fetchList, offset, state.lastRender?.candidate_id, state.candidates.length]);
+  }, [studio, fetchList, offset, state.lastRender?.candidate_id, state.candidates]);
 
   // Filterwechsel setzt die Seite zurück; auch der Warnungsfilter ist ein
   // eigener Scope, obwohl er denselben Decision-Parameter nutzt.
@@ -218,19 +221,6 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     };
   }, [counts]);
 
-  // Exakter Scope der aktuellen Filter für "Alle gefilterten". Der Store
-  // haelt alle Kandidatenseiten; damit werden auch nicht sichtbare Seiten
-  // erfasst und alte Markierungen anderer Filter ersetzt.
-  const allFiltered = useMemo<Candidate[]>(() => {
-    const needle = trimmedSearch.toLowerCase();
-    return state.candidates.filter((c) => {
-      if (decisionParam && c.decision !== decisionParam) return false;
-      if (filter === 'warnings' && c.warnings.length === 0) return false;
-      if (needle && !(c.name ?? '').toLowerCase().includes(needle)) return false;
-      return true;
-    });
-  }, [state.candidates, decisionParam, trimmedSearch, filter]);
-
   // Markierungen nur für real vorhandene Kandidaten, across filters erhalten.
   const markedCandidates = useMemo<Candidate[]>(() => {
     const known = new Map<string, Candidate>();
@@ -253,9 +243,39 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     });
   }, []);
 
-  const markAllFiltered = useCallback(() => {
-    setMarked(new Set(allFiltered.map((c) => c.candidate_id)));
-  }, [allFiltered]);
+  const markAllFiltered = useCallback(async () => {
+    if (!studio) return;
+    setMarkingScope(true);
+    try {
+      const ids: string[] = [];
+      let nextOffset = 0;
+      for (;;) {
+        const params: Record<string, unknown> = {
+          limit: PAGE_LIMIT,
+          offset: nextOffset,
+        };
+        if (decisionParam) params['decision'] = decisionParam;
+        if (trimmedSearch.length > 0) params['search'] = trimmedSearch;
+        if (filter === 'warnings') params['warnings'] = true;
+        const res = (await studio.call('candidates.list', params)) as {
+          items?: Candidate[];
+          total?: number;
+        };
+        const page = Array.isArray(res?.items) ? res.items : [];
+        for (const c of page) ids.push(c.candidate_id);
+        nextOffset += page.length;
+        if (page.length < PAGE_LIMIT) break;
+        if (typeof res?.total === 'number' && nextOffset >= res.total) break;
+        if (page.length === 0) break;
+      }
+      if (!mountedRef.current) return;
+      setMarked(new Set(ids));
+    } catch (err) {
+      if (mountedRef.current) setBulkError(errorText(err));
+    } finally {
+      if (mountedRef.current) setMarkingScope(false);
+    }
+  }, [studio, decisionParam, trimmedSearch, filter]);
 
   const clearMarks = useCallback(() => {
     setMarked(new Set());
@@ -491,7 +511,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
             ? Array.from(new Set(candidate.warnings))
             : [];
         await setDecision(candidate, decision, ackList);
-        notify(`${decisionLabel(decision === 'accepted' ? 'accepted' : decision === 'rejected' ? 'rejected' : 'unreviewed')} – ${candidate.name}`);
+        notify(`${decisionLabel(decision)} – ${candidate.name}`);
         await fetchList(offset);
       } catch (err) {
         notify(errorText(err), 'error');
@@ -792,9 +812,9 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
             <button
               type="button"
               className="btn btn--sm btn--ghost"
-              onClick={markAllFiltered}
-              disabled={allFiltered.length === 0 || state.candidatesLoading}
-              title="Alle Kandidaten des aktuellen Filters markieren"
+              onClick={() => void markAllFiltered()}
+              disabled={total === 0 || state.candidatesLoading || markingScope}
+              title="Alle Kandidaten des aktuellen Server-Filters markieren"
             >
               Alle gefilterten
             </button>

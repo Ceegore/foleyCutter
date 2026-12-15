@@ -278,21 +278,70 @@ class RequestTests(unittest.TestCase):
             })
         self.assertEqual(str(ctx.exception), "STALE_MAPPING_PREVIEW")
 
-    def test_assign_ambiguous_blocked(self) -> None:
+    def test_manual_assign_resolves_ambiguous_and_is_visible(self) -> None:
         self._seed_request("PK-A", "door")
         self._seed_request("PK-B", "door")
         sid, aid, _ = _seed_source(self.p, _sha(3), "door.wav")
-        _seed_assignment(self.p, sid, aid)
+        asg = _seed_assignment(self.p, sid, aid)
         preview = req._preview_payload(self.p)
         self.assertEqual(preview["rows"][0]["status"], "ambiguous")
-        with self.assertRaises(ValueError) as ctx:
-            req.handle(self.p, self.tools, "request.assign", {
-                "alias_id": aid, "request_external_key": "PK-A",
-                "expected_state_version": 0,
-                "preview_hash": preview["preview_hash"],
-                "mutation_token": "assign-amb",
-            })
-        self.assertEqual(str(ctx.exception), "MAPPING_UNRESOLVED")
+        listing = req.handle(self.p, self.tools, "request.list", {})
+        # Explizite Nutzerzuordnung muss den automatischen Vorschlag ersetzen
+        # (Masterplan: explizit > Source-Name > Stamm > ungeloest).
+        req.handle(self.p, self.tools, "request.assign", {
+            "alias_id": aid, "request_external_key": "PK-A",
+            "expected_state_version": listing["mapping"][0]["state_version"],
+            "preview_hash": listing["preview_hash"],
+            "mutation_token": "assign-amb",
+        })
+        request_id = self.p.db.execute(
+            "SELECT id FROM request WHERE external_key='PK-A' "
+            "ORDER BY revision DESC LIMIT 1").fetchone()["id"]
+        row = self.p.db.execute(
+            "SELECT request_id FROM assignment WHERE id=?", (asg,)).fetchone()
+        self.assertEqual(row["request_id"], request_id)
+        after = req.handle(self.p, self.tools, "request.list", {})
+        mapped = after["mapping"][0]
+        self.assertEqual(mapped["rule"], "manual")
+        self.assertEqual(mapped["status"], "matched")
+        self.assertEqual(mapped["request_external_key"], "PK-A")
+        self.assertEqual(mapped["request_id"], request_id)
+        self.assertEqual(mapped["state_version"], 1)
+        self.assertEqual(mapped["assignment_id"], asg)
+        self.assertNotEqual(after["preview_hash"], listing["preview_hash"])
+
+        # Bewusste Aufhebung bleibt ein manueller Zustand (kein Rueckfall auf
+        # die automatische Mehrdeutigkeit).
+        req.handle(self.p, self.tools, "request.assign", {
+            "alias_id": aid, "request_external_key": None,
+            "expected_state_version": mapped["state_version"],
+            "preview_hash": after["preview_hash"],
+            "mutation_token": "unassign-manual",
+        })
+        cleared = req.handle(self.p, self.tools, "request.list", {})
+        self.assertIsNone(cleared["mapping"][0]["request_external_key"])
+        self.assertEqual(cleared["mapping"][0]["status"], "unassigned")
+        self.assertEqual(cleared["mapping"][0]["state_version"], 2)
+
+    def test_manual_assign_overrides_auto_suggestion(self) -> None:
+        self._seed_request("PK-A", "door")
+        self._seed_request("PK-B", "other")
+        sid, aid, _ = _seed_source(self.p, _sha(4), "door.wav")
+        _seed_assignment(self.p, sid, aid)
+        listing = req.handle(self.p, self.tools, "request.list", {})
+        self.assertEqual(listing["mapping"][0]["request_external_key"], "PK-A")
+        self.assertEqual(listing["mapping"][0]["rule"], "source_name")
+        req.handle(self.p, self.tools, "request.assign", {
+            "alias_id": aid, "request_external_key": "PK-B",
+            "expected_state_version": 0,
+            "preview_hash": listing["preview_hash"],
+            "mutation_token": "assign-override",
+        })
+        after = req.handle(self.p, self.tools, "request.list", {})
+        mapped = after["mapping"][0]
+        self.assertEqual(mapped["rule"], "manual")
+        self.assertEqual(mapped["status"], "matched")
+        self.assertEqual(mapped["request_external_key"], "PK-B")
 
     def test_bulk_assign_atomic(self) -> None:
         self._seed_request("PK", "one")

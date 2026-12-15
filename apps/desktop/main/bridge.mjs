@@ -35,6 +35,13 @@ const ALLOWED_METHODS=new Set([...CREATE_ONLY_METHODS,...OPEN_METHODS,...MUTATIN
 const DIALOG_KINDS=new Set(['create','open','files','folder','target']);
 const DROP_MAX=500;
 const MARKDOWN_MAX_BYTES=900*1024;
+// Import/Export verarbeiten viele Dateien und verifizieren jedes Artefakt.
+// Die Grenze ist bewusst endlich, aber groß genug für 500er-Auswahlen.
+const LONG_CALL_TIMEOUT_MS=15*60*1000;
+const LONG_CALL_METHODS=new Set([
+  'import.preview','import.commit','export.preview','export.prepare','export.start',
+  'export.recover','export.verify','project.backup','recovery.reconcile',
+]);
 const UTF8=new TextEncoder();
 const TOKEN_HASH_RE=/^[a-f0-9]{64}$/;
 // Public media URL bound to the registry reverse-proxy scheme (main/index.mjs).
@@ -412,7 +419,7 @@ export function createBridge(opts){
     validateParams(method,effective);
     let result;
     try{
-      result=await client.call(method,effective,120000);
+      result=await client.call(method,effective,LONG_CALL_METHODS.has(method)?LONG_CALL_TIMEOUT_MS:120000);
     }catch(e){
       if(e&&e.code==='TIMEOUT')reject('STATUS_UNKNOWN');
       if(e&&e.code==='CONTROLLER_UNAVAILABLE'){freeze('CONTROLLER_UNAVAILABLE');reject('CONTROLLER_UNAVAILABLE');}

@@ -54,8 +54,8 @@ function makeDialogs(sink){
 function makeBridge(ws,opts={}){
   const contract=fakeContract();
   const calls=[];
-  const fakeClient={async call(method,params){
-    calls.push({method,params});
+  const fakeClient={async call(method,params,timeout){
+    calls.push({method,params,timeout});
     switch(method){
       case 'hello':return {protocol_version:1,epoch:'e-1',build:'test',features:[]};
       case 'project.create':return {project_id:'p-1',name:'demo'};
@@ -171,6 +171,22 @@ test('preview/start reuse: same target token, project switch revokes it',async()
   const po=await bridge.dispatch({method:'os.choose',kind:'open'});
   await bridge.dispatch({method:'project.open',params:{path_token:po.token}});
   assert.throws(()=>tokens.resolve('target',target.token),e=>e.code==='BAD_TOKEN');
+});
+
+test('long-running export calls use the extended bounded timeout',async()=>{
+  const ws=await makeWorkspace();const {bridge,calls,sink}=makeBridge(ws);
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const target=await bridge.dispatch({method:'os.choose',kind:'target'});
+  await bridge.dispatch({method:'export.preview',params:{candidate_ids:['c-1'],target_token:target.token,kind:'folder',mode:'full'}});
+  const preview=calls.filter(c=>c.method==='export.preview').pop();
+  assert.ok(preview.timeout>120000&&preview.timeout<=15*60*1000,`timeout=${preview.timeout}`);
+  await bridge.dispatch({method:'export.start',params:{candidate_ids:['c-1'],target_token:target.token,kind:'folder',mode:'full',preview_hash:'ph',mutation_token:'c'.repeat(64)}});
+  const start=calls.filter(c=>c.method==='export.start').pop();
+  assert.ok(start.timeout>120000&&start.timeout<=15*60*1000,`timeout=${start.timeout}`);
+  await bridge.dispatch({method:'tracks.list',params:{}});
+  const short=calls.filter(c=>c.method==='tracks.list').pop();
+  assert.equal(short.timeout,120000);
 });
 
 test('zip export sends target directory and zip_name separately',async()=>{

@@ -35,6 +35,7 @@
     "sidecar_sha256": {"type": ["string", "null"]},
     "proposal_id": {"type": ["string", "null"]},
     "proposal_state": {"type": ["string", "null"]},
+    "decision_id": {"type": ["string", "null"], "format": "uuid"},
     "revision_no": {"type": "integer", "minimum": 1},
     "base_revision_id": {"type": ["string", "null"]},
     "is_current": {"type": "boolean"},

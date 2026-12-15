@@ -20,7 +20,7 @@ export interface Candidate {
   frames: number;
   rate: number;
   name: string;
-  decision: 'unreviewed' | 'accepted' | 'rejected';
+  decision: 'unreviewed' | 'accepted' | 'rejected' | 'deferred';
   warnings: string[];
   artifact_id: string;
 }

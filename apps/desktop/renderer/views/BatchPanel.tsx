@@ -259,7 +259,7 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
     }
   }, [studio]);
 
-  const loadBatchList = useCallback(async (nextOffset = batchOffset) => {
+  const loadBatchList = useCallback(async (nextOffset: number) => {
     if (!studio) return;
     try {
       const res = (await studio.call('batch.list', {
@@ -276,7 +276,7 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
       if (!mountedRef.current) return;
       setBatchesError(errorText(err));
     }
-  }, [studio, batchOffset]);
+  }, [studio]);
 
   const cancelPoll = useCallback(() => {
     pollGenerationRef.current += 1;
@@ -423,7 +423,7 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
       if (!mountedRef.current) return;
       setActiveBatchId(started.batch_id);
       setSelected([]);
-      await loadBatchList();
+      await loadBatchList(0);
       await notifyChange();
       await selectBatch(started.batch_id);
     } catch (err) {
@@ -455,7 +455,7 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
         })) as BatchIdState;
         if (!mountedRef.current) return;
         setStatus((prev) => (prev ? { ...prev, state: res.state } : prev));
-        await loadBatchList();
+        await loadBatchList(batchOffset);
         await notifyChange();
         if (kind === 'retry' || !isTerminal(res.state)) {
           startPolling(activeBatchId);
@@ -467,7 +467,7 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
         if (mountedRef.current) setPerforming(false);
       }
     },
-    [studio, activeBatchId, performing, loadBatchList, notifyChange, startPolling],
+    [studio, activeBatchId, performing, loadBatchList, notifyChange, startPolling, batchOffset],
   );
 
   const close = useCallback(() => {
@@ -910,7 +910,7 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                   <button
                     type="button"
                     className="btn btn--sm btn--ghost"
-                    onClick={() => void loadBatchList()}
+                    onClick={() => void loadBatchList(batchOffset)}
                   >
                     <Icon name="refresh" size={12} />
                     Aktualisieren

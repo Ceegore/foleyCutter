@@ -515,7 +515,8 @@ export default function LoopPanel(): JSX.Element {
                   <Icon name="check" size={14} />
                   <span>
                     Variante erstellt: <strong>{renderResult.name}</strong> ·{' '}
-                    {fmtInt(renderResult.frames)} Frames · Status {renderResult.decision}
+                    Bereich {fmtInt(renderResult.start_frame)}–{fmtInt(renderResult.end_frame_exclusive)} Frames · Status{' '}
+                    {renderResult.decision}
                   </span>
                 </div>
               ) : null}
