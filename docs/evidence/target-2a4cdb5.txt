@@ -1,0 +1,36 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.7.0 -- D:\Projects\FoleyCutter\foley-sound-studio\.venv\Scripts\python.exe
+rootdir: D:\Projects\FoleyCutter\foley-sound-studio\engine
+configfile: pyproject.toml
+collecting ... collected 28 items
+
+engine\tests\test_scale.py::ScaleImportTests::test_t01_101_files_nested_unicode_dedup PASSED [  3%]
+engine\tests\test_scale.py::ScaleImportTests::test_t03_blocked_paths_outside_authorization PASSED [  7%]
+engine\tests\test_scale.py::ScaleImportTests::test_t05_reserved_names_and_hint_normalization PASSED [ 10%]
+engine\tests\test_scale.py::ScaleImportTests::test_t06_collision_numbers_over_999 PASSED [ 14%]
+engine\tests\test_pcm.py::test_t12_digital_silence_slice_is_hard_blocked PASSED [ 17%]
+engine\tests\test_pcm.py::test_t12_dc_is_reported_and_removed_without_audible_change PASSED [ 21%]
+engine\tests\test_pcm.py::test_t12_source_clip_over_fullscale_is_review_not_silent_clamp PASSED [ 25%]
+engine\tests\test_pcm.py::test_t12_antiphase_is_not_treated_as_silence_before_mono PASSED [ 28%]
+engine\tests\test_pcm.py::test_t58_single_and_two_frame_clips_are_not_erased_by_fade PASSED [ 32%]
+engine\tests\test_pcm.py::test_t13_slice_end_is_exclusive_and_last_frame_reachable PASSED [ 35%]
+engine\tests\test_pcm.py::test_t13_attack_shorter_than_safe_pre_clamps_fade PASSED [ 39%]
+engine\tests\test_pcm.py::test_t59_resample_frame_formula_exact[44100] PASSED [ 42%]
+engine\tests\test_pcm.py::test_t59_resample_frame_formula_exact[48000] PASSED [ 46%]
+engine\tests\test_pcm.py::test_t59_resample_frame_formula_exact[96000] PASSED [ 50%]
+engine\tests\test_pcm.py::test_t14_gain_cap_common_gain_and_no_hidden_limiter PASSED [ 53%]
+engine\tests\test_pcm.py::test_t14_noop_render_does_not_requantize_or_shift PASSED [ 57%]
+engine\tests\test_pcm.py::test_t85_negative_fullscale_legal_but_overshoot_hard_blocks PASSED [ 60%]
+engine\tests\test_pcm.py::test_t85_pcm16_near_max_rounds_to_unrepresentable_and_blocks PASSED [ 64%]
+engine\tests\test_pcm.py::test_t85_quantization_only_silence_is_blocked_even_before_dither PASSED [ 67%]
+engine\tests\test_pcm.py::test_t98_native_bounds_survive_broken_rate_mapping PASSED [ 71%]
+engine\tests\test_pcm.py::test_t99_chunk_reference_matches_whole_file_slice PASSED [ 75%]
+engine\tests\test_pcm.py::test_t42_loop_frame_count_and_seam_metrics PASSED [ 78%]
+engine\tests\test_pcm.py::test_pcm24_bytes_are_packed_little_endian_right_aligned PASSED [ 82%]
+engine\tests\test_pcm.py::test_recipe_and_pcm_fingerprints_stay_distinct_across_formats PASSED [ 85%]
+engine\tests\test_formats.py::test_format_matrix_real_roundtrip_and_export[wav16-native] PASSED [ 89%]
+engine\tests\test_formats.py::test_format_matrix_real_roundtrip_and_export[flac16-native] PASSED [ 92%]
+engine\tests\test_formats.py::test_format_matrix_real_roundtrip_and_export[wav24-resample] PASSED [ 96%]
+engine\tests\test_formats.py::test_format_matrix_real_roundtrip_and_export[flac24-resample] PASSED [100%]
+
+============================= 28 passed in 48.51s =============================

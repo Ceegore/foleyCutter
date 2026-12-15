@@ -1,0 +1,27 @@
+============================= test session starts =============================
+platform win32 -- Python 3.12.15, pytest-8.4.2, pluggy-1.7.0 -- D:\Projects\FoleyCutter\foley-sound-studio\.venv\Scripts\python.exe
+rootdir: D:\Projects\FoleyCutter\foley-sound-studio\engine
+configfile: pyproject.toml
+collecting ... collected 69 items / 50 deselected / 19 selected
+
+engine\tests\test_store.py::TestSqliteGate::test_backport_3_44_6_accepted PASSED [  5%]
+engine\tests\test_store.py::TestSqliteGate::test_known_wal_versions PASSED [ 10%]
+engine\tests\test_store.py::TestSqliteGate::test_min_version_3_51_3_accepted PASSED [ 15%]
+engine\tests\test_store.py::TestSqliteGate::test_too_old_sqlite_rejected PASSED [ 21%]
+engine\tests\test_store.py::TestSqliteGate::test_unpatched_3_51_2_rejected PASSED [ 26%]
+engine::test_sqlite_fix_candidate[3.51.3-True] <- ..\scripts\test_toolchain.py PASSED [ 31%]
+engine::test_sqlite_fix_candidate[3.51.4-True] <- ..\scripts\test_toolchain.py PASSED [ 36%]
+engine::test_sqlite_fix_candidate[3.60.0-True] <- ..\scripts\test_toolchain.py PASSED [ 42%]
+engine::test_sqlite_fix_candidate[3.51.2-False] <- ..\scripts\test_toolchain.py PASSED [ 47%]
+engine::test_sqlite_fix_candidate[3.51.1-False] <- ..\scripts\test_toolchain.py PASSED [ 52%]
+engine::test_sqlite_fix_candidate[3.50.7-True] <- ..\scripts\test_toolchain.py PASSED [ 57%]
+engine::test_sqlite_fix_candidate[3.50.6-False] <- ..\scripts\test_toolchain.py PASSED [ 63%]
+engine::test_sqlite_fix_candidate[3.44.6-True] <- ..\scripts\test_toolchain.py PASSED [ 68%]
+engine::test_sqlite_fix_candidate[3.44.5-False] <- ..\scripts\test_toolchain.py PASSED [ 73%]
+engine::test_sqlite_fix_candidate[3.46.1-False] <- ..\scripts\test_toolchain.py PASSED [ 78%]
+engine::test_sqlite_fix_candidate[3.45.2-False] <- ..\scripts\test_toolchain.py PASSED [ 84%]
+engine::test_sqlite_fix_candidate[-False] <- ..\scripts\test_toolchain.py PASSED [ 89%]
+engine::test_sqlite_fix_candidate[3.51-False] <- ..\scripts\test_toolchain.py PASSED [ 94%]
+engine::test_sqlite_fix_candidate[abc-False] <- ..\scripts\test_toolchain.py PASSED [100%]
+
+====================== 19 passed, 50 deselected in 0.34s ======================

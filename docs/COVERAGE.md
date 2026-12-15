@@ -1,5 +1,7 @@
 # Abdeckungs- und Lückenanalyse T01–T106
 
+> **Historischer Stand.** Diese statische Auswertung wurde vor den Fehlerkorrekturen B01–B24 erstellt und bezieht sich auf den r2-nahen Testbestand. Die neuen Regressionstests und Laufzeitergebnisse stehen in [QA.md](QA.md) und im [Projektstand](../../PROJEKTSTAND.md); die Tabelle ist keine aktuelle Abdeckungs- oder Pass-Aussage.
+
 Stand: statische Auswertung der aktuell vorgelegten Testdateien. Keine Ausführung, keine Pass-Aussage, keine Gate-Freigabe. „belegt“ bedeutet im vorhandenen Testcode adressiert (Datei/Testname). „teilweise“ bedeutet nur Teilaspekte oder indirekt. „fehlt“ bedeutet kein Testcode im Bestand.
 
 Quellen: `engine/tests/test_vertical.py`, `test_export.py`, `test_export_managed.py`, `test_formats.py`, `test_ingest.py`, `test_media.py`, `test_requests.py`, `test_batch_runtime.py`, `test_batch_segment.py`, `test_extras.py`, `test_pcm.py`, `test_scale.py`, `test_store.py`, `test_rpc_product.py`, `test_rpc_batch.py`, `test_rpc_workflows.py`, `apps/desktop/tests/bridge.test.mjs`, `apps/desktop/tests/product.e2e.mjs`.
