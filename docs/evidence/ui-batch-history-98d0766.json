@@ -1,0 +1,17 @@
+{
+  "project": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-batches\\project",
+  "run_root": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-batches-run-2026-12-15T22-51-56-705Z-367ce344",
+  "checks": {
+    "page1": {
+      "rows": 50,
+      "label": "Seite 1 von 2"
+    },
+    "page2": {
+      "rows": 11,
+      "label": "Seite 2 von 2"
+    }
+  },
+  "page_errors": [],
+  "failure": null,
+  "finished_at": "2026-12-15T22:52:06.278Z"
+}

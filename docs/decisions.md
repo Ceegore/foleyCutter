@@ -40,7 +40,7 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Werkzeug-Pins werden vor jedem Kopieren geprüft. Symlinks und Reparse-Points werden beim Kopieren übersprungen. Das Manifest enthält sortierte relative Pfade mit SHA-256.
   - Die gebündelte Python-Startprüfung läuft mit `-I -B` und prüft Kernimporte sowie `sys.prefix`.
   - `Install.ps1` prüft die übergebene Manifest-Prüfsumme und installiert in einen neuen Zielordner ohne Registry-Einträge, ohne Verknüpfungen und ohne Administratorrechte. Die Startroutine ist `Start-Foley.cmd`.
-- Auswirkung: Die bestehende private Installation `../Foley Sound Studio` (r2, Commit `f07c5d388131647984a6935f54d892a72d903959`, Paket `out/Studio-Windows-x64-r2`) bleibt unverändert erhalten. Der geprüfte neue Entwicklungsbuild liegt unter `../Studio-Test-20261215-221717`, Laufzeit-Commit `2a4cdb5b3e27a4152d76226e4286c66729ea240c`; das Paket `out/Studio-Windows-x64-20261215-221717` hat die Manifest-Prüfsumme `2c270b295810d8e55231083d748aaa18519dabfab0c657347c4ced3491539afc` (SHA-256). Es gibt keinen MSI- oder Store-Weg und keine automatische Aktualisierung. Ein Code-Signatur-Schritt, Deinstallation und Rollback über mehrere Versionen fehlen. Lizenz- und Drittanbieterprüfung stehen aus, das Paket ist keine Freigabe.
+- Auswirkung: Die bestehende private Installation `../Foley Sound Studio` (r2, Commit `f07c5d388131647984a6935f54d892a72d903959`, Paket `out/Studio-Windows-x64-r2`) bleibt unverändert erhalten. Der neu geprüfte Entwicklungsbuild liegt unter `../Studio-Test-20261215-234820`, Laufzeit-Commit `98d0766781462db0f5f3dd2f13eca5ce2a27caa5`; das Paket `out/Studio-Windows-x64-20261215-234820` hat die Manifest-Prüfsumme `2204c9f00e0ab72128eb7d8b92f6d425804f91b35f67f4af6035743297462e81` (SHA-256). Der frühere Entwicklungsbuild `../Studio-Test-20261215-221717` und das Paket `out/Studio-Windows-x64-20261215-221717` bleiben ebenfalls erhalten. Es gibt keinen MSI- oder Store-Weg und keine automatische Aktualisierung. Ein Code-Signatur-Schritt, Deinstallation und Rollback über mehrere Versionen fehlen. Lizenz- und Drittanbieterprüfung stehen aus, das Paket ist keine Freigabe.
 
 ## ADR-005 Eigene Canvas-Wellenform statt wavesurfer.js
 
@@ -52,3 +52,13 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Der E2E-Test kann Fortschritt und Play-Aufrufe ohne Ersatz-Audiosenke prüfen.
   - Eigene Pflege von Zeichnen, Skalierung, DPI und Kanteninteraktion. Keine Wellenform-Bibliothek für spätere Effekte oder Multispur.
   - Die ungenutzte Dev-Abhängigkeit `wavesurfer.js` steht noch in `package.json` und gehört in die offene Lizenz- und Drittanbieterprüfung.
+
+## ADR-006 Verlängerte, begrenzte RPC-Zeitfenster für lange Import-/Exportbefehle
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: Bei 201 echten Varianten dauerte `export.preview` 88 s und `export.start` 170 s. Desktop-Brücke und `RpcClient` brachen nach 120 s ab, obwohl der Controller weiterlief und die Lieferung abschloss. Die Oberfläche erhielt `STATUS_UNKNOWN` trotz erfolgreicher Mutation (Befund B28). Ein Exportfenster von 500 Varianten kann noch länger dauern.
+- Entscheidung:
+  - Die maximale Aufrufzeit des `RpcClient` bleibt endlich, wird aber von 120 s auf 15 Minuten erhöht.
+  - Die Brücke verwendet 15 Minuten nur für enumerierte lange Methoden (`import.preview`, `import.commit`, `export.preview`, `export.prepare`, `export.start`, `export.recover`, `export.verify`, `project.backup`, `recovery.reconcile`); alle anderen Methoden bleiben bei 120 s.
+  - Der Windows-Importhelfer verwendet 15 Minuten je Seitaufruf. Mutationstokens und die Recovery-Regeln bleiben unverändert.
+- Auswirkung: Die dokumentierten 500er-Obergrenzen sind im UI-Zeitfenster ausführbar; der Controller bleibt für andere Aufrufe reaktionsfähig. Der RPC-Weg ist weiterhin synchron und hat keinen Job-/Fortschrittskanal. Bei noch größeren oder langsamer verarbeiteten Beständen kann die Grenze erneut greifen; ein asynchroner Job-Weg bleibt offen. Die Brücken- und Importtests prüfen die 15-Minuten-Weitergabe; eine direkte RpcClient-Probe belegt Annahme von 900.000 ms und Ablehnung von 900.001 ms.

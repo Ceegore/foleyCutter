@@ -1,0 +1,17 @@
+{
+  "project": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-render-probe\\project",
+  "run_root": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-render-probe-run-2026-12-15T22-52-12-937Z-4a7e5e60",
+  "checks": {
+    "before": "QUELLEN 100 VARIANTEN 201 EXPORTBEREIT 0 AUSWAHL 0 Export (0)",
+    "after": {
+      "action_rail": "QUELLEN 100 VARIANTEN 202 EXPORTBEREIT 0 AUSWAHL 1 Export (0)",
+      "wave_error": "",
+      "wave_busy": 0,
+      "selected_end": "24000",
+      "detail": "000_v103.wav UNGEPRÜFT V1 Frames 0 – 24.000 Qualitätswarnungen Klang bitte selbst prüfen Jede Warnung muss einzeln bestätigt werden. Die Bestätigungen gelten nur für diese Revision. Akzeptieren Ablehnen Zurückstellen Auswahl aufheben"
+    }
+  },
+  "page_errors": [],
+  "failure": null,
+  "finished_at": "2026-12-15T22:52:44.590Z"
+}

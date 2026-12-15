@@ -1,0 +1,37 @@
+TAP version 13
+[scale 2026-12-15T22:47:59.588Z] page-latency {"iter":1,"ms":118,"page":2}
+[scale 2026-12-15T22:47:59.716Z] page-latency {"iter":2,"ms":115,"page":3}
+[scale 2026-12-15T22:47:59.830Z] page-latency {"iter":3,"ms":104,"page":4}
+[scale 2026-12-15T22:47:59.981Z] page-latency {"iter":4,"ms":136,"page":5}
+[scale 2026-12-15T22:48:00.120Z] page-latency {"iter":5,"ms":125,"page":6}
+[scale 2026-12-15T22:48:00.191Z] page-latency {"iter":6,"ms":59,"page":7}
+[scale 2026-12-15T22:48:00.305Z] page-latency {"iter":7,"ms":100,"page":8}
+[scale 2026-12-15T22:48:00.402Z] page-latency {"iter":8,"ms":82,"page":9}
+[scale 2026-12-15T22:48:00.503Z] page-latency {"iter":9,"ms":87,"page":10}
+[scale 2026-12-15T22:48:00.601Z] page-latency {"iter":10,"ms":80,"page":11}
+[scale 2026-12-15T22:48:00.703Z] page-latency {"iter":11,"ms":88,"page":12}
+[scale 2026-12-15T22:48:00.805Z] page-latency {"iter":12,"ms":85,"page":13}
+[scale 2026-12-15T22:48:00.890Z] page-latency {"iter":13,"ms":69,"page":14}
+[scale 2026-12-15T22:48:01.015Z] page-latency {"iter":14,"ms":106,"page":15}
+[scale 2026-12-15T22:48:01.102Z] page-latency {"iter":15,"ms":69,"page":16}
+[scale 2026-12-15T22:48:01.199Z] page-latency {"iter":16,"ms":83,"page":17}
+[scale 2026-12-15T22:48:01.297Z] page-latency {"iter":17,"ms":83,"page":18}
+[scale 2026-12-15T22:48:01.372Z] page-latency {"iter":18,"ms":63,"page":19}
+[scale 2026-12-15T22:48:01.463Z] page-latency {"iter":19,"ms":76,"page":20}
+[scale 2026-12-15T22:48:01.568Z] page-latency {"iter":20,"ms":93,"page":21}
+[scale 2026-12-15T22:48:09.738Z] summary {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\scale-load-dc393023dfb6-2026-12-15T22-47-49-544Z-38c3e97d","count":500,"p50":85,"p95":125,"failure":null}
+# Subtest: skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+ok 1 - skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+  ---
+  duration_ms: 20200.4715
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 20211.7721
