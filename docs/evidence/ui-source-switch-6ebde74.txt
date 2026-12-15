@@ -1,0 +1,1 @@
+{"ok":true,"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-source-probe-run-2026-12-15T23-05-15-345Z-3e6324a2","checks":{"before":"QUELLEN 100 VARIANTEN 201 EXPORTBEREIT 0 AUSWAHL 0 Export (0)","after_switch":{"action_rail":"QUELLEN 100 VARIANTEN 201 EXPORTBEREIT 0 AUSWAHL 0 Export (0)","candidate_rows":200},"after_candidate_click_detail":1}}

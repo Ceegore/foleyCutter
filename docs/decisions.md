@@ -40,7 +40,7 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Werkzeug-Pins werden vor jedem Kopieren geprüft. Symlinks und Reparse-Points werden beim Kopieren übersprungen. Das Manifest enthält sortierte relative Pfade mit SHA-256.
   - Die gebündelte Python-Startprüfung läuft mit `-I -B` und prüft Kernimporte sowie `sys.prefix`.
   - `Install.ps1` prüft die übergebene Manifest-Prüfsumme und installiert in einen neuen Zielordner ohne Registry-Einträge, ohne Verknüpfungen und ohne Administratorrechte. Die Startroutine ist `Start-Foley.cmd`.
-- Auswirkung: Die bestehende private Installation `../Foley Sound Studio` (r2, Commit `f07c5d388131647984a6935f54d892a72d903959`, Paket `out/Studio-Windows-x64-r2`) bleibt unverändert erhalten. Der neu geprüfte Entwicklungsbuild liegt unter `../Studio-Test-20261215-234820`, Laufzeit-Commit `98d0766781462db0f5f3dd2f13eca5ce2a27caa5`; das Paket `out/Studio-Windows-x64-20261215-234820` hat die Manifest-Prüfsumme `2204c9f00e0ab72128eb7d8b92f6d425804f91b35f67f4af6035743297462e81` (SHA-256). Der frühere Entwicklungsbuild `../Studio-Test-20261215-221717` und das Paket `out/Studio-Windows-x64-20261215-221717` bleiben ebenfalls erhalten. Es gibt keinen MSI- oder Store-Weg und keine automatische Aktualisierung. Ein Code-Signatur-Schritt, Deinstallation und Rollback über mehrere Versionen fehlen. Lizenz- und Drittanbieterprüfung stehen aus, das Paket ist keine Freigabe.
+- Auswirkung: Die bestehende private Installation `../Foley Sound Studio` (r2, Commit `f07c5d388131647984a6935f54d892a72d903959`, Paket `out/Studio-Windows-x64-r2`) bleibt unverändert erhalten. Der aktuelle geprüfte Entwicklungsbuild liegt unter `../Studio-Test-20261216-003111`, Laufzeit-Commit `6ebde742bdbb2b677fa3a333d6f28c6ff44a012e`; das Paket `out/Studio-Windows-x64-20261216-003111` hat die Manifest-Prüfsumme `231f5fefa5c46342da53eeed862fbeee245e5e3ad8813a39549814ff485ee437` (SHA-256). Die früheren Entwicklungsbuilds `../Studio-Test-20261215-221717` und `../Studio-Test-20261215-234820` mit ihren Paketen bleiben ebenfalls erhalten. Es gibt keinen MSI- oder Store-Weg und keine automatische Aktualisierung. Ein Code-Signatur-Schritt, Deinstallation und Rollback über mehrere Versionen fehlen. Lizenz- und Drittanbieterprüfung stehen aus, das Paket ist keine Freigabe.
 
 ## ADR-005 Eigene Canvas-Wellenform statt wavesurfer.js
 
@@ -62,3 +62,14 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Die Brücke verwendet 15 Minuten nur für enumerierte lange Methoden (`import.preview`, `import.commit`, `export.preview`, `export.prepare`, `export.start`, `export.recover`, `export.verify`, `project.backup`, `recovery.reconcile`); alle anderen Methoden bleiben bei 120 s.
   - Der Windows-Importhelfer verwendet 15 Minuten je Seitaufruf. Mutationstokens und die Recovery-Regeln bleiben unverändert.
 - Auswirkung: Die dokumentierten 500er-Obergrenzen sind im UI-Zeitfenster ausführbar; der Controller bleibt für andere Aufrufe reaktionsfähig. Der RPC-Weg ist weiterhin synchron und hat keinen Job-/Fortschrittskanal. Bei noch größeren oder langsamer verarbeiteten Beständen kann die Grenze erneut greifen; ein asynchroner Job-Weg bleibt offen. Die Brücken- und Importtests prüfen die 15-Minuten-Weitergabe; eine direkte RpcClient-Probe belegt Annahme von 900.000 ms und Ablehnung von 900.001 ms.
+
+## ADR-007 Quellenbindung der projektweiten Variantenliste
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: Die Review-Liste ist projektweit. Editor, Vorschläge, Drafts und Renderkontext sind dagegen an Assignment und Track gebunden. Die Auswahl einer Variante aus einer anderen Quelle ließ den Editor auf der alten Quelle; der Vorschlagsdialog sendete dadurch die falsche Zuordnung (`CANDIDATE_ASSIGNMENT_MISMATCH`, B35). Ein Quellenwechsel leerte zudem den Kandidaten-Store (B34). Die Vorschlagsübernahme löste einen unnötigen Quellen-Refresh aus und verlor die aktive Variante (B36); das Laden eines Editor-Entwurfs änderte die Auswahl nicht (B38).
+- Entscheidung:
+  - Die Variantenliste bleibt projektweit und wird nicht nach Quelle gefiltert.
+  - Beim Auswählen einer Variante wird ihre Quelle aktiv; ein Quellenwechsel über die Quellenliste lädt den projektweiten Kandidatenbestand neu.
+  - Die Vorschlagsübernahme lässt Quellenauswahl und Editorbereich unangetastet.
+  - Das Laden eines gespeicherten Editor-Entwurfs übernimmt dessen Start/Ende in den Editor.
+- Auswirkung: Editor, Vorschläge, Draft und Exportvorbereitung verwenden denselben Assignment-Kontext. Der Mehrquellen-Produkt-E2E prüft Quellenwechsel, Variantenkopplung, Vorschlagsübernahme mit Entscheidung und Entwurfswiederherstellung dauerhaft; der Testumfang stieg auf 14 Schritte.
