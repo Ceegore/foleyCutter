@@ -31,8 +31,10 @@ function fakeContract(){
     'editor.commit':{params:obj({assignment_id:{type:'string'},track_id:{type:'string'},start_frame:{type:'integer'},end_frame_exclusive:{type:'integer'},mutation_token:{type:'string'}},[ 'assignment_id','track_id','start_frame','end_frame_exclusive','mutation_token']),result:obj({candidate_id:{type:'string'}},['candidate_id'])},
     'media.peaks':{params:obj({artifact_id:{type:'string'}},['artifact_id']),result:obj({min:{type:'array'},max:{type:'array'},frames:{type:'integer'},rate:{type:'integer'}},[ 'min','max','frames','rate'])},
     'media.info':{params:obj({artifact_id:{type:'string'}},['artifact_id']),result:obj({artifact_id:{type:'string'},path:{type:'string'},sha256:{type:'string',pattern:'^[a-f0-9]{64}$'}},[ 'artifact_id','path','sha256'])},
-    'export.preview':{params:obj({candidate_ids:{type:'array',minItems:1,items:{type:'string'}},target:{type:'string'},kind:{enum:['folder','zip']},mode:{enum:['full','delta']}},[ 'candidate_ids','target','kind','mode']),result:obj({preview_hash:{type:'string'},count:{type:'integer'},items:{type:'array'},blocked:{type:'array'}},[ 'preview_hash','count','items','blocked'])},
-    'export.start':{params:obj({candidate_ids:{type:'array',minItems:1,items:{type:'string'}},target:{type:'string'},kind:{enum:['folder','zip']},mode:{enum:['full','delta']},preview_hash:{type:'string'},mutation_token:{type:'string'}},[ 'candidate_ids','target','kind','mode','preview_hash','mutation_token']),result:obj({run_id:{type:'string'},count:{type:'integer'},verified:{type:'boolean'},name:{type:'string'}},[ 'run_id','count','verified','name'])},
+    'export.preview':{params:obj({candidate_ids:{type:'array',minItems:1,items:{type:'string'}},target:{type:'string'},kind:{enum:['folder','zip']},mode:{enum:['full','delta']},zip_name:{type:'string'}},[ 'candidate_ids','target','kind','mode']),result:obj({preview_hash:{type:'string'},count:{type:'integer'},items:{type:'array'},blocked:{type:'array'}},[ 'preview_hash','count','items','blocked'])},
+    'export.start':{params:obj({candidate_ids:{type:'array',minItems:1,items:{type:'string'}},target:{type:'string'},kind:{enum:['folder','zip']},mode:{enum:['full','delta']},zip_name:{type:'string'},preview_hash:{type:'string'},mutation_token:{type:'string'}},[ 'candidate_ids','target','kind','mode','preview_hash','mutation_token']),result:obj({run_id:{type:'string'},count:{type:'integer'},verified:{type:'boolean'},name:{type:'string'}},[ 'run_id','count','verified','name'])},
+    'request.parse':{params:obj({},[],true),result:obj({},[],true)},
+    'request.commit':{params:obj({},[],true),result:obj({},[],true)},
   };
 }
 
@@ -67,6 +69,8 @@ function makeBridge(ws,opts={}){
       case 'media.info':return opts.mediaInfo||{artifact_id:'art-1',path:ws.file1,sha256:'a'.repeat(64)};
       case 'export.preview':return {preview_hash:'ph',count:1,items:[],blocked:[]};
       case 'export.start':return {run_id:'run-1',count:1,verified:true,name:'out'};
+      case 'request.parse':return {source:'json',catalog_hash:'a'.repeat(64),rows:[],warnings:[]};
+      case 'request.commit':return {catalog_hash:'a'.repeat(64),changed:[]};
       default:{const e=new Error('MOCK_MISSING');e.code='MOCK_MISSING';throw e;}
     }
   }};
@@ -167,6 +171,43 @@ test('preview/start reuse: same target token, project switch revokes it',async()
   const po=await bridge.dispatch({method:'os.choose',kind:'open'});
   await bridge.dispatch({method:'project.open',params:{path_token:po.token}});
   assert.throws(()=>tokens.resolve('target',target.token),e=>e.code==='BAD_TOKEN');
+});
+
+test('zip export sends target directory and zip_name separately',async()=>{
+  const ws=await makeWorkspace();const {bridge,sink,calls}=makeBridge(ws);
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const target=await bridge.dispatch({method:'os.choose',kind:'target'});
+  await bridge.dispatch({method:'export.preview',params:{
+    candidate_ids:['c-1'],target_token:target.token,kind:'zip',mode:'full',zip_name:'Mein Export.zip'}});
+  const sentPreview=calls.filter(c=>c.method==='export.preview').pop().params;
+  assert.equal(sentPreview.target,sink.queue['target']);
+  assert.equal(sentPreview.zip_name,'Mein Export.zip');
+  assert.ok(!Object.hasOwn(sentPreview,'target_token'));
+  await bridge.dispatch({method:'export.start',params:{
+    candidate_ids:['c-1'],target_token:target.token,kind:'zip',mode:'full',
+    zip_name:'Mein Export.zip',preview_hash:'ph',mutation_token:'b'.repeat(64)}});
+  const sentStart=calls.filter(c=>c.method==='export.start').pop().params;
+  assert.equal(sentStart.target,sink.queue['target']);
+  assert.equal(sentStart.zip_name,'Mein Export.zip');
+  await assert.rejects(()=>bridge.dispatch({method:'export.preview',params:{
+    candidate_ids:['c-1'],target_token:target.token,kind:'zip',mode:'full',zip_name:'../evil.zip'}}),
+  e=>e.code==='BAD_PARAMS');
+});
+
+test('markdown is converted to the AST input for parse and commit',async()=>{
+  const ws=await makeWorkspace();const {bridge,calls}=makeBridge(ws);
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const markdown='| id | filename |\n| --- | --- |\n| PK2 | hit.wav |';
+  await bridge.dispatch({method:'request.parse',params:{markdown}});
+  const parsed=calls.filter(c=>c.method==='request.parse').pop().params;
+  assert.equal(parsed.markdown,undefined);
+  assert.equal(parsed.input?.kind,'requests');
+  await bridge.dispatch({method:'request.commit',params:{markdown,expected_catalog_hash:'a'.repeat(64),mutation_token:'t-1'}});
+  const committed=calls.filter(c=>c.method==='request.commit').pop().params;
+  assert.equal(committed.markdown,undefined);
+  assert.equal(committed.input?.kind,'requests');
 });
 
 test('import.preview substitutes paths from token, refuses arbitrary path',async()=>{

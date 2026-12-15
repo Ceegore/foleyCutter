@@ -43,6 +43,8 @@ SCHEMA_SECONDS_LIMIT = 30 * 60                 # §6.1a Default 30 min/Quelle
 SIZE_LIMIT_BYTES = 16 * 1024 * 1024 * 1024     # 16 GiB harte Copy-/Ref-Grenze
 PROBE_SIZE_LIMIT = SIZE_LIMIT_BYTES
 MAX_FILES_PER_COMMIT = 500
+PAGE_FILE_LIMIT_MAX = 32
+PAGE_OFFSET_MAX = MAX_FILES_PER_COMMIT - 1
 MAX_DEPTH = 16
 NAME_MAX = 255
 EXT_SUPPORTED = frozenset((".mp4", ".mov", ".mkv", ".webm", ".wav", ".m4a", ".avi"))
@@ -387,6 +389,87 @@ def _validate_raw_paths(raw_paths: Any, *, require_abs: bool) -> None:
             raise ValueError("BAD_PATHS")
 
 
+def _list_empty_page_identity() -> str:
+    """Listing-ID fuer eine leere Paged-Seite (keine Quellen aufgeloest)."""
+    payload = {"v": 1, "entries": []}
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def _listing_identity(candidates: list[Path]) -> str:
+    """Deterministische Listing-ID ueber alle aufgeloesten Quellen.
+
+    Sie umfasst den normalisierten absoluten Pfad, Groesse, ``st_mtime_ns``
+    sowie ``st_dev``/``st_ino`` jeder Datei (aus ``lstat``, ohne Symlink-Folgen;
+    Pfad wird rein lexikalisch normalisiert, nie aufgeloest). Der
+    SHA-256-Hex-Digest wird als ``listing_id`` verwendet und nie als Pfad
+    ausgegeben. Jede Seite berechnet sie aus dem vollen Kandidaten-Satz neu;
+    Abweichungen gegenueber ``listing_id`` aus Anfragen mit ``file_offset``
+    > 0 werfen ``IMPORT_LIST_CHANGED`` vor Schreibvorgaengen.
+    """
+    entries: list[list[Any]] = []
+    for cand in candidates:
+        try:
+            st = cand.lstat()
+        except OSError:
+            st = None
+        abs_norm = os.path.normcase(os.path.abspath(str(cand)))
+        size = int(st.st_size) if st is not None else -1
+        mtime_ns = int(st.st_mtime_ns) if st is not None else -1
+        dev = int(st.st_dev) if st is not None else -1
+        ino = int(st.st_ino) if st is not None else -1
+        entries.append([abs_norm, size, mtime_ns, dev, ino])
+    payload = {"v": 2, "entries": entries}
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
+def _parse_paging(q: Mapping[str, Any]) -> tuple[bool, Optional[int], Optional[int],
+                                                   Optional[str]]:
+    """Liest die optionalen Paging-Parameter aus ``import.commit``.
+
+    ``file_offset`` und ``file_limit`` muessen gemeinsam oder gar nicht
+    vorliegen. ``listing_id`` ist bei ``file_offset`` > 0 verpflichtend und muss
+    ein lowercase SHA-256-Hex-String (64 Zeichen) sein.
+    """
+    has_offset = "file_offset" in q and q.get("file_offset") is not None
+    has_limit = "file_limit" in q and q.get("file_limit") is not None
+    if has_offset != has_limit:
+        raise ValueError("BAD_PAGING")
+    if not has_offset:
+        return False, None, None, None
+    file_offset = q.get("file_offset")
+    file_limit = q.get("file_limit")
+    if isinstance(file_offset, bool) or not isinstance(file_offset, int):
+        raise ValueError("BAD_PAGING")
+    if isinstance(file_limit, bool) or not isinstance(file_limit, int):
+        raise ValueError("BAD_PAGING")
+    if file_offset < 0 or file_offset > PAGE_OFFSET_MAX:
+        raise ValueError("BAD_PAGING")
+    if file_limit < 1 or file_limit > PAGE_FILE_LIMIT_MAX:
+        raise ValueError("BAD_PAGING")
+    listing_id = q.get("listing_id")
+    if listing_id is None:
+        if file_offset > 0:
+            raise ValueError("LISTING_ID_REQUIRED")
+        listing_id = None
+    else:
+        if not isinstance(listing_id, str) or not re.fullmatch(r"[0-9a-f]{64}", listing_id):
+            raise ValueError("BAD_LISTING_ID")
+    return True, file_offset, file_limit, listing_id
+
+
+def _reject_stray_listing_id(q: Mapping[str, Any]) -> None:
+    """``listing_id`` ohne Paging-Parameter ist unzulaessig."""
+    has_offset = "file_offset" in q and q.get("file_offset") is not None
+    has_limit = "file_limit" in q and q.get("file_limit") is not None
+    has_listing = "listing_id" in q and q.get("listing_id") is not None
+    if has_listing and not (has_offset or has_limit):
+        raise ValueError("LISTING_ID_REQUIRED")
+
+
 def _basename_for_error(candidate: Any) -> str:
     try:
         raw = os.fspath(candidate)
@@ -699,18 +782,24 @@ def _import_commit(p: Any, tools: Mapping[str, str], q: Mapping[str, Any],
                                      or not isinstance(stream_index, int)
                                      or stream_index < 0):
         raise ValueError("BAD_STREAM_INDEX")
+    _reject_stray_listing_id(q)
+    paged, file_offset, file_limit, listing_id = _parse_paging(q)
 
     ff = tools.get("ffmpeg")
     fp = tools.get("ffprobe")
     if not ff or not fp:
         raise ValueError("TOOL_MISSING")
 
-    params = {
+    params: dict[str, Any] = {
         "paths": list(raw_paths),
         "recurse": recurse,
         "copy_mode": copy_mode,
         "stream_index": stream_index,
     }
+    if paged:
+        params["file_offset"] = file_offset
+        params["file_limit"] = file_limit
+        params["listing_id"] = listing_id
 
     def _run() -> Mapping[str, Any]:
         return _import_commit_inner(p, tools, params)
@@ -725,13 +814,41 @@ def _import_commit_inner(p: Any, tools: Mapping[str, str],
     projects_sources = _project_sources_dir(p)
     artifacts_dir = _project_artifacts_dir(p)
 
+    paged = "file_offset" in params
+    # Enumerationsfehler werden nur auf der ersten Seite gemeldet.
+    own_errors: list[dict] = []
     candidates = _enumerate_paths(
-        params["paths"], recurse=params["recurse"], errors=errors
+        params["paths"], recurse=params["recurse"], errors=own_errors
     )
     if not candidates:
-        return {"items": [], "errors": errors}
+        if not paged:
+            return {"items": [], "errors": own_errors}
+        if int(params["file_offset"]) > 0:
+            # Leere Liste auf Folgeseite: Referenz-Listing muss nicht leer sein.
+            requested_listing_id = params.get("listing_id")
+            if _list_empty_page_identity() != requested_listing_id:
+                raise ValueError("IMPORT_LIST_CHANGED")
+        return {
+            "items": [],
+            "errors": own_errors,
+            "file_total": 0,
+            "listing_id": _list_empty_page_identity(),
+        }
     if len(candidates) > MAX_FILES_PER_COMMIT:
         raise ValueError("TOO_MANY_FILES")
+
+    file_total = len(candidates)
+    listing_id = _listing_identity(candidates) if paged else None
+    if paged:
+        file_offset = int(params["file_offset"])
+        file_limit = int(params["file_limit"])
+        requested_listing_id = params.get("listing_id")
+        # Vor Schreibvorgaengen: geaenderte Liste auf Folgeseiten ablehnen.
+        if file_offset > 0 and listing_id != requested_listing_id:
+            raise ValueError("IMPORT_LIST_CHANGED")
+        candidates = candidates[file_offset:file_offset + file_limit]
+    # Enumerationsfehler nur auf Seite 1; Item-Fehler bleiben erhalten.
+    errors = own_errors if (not paged or file_offset == 0) else []
 
     ff = tools["ffmpeg"]
     fp = tools["ffprobe"]
@@ -785,6 +902,13 @@ def _import_commit_inner(p: Any, tools: Mapping[str, str],
         next_alias_order += 1
         items.append(result)
 
+    if paged:
+        return {
+            "items": items,
+            "errors": errors,
+            "file_total": file_total,
+            "listing_id": listing_id,
+        }
     return {"items": items, "errors": errors}
 
 

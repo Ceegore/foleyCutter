@@ -24,10 +24,12 @@ WICHTIG:
   binary_sha256: dccc52de28d8df2ee22d2062424f8c563070d95d8ad70c54c4bf01d590dec14f
 
 [electron] electron.exe
-  version_line: v43.2.0
+  version_line: v24.18.0
   binary_sha256: 8593db40c0c6e5e3c4b6b0a225b1dc9a549ecdf10f6cf2010cf5b6ce869ce07f
   declared_sha256: 8593db40c0c6e5e3c4b6b0a225b1dc9a549ecdf10f6cf2010cf5b6ce869ce07f
   hash_match: True
+  chromium_version_claim: 150.0.7871.129
+  node_version_claim: 24.18.0
 
 [ffmpeg] ffmpeg.exe
   version_line: ffmpeg version 8.1.2-full_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers

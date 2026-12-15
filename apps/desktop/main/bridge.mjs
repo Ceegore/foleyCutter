@@ -7,6 +7,7 @@ import {unified} from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import {extractRequests} from './lib/request_ast.mjs';
+import {importWindows} from './lib/import_windows.mjs';
 
 export const CHANNEL='studio:call';
 
@@ -32,7 +33,7 @@ const READONLY_METHODS=new Set([
 const EXPORT_TARGET_METHODS=new Set(['export.preview','export.prepare','export.start','export.recover','export.verify','export.status']);
 const ALLOWED_METHODS=new Set([...CREATE_ONLY_METHODS,...OPEN_METHODS,...MUTATING_METHODS,...READONLY_METHODS]);
 const DIALOG_KINDS=new Set(['create','open','files','folder','target']);
-const DROP_MAX=256;
+const DROP_MAX=500;
 const MARKDOWN_MAX_BYTES=900*1024;
 const UTF8=new TextEncoder();
 const TOKEN_HASH_RE=/^[a-f0-9]{64}$/;
@@ -267,8 +268,9 @@ export function createBridge(opts){
     if(kind==='files'){
       const res=await dialogs.show('files',{properties:['openFile','multiSelections'],title:'Quellen auswählen',filters:[{name:'Audio/Video',extensions:['wav','flac','mp3','ogg','m4a','aac','mp4','mov','mkv','m4v','webm','aif','aiff']}]});
       if(!res||res.canceled||!Array.isArray(res.filePaths)||res.filePaths.length===0)return null;
+      if(res.filePaths.length>DROP_MAX)reject('DIALOG_TOO_MANY');
       const paths=[];const names=[];
-      for(const p of res.filePaths.slice(0,DROP_MAX)){
+      for(const p of res.filePaths){
         const info=await assertSourceFile(p);
         const base=sanitizeName(basename(info.real));
         if(!base)reject('DIALOG_NAMES');
@@ -279,8 +281,9 @@ export function createBridge(opts){
     if(kind==='folder'){
       const res=await dialogs.show('folder',{properties:['openDirectory','multiSelections'],title:'Ordner auswählen'});
       if(!res||res.canceled||!Array.isArray(res.filePaths)||res.filePaths.length===0)return null;
+      if(res.filePaths.length>DROP_MAX)reject('DIALOG_TOO_MANY');
       const paths=[];const names=[];
-      for(const p of res.filePaths.slice(0,DROP_MAX)){
+      for(const p of res.filePaths){
         const real=await ensureDirectory(p);
         const base=sanitizeName(basename(real));
         if(!base)reject('DIALOG_NAMES');
@@ -349,11 +352,22 @@ export function createBridge(opts){
       effective=n;
     }else if(method==='import.preview'||method==='import.commit'){
       if(!p.path_token)reject('BAD_PARAMS');
+      for(const k of ['file_limit','file_offset','listing_id','file_total'])if(p[k]!==undefined)reject('PARAMS_FORBIDDEN');
       const isFolder=p.kind==='folder';
       const hit=tokens.resolve(isFolder?'folder':'files',p.path_token);
       const n={...p,paths:hit.paths};
       if(isFolder)n.recurse=true;
       delete n.path_token;delete n.kind;
+      if((method==='import.commit'&&isFolder)||hit.paths.length>16){
+        const session=sessionGen;
+        const pid=projectId;
+        const guard=()=>{
+          if(closed)reject('CONTROLLER_UNAVAILABLE');
+          if(frozenCode)reject(frozenCode);
+          if(session!==sessionGen||pid!==projectId)reject('SESSION_CHANGED');
+        };
+        return importWindows({method,params:n,folder:isFolder,client,validateParams,validateResult,guard});
+      }
       effective=n;
     }else if(EXPORT_TARGET_METHODS.has(method)){
       if(!p.target_token)reject('BAD_PARAMS');
@@ -363,9 +377,13 @@ export function createBridge(opts){
       const n={...p};
       if(p.kind==='folder'||p.kind==='managed')n.target=hit.paths[0];
       else if(p.kind==='zip'){
+        // Die Engine erwartet den vorhandenen Zielordner und erzeugt bzw.
+        // prueft den ZIP-Dateinamen selbst. Ein Dateipfad als `target` wuerde
+        // dort als fehlendes Verzeichnis scheitern.
         const filename=sanitizeZipName(typeof p.zip_name==='string'?p.zip_name:'export.zip');
         if(!filename)reject('BAD_PARAMS');
-        n.target=resolve(hit.paths[0],filename);
+        n.target=hit.paths[0];
+        n.zip_name=filename;
       }else reject('BAD_PARAMS');
       if(method==='export.status'&&p.kind===undefined)reject('BAD_PARAMS');
       if(method==='export.verify'){
@@ -376,8 +394,19 @@ export function createBridge(opts){
         if(w.paths.length!==1)reject('BAD_TOKEN');
         n.work_root=w.paths[0];
       }
-      delete n.target_token;delete n.zip_name;delete n.work_token;
-      if(method==='export.verify'){delete n.target;delete n.kind;}
+      delete n.target_token;delete n.work_token;
+      if(method==='export.preview'||method==='export.start'){/* zip_name bleibt fuer die Engine erhalten */}
+      else delete n.zip_name;
+      if(method==='export.verify'){
+        if(p.kind==='zip'){
+          const filename=sanitizeZipName(typeof p.zip_name==='string'?p.zip_name:'export.zip');
+          if(!filename)reject('BAD_PARAMS');
+          n.path=resolve(hit.paths[0],filename);
+        }else{
+          n.path=n.target;
+        }
+        delete n.target;delete n.kind;
+      }
       effective=n;
     }
     validateParams(method,effective);

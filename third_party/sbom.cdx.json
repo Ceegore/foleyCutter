@@ -97,7 +97,7 @@
     {
       "type": "platform",
       "name": "electron",
-      "version": "43.2.0",
+      "version": "24.18.0",
       "scope": "runtime",
       "licenses": [
         {
@@ -117,6 +117,14 @@
         {
           "name": "review_status",
           "value": "unreviewed"
+        },
+        {
+          "name": "chromium_version_claim",
+          "value": "150.0.7871.129"
+        },
+        {
+          "name": "node_version_claim",
+          "value": "24.18.0"
         },
         {
           "name": "hash_match",

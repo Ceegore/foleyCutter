@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -127,28 +128,52 @@ def _summarize_events(events: list) -> list[dict[str, Any]]:
     return out
 
 
-def analyze_task(payload: dict[str, Any], conn) -> None:
-    """Worker-Hauptfunktion (Modul-Ebene, spawn-tauglich).
+# Zustand eines warmen Worker-Prozesses (modulglobale Kopie pro gespawntem Kind).
+# Wird ueber das Hauptmodul gesetzt, damit das Kind nicht von einem
+# Unpickelbaren Objekt abhaengt.
+_WORKER_STATE: dict[str, Any] = {
+    "conn": None,
+    "project_root": None,
+    "max_jobs": 24,
+    "idle_timeout": 300.0,
+}
 
-    ``conn`` ist das Schreibende einer unidirektionalen Pipe. Es wird genau
-    ein JSON-Objekt gesendet und die Pipe danach geschlossen.
+# Maximale Jobs pro Worker, bevor er sich recycelt (Neustart durch Controller).
+_BASE_MAX_JOBS = 24
+
+
+def set_worker_state(conn, project_root: str, *, max_jobs: int, idle_timeout: float) -> None:
+    """Setzt den Kontext des warmen Workers (im Kind aufgerufen)."""
+    _WORKER_STATE["conn"] = conn
+    _WORKER_STATE["project_root"] = str(project_root)
+    _WORKER_STATE["max_jobs"] = max(1, int(max_jobs))
+    _WORKER_STATE["idle_timeout"] = max(1.0, float(idle_timeout))
+
+
+def _detect_worker_state(conn, project_root: str, max_jobs: int, idle_timeout: float) -> None:
+    """Sicherer Spawn-Einstieg: setzt den Zustand nochmals, falls der
+    Kindprozess vor ``set_worker_state`` initialisiert wurde."""
+    _WORKER_STATE["conn"] = conn
+    _WORKER_STATE["project_root"] = str(project_root)
+    _WORKER_STATE["max_jobs"] = max(1, int(max_jobs))
+    _WORKER_STATE["idle_timeout"] = max(1.0, float(idle_timeout))
+
+
+def _send_raw(conn, raw: bytes) -> bool:
+    """Sendet einen bereits JSON-serialisierten Block ueber die Pipe.
+
+    Ueber ``send_bytes`` wird die Nachricht laengenpraefixiert; das
+    Multiprocessing-Transport schreibt vollstaendig oder legt einen
+    ``OSError``/``ValueError`` vor. Wir senden in einem Stueck, damit die
+    Grenze ``RESULT_LIMIT`` gilt. Fehler werden an den Aufrufer gemeldet,
+    damit der Worker sauber endet (keepalive-Antworten duerfen nie
+    verschluckt werden).
     """
     try:
-        _run(payload)
-    except ValueError as exc:
-        _send(conn, _error(str(exc) or "WORKER_ERROR"))
-    except Exception as exc:  # noqa: BLE001 - kein Traceback in die Pipe
-        _send(conn, _error("WORKER_CRASH", type(exc).__name__))
-    else:
-        _send(conn, _run_result[0] if _run_result else _error("WORKER_EMPTY"))
-    finally:
-        try:
-            conn.close()
-        except Exception:
-            pass
-
-
-_run_result: list[dict[str, Any]] = []
+        conn.send_bytes(raw)
+        return True
+    except (OSError, ValueError, EOFError):
+        return False
 
 
 def _send(conn, obj: dict[str, Any]) -> None:
@@ -159,14 +184,15 @@ def _send(conn, obj: dict[str, Any]) -> None:
         raw = json.dumps(_error("WORKER_JSON")).encode("utf-8")
     if len(raw) > RESULT_LIMIT:
         raw = json.dumps(_error("WORKER_RESULT_TOO_LARGE")).encode("utf-8")
-    try:
-        conn.send_bytes(raw)
-    except (OSError, ValueError, EOFError):
-        pass
+    _send_raw(conn, raw)
 
 
-def _run(payload: dict[str, Any]) -> None:
-    del _run_result[:]
+def _run(payload: dict[str, Any], *, batch_result: dict[str, Any]) -> None:
+    """Fuehrt eine Analyse aus und legt das Ergebnis *in* ``batch_result`` ab.
+
+    Kein modulglobaler Ergebnis-Puffer mehr, damit ein Fehler im vorherigen
+    Lauf ein spaeteres Ergebnis nicht verunreinigt.
+    """
     try:
         audio_path = Path(payload["audio_path"])
         sidecar_path = Path(payload["sidecar_path"])
@@ -203,19 +229,19 @@ def _run(payload: dict[str, Any]) -> None:
     if len(events) == 1 and ("SILENCE" in events[0].get("flags", []) or
                              "EMPTY_SIGNAL" in events[0].get("flags", []) or
                              "NO_VALID_EVENTS" in events[0].get("flags", [])):
-        _run_result.append(_error("NO_EVENTS"))
+        batch_result.update(_error("NO_EVENTS"))
         return
     filtered = [ev for ev in events if isinstance(ev, Mapping)
                 and not any(f in (ev.get("flags") or [])
                             for f in ("NO_VALID_EVENTS", "SILENCE", "EMPTY_SIGNAL"))]
     if not filtered:
-        _run_result.append(_error("NO_EVENTS"))
+        batch_result.update(_error("NO_EVENTS"))
         return
     summaries = _summarize_events(filtered)
     if not summaries:
-        _run_result.append(_error("NO_EVENTS"))
+        batch_result.update(_error("NO_EVENTS"))
         return
-    _run_result.append({
+    batch_result.update({
         "kind": "ok",
         "attempt_uuid": attempt_uuid,
         "sample_rate": rate,
@@ -226,9 +252,128 @@ def _run(payload: dict[str, Any]) -> None:
     })
 
 
+def _run_task_safe(payload: dict[str, Any]) -> dict[str, Any]:
+    """Fuehrt eine Aufgabe aus und liefert ein frisches Ergebnis-Dict."""
+    out: dict[str, Any] = {}
+    try:
+        _run(payload, batch_result=out)
+    except ValueError as exc:
+        return _error(str(exc) or "WORKER_ERROR")
+    except Exception as exc:  # noqa: BLE001 - kein Traceback in die Pipe
+        return _error("WORKER_CRASH", type(exc).__name__)
+    if not out:
+        return _error("WORKER_EMPTY")
+    return out
+
+
+def analyze_task(payload: dict[str, Any], conn) -> None:
+    """Einmaliger Worker-Einstieg (spawn-tauglich, Alt-API).
+
+    Fuehrt genau eine Analyse aus, sendet genau ein JSON-Objekt und schliesst
+    die Pipe. Wird von Tests und fuer die einmalige Fallback-Ausfuehrung
+    genutzt; ``batch`` verwendet den warmen Worker-Loop.
+    """
+    result = _run_task_safe(payload)
+    _send(conn, result)
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
+def worker_loop_main(conn, project_root: str, max_jobs: int, idle_timeout: float) -> None:
+    """Warmer Worker: nimmt Aufgaben ueber Duplex-Pipe entgegen, bis EOF.
+
+    Protokoll (nur JSON, kein Pickle von Nutzdaten):
+
+    * Controller -> Worker: ``{"kind":"task","payload":{...}}`` oder
+      ``{"kind":"bye"}``.
+    * Worker -> Controller: ``{"kind":"ready"}`` einmal nach dem Start,
+      danach pro Task ein Ergebnis mit ``"kind":"ok"`` oder ``"kind":"error"``
+      und ``attempt_uuid`` (bei Tasks) im Envelope.
+
+    Nach ``max_jobs`` Aufgaben oder nach ``idle_timeout`` ohne neue Aufgabe
+    beendet sich der Worker selbst. Bei Pipe-EOF sofort.
+    """
+    _WORKER_STATE["conn"] = conn
+    counter = 0
+    idle = float(idle_timeout)
+    limit = max(1, int(max_jobs))
+    while True:
+        try:
+            if not conn.poll(idle):
+                break
+            raw = conn.recv_bytes()
+        except (EOFError, OSError, ValueError):
+            break
+        if len(raw) > RESULT_LIMIT:
+            _send(conn, _error("WORKER_PAYLOAD_TOO_LARGE"))
+            break
+        try:
+            msg = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            _send(conn, _error("WORKER_PROTOCOL"))
+            break
+        if not isinstance(msg, dict):
+            _send(conn, _error("WORKER_PROTOCOL"))
+            break
+        kind = msg.get("kind")
+        if kind == "bye":
+            break
+        if kind != "task":
+            _send(conn, _error("WORKER_PROTOCOL"))
+            break
+        payload = msg.get("payload")
+        if not isinstance(payload, dict):
+            _send(conn, _error("BAD_PAYLOAD"))
+            counter += 1
+            if counter >= limit:
+                break
+            continue
+        result = _run_task_safe(payload)
+        # attempt_uuid aus dem Task immer in den Envelope spiegeln, damit der
+        # Controller veraltete Antworten sicher verwerfen kann.
+        if isinstance(payload.get("attempt_uuid"), str):
+            result["attempt_uuid"] = payload["attempt_uuid"]
+        _send(conn, result)
+        counter += 1
+        if counter >= limit:
+            break
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
 def spawn_context():
     import multiprocessing
     return multiprocessing.get_context("spawn")
+
+
+def _spawn_process(conn, project_root: str, *, max_jobs: int,
+                   idle_timeout: float, name: str):
+    ctx = spawn_context()
+    try:
+        proc = ctx.Process(
+            target=_worker_bootstrap,
+            args=(conn, project_root, max_jobs, idle_timeout),
+            name=name,
+        )
+        proc.daemon = False
+        proc.start()
+    except Exception:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise
+    return proc
+
+
+def _worker_bootstrap(conn, project_root: str, max_jobs: int, idle_timeout: float) -> None:
+    """Spawn-Ziel: setzt den Worker-Zustand und startet den Loop."""
+    _detect_worker_state(conn, project_root, max_jobs, idle_timeout)
+    worker_loop_main(conn, project_root, max_jobs, idle_timeout)
 
 
 def spawn_analyze(payload: dict[str, Any]):
@@ -254,14 +399,49 @@ def spawn_analyze(payload: dict[str, Any]):
     return proc, read_conn
 
 
-def read_result(conn, budget: float) -> dict[str, Any]:
-    """Liest genau ein JSON-Objekt mit Deadline; ohne Blockierung."""
-    if not conn.poll(max(0.0, float(budget))):
-        return {"kind": "timeout"}
+def spawn_warm_worker(project_root: str, *, max_jobs: int = _BASE_MAX_JOBS,
+                      idle_timeout: float = 300.0):
+    """Startet einen warmen Duplex-Worker; gibt ``(proc, conn)`` zurueck.
+
+    Der Controller haelt ``conn``; der Worker nutzt die andere Seite. Der
+    Worker bleibt nach einer Aufgabe am Leben und erwartet die naechste.
+    """
+    ctx = spawn_context()
+    parent_conn, child_conn = ctx.Pipe(duplex=True)
+    proc = _spawn_process(child_conn, project_root, max_jobs=max_jobs,
+                          idle_timeout=idle_timeout,
+                          name=f"foley-analysis-warm-{project_root[-8:]}")
+    # Das Kind hat seine Portion der Pipe geerbt; wir schliessen unsere
+    # Kopie, damit EOF auf der Gegenseite zuverlaessig ankommt.
     try:
-        raw = conn.recv_bytes()
-    except (EOFError, OSError, ValueError):
-        return _error("WORKER_PIPE")
+        child_conn.close()
+    except Exception:
+        pass
+    return proc, parent_conn
+
+
+def send_task(conn, payload: dict[str, Any]) -> bool:
+    """Sendet eine Aufgabe als JSON ueber die Duplex-Pipe."""
+    msg = {"kind": "task", "payload": payload}
+    try:
+        raw = json.dumps(msg, ensure_ascii=False, allow_nan=False,
+                         separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError):
+        return False
+    if len(raw) > RESULT_LIMIT:
+        return False
+    return _send_raw(conn, raw)
+
+
+def send_bye(conn) -> None:
+    try:
+        raw = json.dumps({"kind": "bye"}).encode("utf-8")
+        _send_raw(conn, raw)
+    except Exception:
+        pass
+
+
+def _parse_message(raw: bytes) -> dict[str, Any]:
     if len(raw) > RESULT_LIMIT:
         return _error("WORKER_RESULT_TOO_LARGE")
     try:
@@ -270,10 +450,95 @@ def read_result(conn, budget: float) -> dict[str, Any]:
         return _error("WORKER_JSON")
     if not isinstance(obj, dict):
         return _error("WORKER_JSON")
-    kind = obj.get("kind")
-    if kind not in ("ok", "error"):
-        return _error("WORKER_PROTOCOL")
     return obj
+
+
+def _proc_alive(proc: Any) -> bool:
+    """Prueft Prozessleben defensiv (spawn-Proc auf Windows)."""
+    if proc is None:
+        return False
+    try:
+        return bool(proc.is_alive())
+    except (OSError, ValueError):
+        return False
+
+
+def _poll_with_proc(conn, budget: float, proc: Any) -> bool:
+    """Wartet auf Pipe-Daten, solange der Prozess lebt.
+
+    Ohne ``proc`` bleibt das Verhalten identisch (ein ``poll(budget)``).
+    Mit ``proc`` wird in kleinen Scheiben (<=50 ms) gewartet und sofort
+    abgebrochen, sobald der Prozess beendet ist. Ein bereits fertiges
+    Ergebnis im Pipe-Puffer behaelt den Vorrang, damit ein sauberes Ende
+    nicht als Crash fehlinterpretiert wird.
+    """
+    if proc is None:
+        return bool(conn.poll(max(0.0, float(budget))))
+    total = max(0.0, float(budget))
+    deadline = time.monotonic() + total
+    while True:
+        remaining = deadline - time.monotonic()
+        slice_budget = 0.05 if remaining > 0.05 else max(0.0, remaining)
+        try:
+            if conn.poll(slice_budget):
+                return True
+        except (OSError, ValueError, EOFError):
+            return False
+        if total <= 0.0:
+            return False
+        if not _proc_alive(proc):
+            return False
+        if time.monotonic() >= deadline:
+            return False
+
+
+def read_result(conn, budget: float, *, proc: Any = None) -> dict[str, Any]:
+    """Liest genau ein JSON-Objekt mit Deadline; ohne Blockierung.
+
+    Optional prueft ``proc`` (spawn-Prozess) auf Leben: ist er bereits
+    beendet, wird nur noch ein einzelner nichtblockierender Read versucht;
+    andernfalls wird sofort ``WORKER_CRASH`` gemeldet, statt bis zum
+    Timeout zu warten.
+    """
+    if proc is not None and not _proc_alive(proc):
+        # Ein bereits fertiges Ergebnis darf noch ankommen.
+        try:
+            if not conn.poll(0):
+                return _error("WORKER_CRASH")
+        except (OSError, ValueError, EOFError):
+            return _error("WORKER_CRASH")
+    else:
+        if not _poll_with_proc(conn, budget, proc):
+            if proc is not None and not _proc_alive(proc):
+                return _error("WORKER_CRASH")
+            return {"kind": "timeout"}
+    try:
+        raw = conn.recv_bytes(RESULT_LIMIT + 1)
+    except (EOFError, OSError, ValueError):
+        return _error("WORKER_PIPE")
+    if len(raw) > RESULT_LIMIT:
+        return _error("WORKER_RESULT_TOO_LARGE")
+    obj = _parse_message(raw)
+    if obj.get("kind") in ("ok", "error"):
+        return obj
+    return _error("WORKER_PROTOCOL")
+
+
+def read_message(conn, budget: float) -> dict[str, Any]:
+    """Wie :func:`read_result`, akzeptiert zusaetzlich ``ready``/``bye``."""
+    if not conn.poll(max(0.0, float(budget))):
+        return {"kind": "timeout"}
+    try:
+        raw = conn.recv_bytes(RESULT_LIMIT + 1)
+    except (EOFError, OSError, ValueError):
+        return _error("WORKER_PIPE")
+    if len(raw) > RESULT_LIMIT:
+        return _error("WORKER_RESULT_TOO_LARGE")
+    obj = _parse_message(raw)
+    kind = obj.get("kind")
+    if kind in ("ok", "error", "ready", "bye"):
+        return obj
+    return _error("WORKER_PROTOCOL")
 
 
 def _priority_bonus() -> int:
@@ -283,8 +548,9 @@ def _priority_bonus() -> int:
 
 
 __all__ = [
-    "analyze_task", "spawn_analyze", "read_result", "spawn_context",
-    "RESULT_LIMIT",
+    "analyze_task", "spawn_analyze", "read_result", "read_message",
+    "spawn_context", "spawn_warm_worker", "send_task", "send_bye",
+    "RESULT_LIMIT", "worker_loop_main",
 ]
 
 # ``sys`` bleibt importiert, damit ``spawn`` ``main`` nicht erneut startet

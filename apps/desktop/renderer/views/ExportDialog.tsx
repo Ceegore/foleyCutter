@@ -43,6 +43,8 @@ interface StartResult {
   status: 'ok' | 'no_changes';
 }
 
+const EXPORT_VARIANTS_MAX = 500;
+
 async function newMutationToken(): Promise<string> {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -68,6 +70,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
     () => state.candidates.filter((c) => c.decision === 'accepted').map((c) => c.candidate_id),
     [state.candidates],
   );
+  const acceptedOverLimit = acceptedIds.length > EXPORT_VARIANTS_MAX;
 
   useEffect(() => {
     dialogRef.current?.focus();
@@ -111,6 +114,10 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
       setError('Keine akzeptierten Varianten ausgewählt.');
       return;
     }
+    if (acceptedOverLimit) {
+      setError(`Zu viele akzeptierte Varianten (${acceptedIds.length}). Maximal ${EXPORT_VARIANTS_MAX} pro Export.`);
+      return;
+    }
     if (kind === 'managed' && !workTarget) {
       setError('Arbeitsverzeichnis für verwaltetes Ziel fehlt.');
       return;
@@ -139,7 +146,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
       setError(msg);
       setPhase('idle');
     }
-  }, [studio, target, workTarget, acceptedIds, kind, mode, zipName, zipNameValid]);
+  }, [studio, target, workTarget, acceptedIds, acceptedOverLimit, kind, mode, zipName, zipNameValid]);
 
   const runStart = useCallback(async () => {
     if (!studio || !preview || !target) return;
@@ -333,6 +340,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
           <div className="export-summary">
             <span>
               <strong>{acceptedIds.length}</strong> akzeptierte Variante(n) für Export
+              {acceptedOverLimit ? ` · Limit ${EXPORT_VARIANTS_MAX}` : ''}
             </span>
             {preview ? (
               <span className="badge badge--ok">{preview.count} in Vorschau</span>
@@ -378,6 +386,12 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
             </div>
           ) : null}
 
+          {acceptedOverLimit ? (
+            <div className="inline-warn" role="note">
+              Der Exportdialog verarbeitet höchstens {EXPORT_VARIANTS_MAX} akzeptierte Varianten
+              pro Lauf. Bitte die Freigabeliste zuerst eingrenzen.
+            </div>
+          ) : null}
           {error ? (
             <div className="inline-error" role="alert">
               <Icon name="alert" size={14} />
@@ -408,7 +422,8 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
             className="btn"
             onClick={() => void runPreview()}
             disabled={
-              !target || !managedReady || !acceptedIds.length || (kind === 'zip' && !zipNameValid)
+              !target || !managedReady || !acceptedIds.length || acceptedOverLimit
+              || (kind === 'zip' && !zipNameValid)
               || phase === 'previewing' || phase === 'exporting'
             }
           >

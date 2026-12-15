@@ -221,7 +221,7 @@ def _propose(p: Any, tools: Mapping[str, Any], q: Mapping[str, Any]) -> dict[str
     candidate = _pick_candidate(audio, info["rate"], crossfade)
     sliced = audio[candidate["start_frame"]:candidate["end_frame_exclusive"]]
     N = sliced.shape[0]
-    if crossfade and not (2 <= crossfade < N // 2):
+    if crossfade and not (2 <= crossfade and 2 * crossfade < N):
         raise ValueError("BAD_CROSSFADE")
     y, meta = _crossfade(sliced, crossfade)
     if meta["output_frames"] != N - crossfade:
@@ -295,7 +295,7 @@ def _render(p: Any, tools: Mapping[str, Any], q: Mapping[str, Any]) -> dict[str,
     n_effective = end - start
     if out_rate != rate:
         n_effective = int(round(n_effective * out_rate / rate))
-    if crossfade and not (2 <= crossfade < n_effective // 2):
+    if crossfade and not (2 <= crossfade and 2 * crossfade < n_effective):
         raise ValueError("BAD_CROSSFADE")
     if crossfade and (n_effective - crossfade) < 1:
         raise ValueError("BAD_CROSSFADE")
@@ -337,12 +337,10 @@ def _render(p: Any, tools: Mapping[str, Any], q: Mapping[str, Any]) -> dict[str,
     if expected_state_version is not None:
         cut_q["expected_state_version"] = expected_state_version
 
-    dto = cuts.cut(p, tools, cut_q)
-    dto = dict(dto)
-    dto["loop"] = True
-    dto["crossfade_frames"] = crossfade
-    dto["origin"] = "loop"
-    return dto
+    # loop.render liefert exakt das gemeinsame Kandidaten-DTO. Zusaetzliche
+    # Felder wuerden den RPC-Vertrag verletzen; Loop-Metadaten stehen bereits
+    # in der Revision/dem Recipe und im Proposal.
+    return cuts.cut(p, tools, cut_q)
 
 
 # ---------------------------------------------------------------------------

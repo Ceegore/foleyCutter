@@ -36,6 +36,20 @@ interface BulkResponse {
   applied_ids?: Array<{ candidate_id?: string; revision_id?: string; decision_id?: string }>;
 }
 
+interface BulkAction {
+  action_id: string;
+  applied_ids: NonNullable<BulkResponse['applied_ids']>;
+}
+
+interface ScopeCounts {
+  total: number;
+  accepted: number;
+  rejected: number;
+  deferred: number;
+  unreviewed: number;
+  with_warnings: number;
+}
+
 interface UndoOutcome {
   candidate_id: string;
   name: string;
@@ -44,6 +58,7 @@ interface UndoOutcome {
 }
 
 const PAGE_LIMIT = 200;
+const BULK_LIMIT = 200;
 const DECISION_FILTERS: ReadonlyArray<DecisionFilterOption> = [
   { value: 'all', label: 'Alle' },
   { value: 'unreviewed', label: 'Offen' },
@@ -93,6 +108,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
   const [offset, setOffset] = useState(0);
   const [filtered, setFiltered] = useState<Candidate[]>([]);
   const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState<ScopeCounts | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
 
@@ -102,6 +118,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [confirmDecision, setConfirmDecision] = useState<Decision | null>(null);
   const [lastBulk, setLastBulk] = useState<BulkResponse | null>(null);
+  const [lastBulkActions, setLastBulkActions] = useState<BulkAction[]>([]);
   const [undoBusy, setUndoBusy] = useState(false);
   const [undoOutcome, setUndoOutcome] = useState<UndoOutcome[] | null>(null);
 
@@ -146,13 +163,16 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
         };
         if (decisionParam) params['decision'] = decisionParam;
         if (trimmedSearch.length > 0) params['search'] = trimmedSearch;
+        if (filter === 'warnings') params['warnings'] = true;
         const res = (await studio.call('candidates.list', params)) as {
           items?: Candidate[];
           total?: number;
+          counts?: ScopeCounts;
         };
         if (!mountedRef.current || requestIdRef.current !== reqId) return;
         setFiltered(Array.isArray(res?.items) ? res.items : []);
         setTotal(typeof res?.total === 'number' ? res.total : 0);
+        setCounts(res?.counts && typeof res.counts.total === 'number' ? res.counts : null);
       } catch (err) {
         if (!mountedRef.current || requestIdRef.current !== reqId) return;
         setListError(errorText(err));
@@ -160,7 +180,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
         if (mountedRef.current && requestIdRef.current === reqId) setListLoading(false);
       }
     },
-    [studio, decisionParam, trimmedSearch],
+    [studio, decisionParam, trimmedSearch, filter],
   );
 
   useEffect(() => {
@@ -169,29 +189,47 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     return undefined;
   }, [studio, fetchList, offset, state.lastRender?.candidate_id, state.candidates.length]);
 
-  // Filterwechsel setzt die Seite zurück.
+  // Filterwechsel setzt die Seite zurück; auch der Warnungsfilter ist ein
+  // eigener Scope, obwohl er denselben Decision-Parameter nutzt.
   useEffect(() => {
     setOffset(0);
-  }, [decisionParam, trimmedSearch]);
+  }, [filter, decisionParam, trimmedSearch]);
 
-  const visibleItems = useMemo<Candidate[]>(() => {
-    if (filter !== 'warnings') return filtered;
-    return filtered.filter((c) => c.warnings.length > 0);
-  }, [filtered, filter]);
+  const visibleItems = filtered;
 
   const stats = useMemo(() => {
-    let accepted = 0;
-    let rejected = 0;
-    let unreviewed = 0;
-    let withWarnings = 0;
-    for (const c of visibleItems) {
-      if (c.warnings.length > 0) withWarnings += 1;
-      if (c.decision === 'accepted') accepted += 1;
-      else if (c.decision === 'rejected') rejected += 1;
-      else unreviewed += 1;
+    if (counts) {
+      return {
+        accepted: counts.accepted,
+        rejected: counts.rejected,
+        deferred: counts.deferred,
+        unreviewed: counts.unreviewed,
+        withWarnings: counts.with_warnings,
+        total: counts.total,
+      };
     }
-    return { accepted, rejected, unreviewed, withWarnings, total: visibleItems.length };
-  }, [visibleItems]);
+    return {
+      accepted: 0,
+      rejected: 0,
+      deferred: 0,
+      unreviewed: 0,
+      withWarnings: 0,
+      total: 0,
+    };
+  }, [counts]);
+
+  // Exakter Scope der aktuellen Filter für "Alle gefilterten". Der Store
+  // haelt alle Kandidatenseiten; damit werden auch nicht sichtbare Seiten
+  // erfasst und alte Markierungen anderer Filter ersetzt.
+  const allFiltered = useMemo<Candidate[]>(() => {
+    const needle = trimmedSearch.toLowerCase();
+    return state.candidates.filter((c) => {
+      if (decisionParam && c.decision !== decisionParam) return false;
+      if (filter === 'warnings' && c.warnings.length === 0) return false;
+      if (needle && !(c.name ?? '').toLowerCase().includes(needle)) return false;
+      return true;
+    });
+  }, [state.candidates, decisionParam, trimmedSearch, filter]);
 
   // Markierungen nur für real vorhandene Kandidaten, across filters erhalten.
   const markedCandidates = useMemo<Candidate[]>(() => {
@@ -216,12 +254,8 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
   }, []);
 
   const markAllFiltered = useCallback(() => {
-    setMarked((prev) => {
-      const next = new Set(prev);
-      for (const c of visibleItems) next.add(c.candidate_id);
-      return next;
-    });
-  }, [visibleItems]);
+    setMarked(new Set(allFiltered.map((c) => c.candidate_id)));
+  }, [allFiltered]);
 
   const clearMarks = useCallback(() => {
     setMarked(new Set());
@@ -282,35 +316,61 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     setBulkBusy(true);
     setBulkError(null);
     setUndoOutcome(null);
-    try {
-      const token = await newMutationToken();
-      const params: Record<string, unknown> = {
-        kind: `review.bulk.${decision}`,
-        mutation_token: token,
-        items: items.map((c) => {
-          const entry: Record<string, unknown> = {
-            candidate_id: c.candidate_id,
-            revision_id: c.revision_id,
-            expected_state_version: c.state_version,
-            decision,
-          };
-          if (decision === 'accepted' && c.warnings.length > 0) {
-            const wanted = Array.from(new Set(c.warnings));
-            const allAcked = wanted.every((w) => acked.has(warningKey(c, w)));
-            if (allAcked) entry['ack'] = wanted.slice();
-          }
-          return entry;
-        }),
+    setLastBulkActions([]);
+    const actions: BulkAction[] = [];
+    const allResults: BulkResultItem[] = [];
+    const allApplied: NonNullable<BulkResponse['applied_ids']> = [];
+    let applied = 0;
+    let skipped = 0;
+    let conflict = 0;
+    let processed = 0;
+    const entryFor = (c: Candidate): Record<string, unknown> => {
+      const entry: Record<string, unknown> = {
+        candidate_id: c.candidate_id,
+        revision_id: c.revision_id,
+        expected_state_version: c.state_version,
+        decision,
       };
-      const res = (await studio.call('review.bulk', params)) as BulkResponse;
+      if (decision === 'accepted' && c.warnings.length > 0) {
+        const wanted = Array.from(new Set(c.warnings));
+        const allAcked = wanted.every((w) => acked.has(warningKey(c, w)));
+        if (allAcked) entry['ack'] = wanted.slice();
+      }
+      return entry;
+    };
+    try {
+      // Serverseitige Obergrenze je Aufruf ist 200; größere Markierungen
+      // werden in independente, aber vollständig protokollierte Chunks geteilt.
+      for (let start = 0; start < items.length; start += BULK_LIMIT) {
+        const chunk = items.slice(start, start + BULK_LIMIT);
+        const token = await newMutationToken();
+        const res = (await studio.call('review.bulk', {
+          kind: `review.bulk.${decision}`,
+          mutation_token: token,
+          items: chunk.map(entryFor),
+        })) as BulkResponse;
+        if (!mountedRef.current) return;
+        applied += res?.counts?.applied ?? 0;
+        skipped += res?.counts?.skipped ?? 0;
+        conflict += res?.counts?.conflict ?? 0;
+        processed += res?.counts?.total ?? chunk.length;
+        allResults.push(...(res?.results ?? []));
+        allApplied.push(...(res?.applied_ids ?? []));
+        const actionId = typeof res?.action_id === 'string' ? res.action_id : '';
+        if (actionId && res?.applied_ids?.length) {
+          actions.push({ action_id: actionId, applied_ids: res.applied_ids });
+        }
+      }
       if (!mountedRef.current) return;
-      setLastBulk(res);
-      const applied = res?.counts?.applied ?? 0;
-      const skipped = res?.counts?.skipped ?? 0;
-      const conflict = res?.counts?.conflict ?? 0;
+      setLastBulk({
+        action_id: actions[0]?.action_id ?? null,
+        results: allResults,
+        counts: { applied, skipped, conflict, total: processed },
+        applied_ids: allApplied,
+      });
+      setLastBulkActions(actions);
       setConfirmDecision(null);
-      const conf = res?.results ?? [];
-      const failedConflicts = conf.filter((r) => r.status === 'conflict');
+      const failedConflicts = allResults.filter((r) => r.status === 'conflict');
       if (applied === 0 && (skipped > 0 || conflict > 0)) {
         notify(
           `Sammelbewertung nicht übernommen · ${applied} übernommen · ${skipped} übersprungen · ${conflict} Konflikt(e)`,
@@ -328,6 +388,18 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
       await fetchList(offset);
     } catch (err) {
       if (!mountedRef.current) return;
+      if (actions.length) {
+        setLastBulk({
+          action_id: actions[0]?.action_id ?? null,
+          results: allResults,
+          counts: { applied, skipped, conflict, total: processed },
+          applied_ids: allApplied,
+        });
+        setLastBulkActions(actions);
+        setConfirmDecision(null);
+        await loadCandidates();
+        await fetchList(offset);
+      }
       const msg = errorText(err);
       setBulkError(msg);
       notify(`Sammelbewertung fehlgeschlagen: ${msg}`, 'error');
@@ -336,16 +408,14 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     }
   }, [studio, confirmDecision, markedCandidates, acked, notify, loadCandidates, fetchList, offset]);
 
-  const canUndo = useMemo(() => {
-    if (!lastBulk) return false;
-    return typeof lastBulk.action_id === 'string' && lastBulk.action_id.length > 0;
-  }, [lastBulk]);
+  const canUndo = useMemo(() => lastBulkActions.length > 0, [lastBulkActions]);
 
   const undoBulk = useCallback(async () => {
-    if (!studio || !lastBulk || !lastBulk.action_id) return;
-    const actionId = lastBulk.action_id;
-    const appliedIds = lastBulk.applied_ids ?? [];
-    if (!appliedIds.length) {
+    if (!studio || lastBulkActions.length === 0) return;
+    const applied = lastBulkActions.flatMap((action) =>
+      action.applied_ids.map((entry) => ({ actionId: action.action_id, entry })),
+    );
+    if (!applied.length) {
       setBulkError('Nichts zum Rückgängigmachen.');
       return;
     }
@@ -354,7 +424,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     setUndoOutcome(null);
     const outcomes: UndoOutcome[] = [];
     try {
-      for (const entry of appliedIds) {
+      for (const { actionId, entry } of applied) {
         const candidateId = entry.candidate_id;
         if (!candidateId) continue;
         const known = markedCandidates.find((c) => c.candidate_id === candidateId)
@@ -401,7 +471,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     } finally {
       if (mountedRef.current) setUndoBusy(false);
     }
-  }, [studio, lastBulk, markedCandidates, state.candidates, notify, loadCandidates, fetchList, offset]);
+  }, [studio, lastBulkActions, markedCandidates, state.candidates, notify, loadCandidates, fetchList, offset]);
 
   const singleDecision = useCallback(
     async (candidate: Candidate, decision: Decision) => {
@@ -697,6 +767,9 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
           <span className="candidate-stats__dot candidate-stats__dot--open">{stats.unreviewed} offen</span>
           <span className="candidate-stats__dot candidate-stats__dot--ok">{stats.accepted} akzeptiert</span>
           <span className="candidate-stats__dot candidate-stats__dot--rej">{stats.rejected} abgelehnt</span>
+          {stats.deferred > 0 ? (
+            <span className="candidate-stats__dot">{stats.deferred} zurückgestellt</span>
+          ) : null}
           {stats.withWarnings > 0 ? (
             <span className="candidate-stats__dot candidate-stats__dot--warn">
               {stats.withWarnings} mit Warnung
@@ -720,7 +793,8 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
               type="button"
               className="btn btn--sm btn--ghost"
               onClick={markAllFiltered}
-              disabled={visibleItems.length === 0}
+              disabled={allFiltered.length === 0 || state.candidatesLoading}
+              title="Alle Kandidaten des aktuellen Filters markieren"
             >
               Alle gefilterten
             </button>

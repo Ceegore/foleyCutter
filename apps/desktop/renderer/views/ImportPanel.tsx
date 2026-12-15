@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStudio } from '../state/StudioProvider';
 import { useStudioStore } from '../state/StudioStore';
 import { Icon } from '../components/Icon';
@@ -57,6 +57,9 @@ const ERROR_TEXT: Record<string, string> = {
   STUDIO_UNAVAILABLE: 'Desktop-Brücke nicht verfügbar.',
   BAD_TOKEN: 'Die Auswahl ist abgelaufen. Bitte erneut auswählen.',
   DIALOG_KIND: 'Dieser Auswahltyp wird nicht unterstützt.',
+  DIALOG_TOO_MANY: 'Zu viele Dateien ausgewählt (Grenze 500).',
+  IMPORT_PARTIAL: 'Der Import wurde nur teilweise ausgeführt. Bitte die Quellen und Kandidaten prüfen.',
+  IMPORT_LIST_CHANGED: 'Die Quellenliste hat sich während des Imports geändert. Bitte aktualisieren und erneut prüfen.',
   DIALOG_PATH: 'Der Pfad ist ungültig.',
   DIALOG_NAMES: 'Der Dateiname ist ungültig.',
   DIALOG_REPARSE: 'Verknüpfte Ordner werden nicht unterstützt.',
@@ -186,6 +189,10 @@ export function ImportPanel(): JSX.Element {
   const busyRef = useRef(false);
   const previewRef = useRef<PreviewEntry | null>(null);
   previewRef.current = preview;
+  const sessionGenRef = useRef(state.projectId);
+  useEffect(() => {
+    sessionGenRef.current = state.projectId;
+  }, [state.projectId]);
 
   const commit = useCallback(
     async (entry: SourceEntry) => {
@@ -195,6 +202,7 @@ export function ImportPanel(): JSX.Element {
       }
       if (busyRef.current) return;
       busyRef.current = true;
+      const session = sessionGenRef.current;
       setBusyScope(entry.key);
       setError(null);
       setLastCommitErrors([]);
@@ -222,8 +230,10 @@ export function ImportPanel(): JSX.Element {
           }`,
           errs.length ? 'error' : 'info',
         );
+        if (sessionGenRef.current !== session) return;
         const firstId = items[0]?.assignment_id ?? null;
         await refreshItemsAndCandidates(firstId);
+        if (sessionGenRef.current !== session) return;
         if (firstId) await selectItem(firstId);
         if (errs.length) {
           setError(
@@ -239,6 +249,13 @@ export function ImportPanel(): JSX.Element {
         const text = messageOf(err);
         setError(text);
         notify(`Import fehlgeschlagen: ${text}`, 'error');
+        if (codeOf(err) === 'IMPORT_PARTIAL' && sessionGenRef.current === session) {
+          try {
+            await refreshItemsAndCandidates(null);
+          } catch {
+            // Teilimport bleibt sichtbar; Aktualisierung kann später erneut erfolgen.
+          }
+        }
       } finally {
         busyRef.current = false;
         setBusyScope(null);

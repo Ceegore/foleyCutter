@@ -350,6 +350,7 @@ class TestImportAndEditorContract(_Base):
         page = self._candidates(limit=1, offset=0)
         self.assertGreaterEqual(page["total"], 2)
         self.assertEqual(len(page["items"]), 1)
+        self.assertEqual(page["counts"]["total"], page["total"])
         for key in ("candidate_id", "revision_id", "state_version", "track_id",
                     "start_frame", "end_frame_exclusive", "frames", "rate",
                     "name", "decision", "warnings", "artifact_id"):
@@ -359,6 +360,31 @@ class TestImportAndEditorContract(_Base):
         ids = {page["items"][0]["candidate_id"], page2["items"][0]["candidate_id"]}
         self.assertEqual(len(ids), 2)
         self.assertIn(one["candidate_id"], {two["candidate_id"], *ids})
+
+    def test_scope_counts_and_warnings_filter(self) -> None:
+        self._import()
+        dto = self._editor_commit(base_name="Warn", start=int(RATE * 0.05),
+                                  end=int(RATE * 0.30))
+        review.handle(self.project, self.tools, "review.set", {
+            "candidate_id": dto["candidate_id"],
+            "revision_id": dto["revision_id"],
+            "expected_state_version": dto["state_version"],
+            "decision": "deferred",
+            "ack": dto["warnings"],
+            "mutation_token": "defer-" + uuid.uuid4().hex,
+        })
+        deferred = library.handle(self.project, self.tools, "candidates.list", {
+            "decision": "deferred", "limit": 50, "offset": 0})
+        self.assertEqual(deferred["total"], 1)
+        self.assertEqual(deferred["counts"]["deferred"], 1)
+        self.assertEqual(deferred["counts"]["unreviewed"], 0)
+        warned = library.handle(self.project, self.tools, "candidates.list", {
+            "warnings": True, "limit": 50, "offset": 0})
+        self.assertEqual(warned["total"], warned["counts"]["with_warnings"])
+        self.assertTrue(all(item["warnings"] for item in warned["items"]))
+        plain = library.handle(self.project, self.tools, "candidates.list", {
+            "warnings": False, "limit": 50, "offset": 0})
+        self.assertTrue(all(not item["warnings"] for item in plain["items"]))
 
     def test_media_peaks_reads_real_pcm(self) -> None:
         imp = self._import()

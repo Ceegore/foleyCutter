@@ -23,6 +23,8 @@ import uuid
 import zipfile
 from pathlib import Path
 
+import jsonschema
+
 from test_vertical import RATE, _Base
 
 from foley_engine import delivery
@@ -147,6 +149,57 @@ class TestExportPipeline(_Base):
         report = delivery.verify_export(zip_path)
         self.assertEqual(report["status"], "ok", report)
         self.assertEqual(report["path_type"], "zip")
+
+    def test_zip_export_honors_requested_name(self) -> None:
+        p, t, c = self._s()
+        name = "Mein Export.zip"
+        preview = delivery.handle(p, t, "export.preview", {
+            "candidate_ids": [c["candidate_id"]],
+            "target": str(self._target_dir),
+            "kind": "zip",
+            "mode": "full",
+            "zip_name": name,
+        })
+        self.assertEqual(preview["would_create"], name)
+        result = delivery.handle(p, t, "export.start", {
+            "candidate_ids": [c["candidate_id"]],
+            "target": str(self._target_dir),
+            "kind": "zip",
+            "mode": "full",
+            "zip_name": name,
+            "preview_hash": preview["preview_hash"],
+            "mutation_token": "exp-" + uuid.uuid4().hex,
+        })
+        self.assertEqual(result["name"], name)
+        self.assertTrue((self._target_dir / name).is_file())
+        self.assertEqual(delivery.verify_export(self._target_dir / name)["status"], "ok")
+
+    def test_contract_accepts_large_export_selection(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        contract = json.loads(
+            (repo / "engine" / "contracts" / "rpc.json").read_text(encoding="utf-8"))
+        schema = contract["export.preview"]["params"]
+        ids = [str(uuid.uuid4()) for _ in range(201)]
+        payload = {"candidate_ids": ids, "target": str(self._target_dir),
+                   "kind": "folder", "mode": "full"}
+        validator = jsonschema.Draft202012Validator(schema)
+        self.assertEqual([e.message for e in validator.iter_errors(payload)], [])
+        payload["candidate_ids"] = [str(uuid.uuid4()) for _ in range(501)]
+        self.assertTrue(list(validator.iter_errors(payload)))
+
+    def test_recover_without_pending_intent_returns_contract_shape(self) -> None:
+        p, t, _c = self._s()
+        out = delivery.handle(p, t, "export.recover", {
+            "target": str(self._target_dir),
+            "kind": "folder",
+            "action": "finish",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        self.assertEqual(out["action"], "finish")
+        self.assertEqual(out["status"], "no_changes")
+        self.assertFalse(out["recovered"])
+        self.assertIsNone(out["run_id"])
+        self.assertEqual(out["entries"], 0)
 
     # -- tamper detection ---------------------------------------------------
 
@@ -282,9 +335,13 @@ class TestExportPipeline(_Base):
                                    "export.recover", {
             "target": str(self._target_dir),
             "kind": "folder",
+            "action": "finish",
             "mutation_token": "rec-" + uuid.uuid4().hex,
         })
-        self.assertEqual(finished["action"], "finished", finished)
+        self.assertEqual(finished["action"], "finish", finished)
+        self.assertTrue(finished["recovered"])
+        self.assertEqual(finished["status"], "ok")
+        self.assertGreaterEqual(finished["entries"], 1)
         self.assertEqual(finished["run_id"], run_id)
         self.assertEqual(delivery.verify_export(run_dir)["status"], "ok")
         # After adoption the published bytes are recorded as baseline again.
@@ -318,9 +375,12 @@ class TestExportPipeline(_Base):
                                "export.recover", {
             "target": str(self._target_dir),
             "kind": "folder",
+            "action": "finish",
             "mutation_token": "rec-" + uuid.uuid4().hex,
         })
-        self.assertEqual(kept["action"], "conflict", kept)
+        self.assertEqual(kept["action"], "finish", kept)
+        self.assertFalse(kept["recovered"])
+        self.assertEqual(kept["status"], "invalid")
         self.assertEqual(kept["run_id"], run_id)
         self.assertTrue(audio.is_file())
         self.assertEqual(audio.read_bytes()[-128], data[-128])
@@ -336,9 +396,12 @@ class TestExportPipeline(_Base):
                                  "export.recover", {
             "target": str(self._target_dir),
             "kind": "folder",
+            "action": "rollback",
             "mutation_token": "rec-" + uuid.uuid4().hex,
         })
-        self.assertEqual(rolled["action"], "rolled_back", rolled)
+        self.assertEqual(rolled["action"], "rollback", rolled)
+        self.assertTrue(rolled["recovered"])
+        self.assertEqual(rolled["status"], "ok")
         self.assertEqual(rolled["run_id"], run_id)
         state = self._shared.project.db.execute(
             "SELECT state FROM delivery_run WHERE id=?", (run_id,),

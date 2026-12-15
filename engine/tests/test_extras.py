@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
+import jsonschema
 
 from foley_engine import cuts, extras, loops
 from foley_engine.store import Project
@@ -393,10 +394,17 @@ class LoopRenderTests(unittest.TestCase):
                     "base_name": "loop",
                     "mutation_token": "loop-render-1",
                 })
-                self.assertTrue(dto["loop"])
-                self.assertEqual(dto["crossfade_frames"], 0)
+                # loop.render liefert exakt das gemeinsame Kandidaten-DTO.
+                self.assertNotIn("loop", dto)
+                self.assertNotIn("crossfade_frames", dto)
+                self.assertNotIn("origin", dto)
                 self.assertEqual(dto["decision"], "unreviewed")
                 self.assertIn("artifact_id", dto)
+                schema = json.loads(
+                    (Path(__file__).resolve().parents[1] / "contracts" /
+                     "_shared" / "candidate.dto.json").read_text(encoding="utf-8"))
+                errors = list(jsonschema.Draft202012Validator(schema).iter_errors(dto))
+                self.assertEqual(errors, [])
                 # Original-Artefakt weiterhin veroeffentlicht.
                 art = p.db.execute(
                     "SELECT state FROM artifact WHERE id=?", (ids["artifact_id"],),
@@ -424,6 +432,29 @@ class LoopRenderTests(unittest.TestCase):
                         "mutation_token": "loop-render-2",
                     })
                 self.assertEqual(str(ctx.exception), "BAD_CROSSFADE")
+            finally:
+                p.close()
+
+    def test_render_accepts_odd_length_at_half_minus_one(self) -> None:
+        tools = _load_tools()
+        with TemporaryDirectory() as td:
+            p = _make_project(Path(td))
+            try:
+                rate = 48000
+                x = _stationary_signal(rate, 1.0)
+                ids = _seed_track(p, rate, x)
+                # N=4801, L=2400: 2*L < N ist erfuellt, L < floor(N/2) nicht.
+                dto = loops.handle(p, tools, "loop.render", {
+                    "assignment_id": ids["assignment_id"],
+                    "track_id": ids["track_id"],
+                    "start_frame": 0,
+                    "end_frame_exclusive": 4801,
+                    "crossfade_frames": 2400,
+                    "base_name": "odd",
+                    "mutation_token": "loop-render-odd",
+                })
+                self.assertEqual(dto["decision"], "unreviewed")
+                self.assertEqual(dto["end_frame_exclusive"] - dto["start_frame"], 4801)
             finally:
                 p.close()
 

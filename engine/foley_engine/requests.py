@@ -45,6 +45,7 @@ import re
 import unicodedata
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from . import store as _store
@@ -1029,13 +1030,33 @@ def _request_list(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
     items.sort(key=lambda r: r["external_key"])
     total = len(items)
     page = items[offset:offset + limit]
+    assignment_rows = p.db.execute(
+        "SELECT id, source_alias_id, state_version FROM assignment "
+        "WHERE project_id=? ORDER BY order_index, id",
+        (p.id,),
+    ).fetchall()
+    assignment_by_alias: dict[str, dict[str, Any]] = {}
+    for asg_row in assignment_rows:
+        assignment_by_alias.setdefault(asg_row["source_alias_id"], {
+            "assignment_id": asg_row["id"],
+            "state_version": int(asg_row["state_version"]),
+        })
+    mapping = []
+    for preview_row in preview_rows:
+        extra = assignment_by_alias.get(preview_row["alias_id"])
+        mapping.append({
+            **preview_row,
+            "assignment_id": extra["assignment_id"] if extra else None,
+            "state_version": extra["state_version"] if extra else None,
+        })
     return {
         "items": page,
         "total": total,
         "limit": limit,
         "offset": offset,
-        "mapping": preview_rows,
+        "mapping": mapping,
         "catalog_hash": _catalog_hash(catalog),
+        "preview_hash": _preview_payload(p)["preview_hash"],
     }
 
 
@@ -1090,6 +1111,46 @@ def _active_candidate_rows(conn: Any, project_id: str) -> list[dict[str, Any]]:
 # Publik: naming.preview / naming.apply
 # ---------------------------------------------------------------------------
 
+def _naming_base_stem(stem: str, variant_no: int) -> str:
+    suffix = f"_v{variant_no:03d}"
+    return stem[:-len(suffix)] if stem.endswith(suffix) else stem
+
+
+def _naming_format(conn: Any, candidate_id: str, revision_id: Any) -> str:
+    if revision_id:
+        art = conn.execute(
+            "SELECT relative_audio_path FROM artifact "
+            "WHERE owner_type='revision' AND owner_id=? AND state='published' "
+            "ORDER BY created_at DESC LIMIT 1",
+            (revision_id,),
+        ).fetchone()
+        if art is not None:
+            suffix = Path(art["relative_audio_path"]).suffix.lower()
+            if suffix in (".wav", ".flac"):
+                return suffix[1:]
+        rev = conn.execute(
+            "SELECT recipe_json FROM revision WHERE id=?", (revision_id,),
+        ).fetchone()
+        if rev is not None:
+            try:
+                recipe = json.loads(rev["recipe_json"])
+            except (TypeError, ValueError):
+                recipe = {}
+            if isinstance(recipe, dict) and recipe.get("container") in ("wav", "flac"):
+                return str(recipe["container"])
+    return "wav"
+
+
+def _naming_locked(conn: Any, candidate_id: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM artifact WHERE owner_type='revision' "
+        "AND owner_id IN (SELECT id FROM revision WHERE candidate_id=?) "
+        "AND state='published' LIMIT 1",
+        (candidate_id,),
+    ).fetchone()
+    return row is not None
+
+
 def _naming_preview(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
     prefix = q.get("prefix")
     if prefix is None:
@@ -1112,9 +1173,17 @@ def _naming_preview(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
             "SELECT id FROM candidate WHERE lifecycle='active' ORDER BY created_at, id"
         ).fetchall()
         candidate_ids = [r["id"] for r in rows]
+    limit = q.get("limit", 200)
+    offset = q.get("offset", 0)
+    if not isinstance(limit, int) or isinstance(limit, bool) or not (1 <= limit <= 200):
+        raise ValueError("BAD_LIMIT")
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise ValueError("BAD_OFFSET")
+    total = len(candidate_ids)
+    page_ids = candidate_ids[offset:offset + limit]
 
     items: list[dict[str, Any]] = []
-    for cid in candidate_ids:
+    for cid in page_ids:
         row = p.db.execute(
             "SELECT c.id, c.assignment_id, c.name_namespace, c.variant_no, "
             "       c.current_revision_id, c.state_version, "
@@ -1126,8 +1195,10 @@ def _naming_preview(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError("CANDIDATE_NOT_FOUND")
         stem = row["canonical_name_key"]
         variant_no = int(row["variant_no"])
+        base_stem = _naming_base_stem(stem, variant_no)
+        extension = _naming_format(p.db, cid, row["current_revision_id"])
         try:
-            filename = preview_name(norm_prefix, stem, variant_no, "wav")
+            filename = preview_name(norm_prefix, base_stem, variant_no, extension)
         except ValueError as exc:
             raise ValueError("BAD_NAME") from exc
         items.append({
@@ -1137,15 +1208,19 @@ def _naming_preview(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
             "variant_no": variant_no,
             "current_stem": stem,
             "proposed_name": filename,
+            "locked": _naming_locked(p.db, cid),
         })
     preview_hash = canonical_hash({
-        "version": "naming_preview_v1",
-        "prefix": norm_prefix,
-        "rows": [{"candidate_id": it["candidate_id"],
-                  "state_version": it["current_state_version"],
-                  "name": it["proposed_name"]} for it in items],
+        "version": "naming_preview_v2",
+        "rows": sorted(
+            [{"candidate_id": it["candidate_id"],
+              "state_version": it["current_state_version"],
+              "name": it["proposed_name"]} for it in items],
+            key=lambda row: row["candidate_id"],
+        ),
     })
-    return {"prefix": norm_prefix, "preview_hash": preview_hash, "items": items}
+    return {"prefix": norm_prefix, "preview_hash": preview_hash, "items": items,
+            "total": total, "limit": limit, "offset": offset}
 
 
 def _naming_apply(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
@@ -1202,36 +1277,24 @@ def _naming_apply(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
                 raise ValueError("STALE_NAME")
             # Artefakt-/Export-Lock: existierende Revision mit veroeffentlichtem
             # Artefakt darf nicht still umbenannt werden (Stamm-ID-Wechsel).
-            locked = conn.execute(
-                "SELECT 1 FROM artifact WHERE owner_type='revision' "
-                "AND owner_id IN (SELECT id FROM revision WHERE candidate_id=?) "
-                "AND state='published' LIMIT 1",
-                (cid,),
-            ).fetchone()
-            if locked is not None:
+            if _naming_locked(conn, cid):
                 raise ValueError("NAMED_ARTIFACT_LOCKED")
-            # Zielname enthaelt denselben Varianten-Suffix. Wir extrahieren den
-            # neuen Stamm (ohne vNNN und Endung) und CAS-vergleichen.
-            stem = row["stem"]
             variant_no = int(row["variant_no"])
-            try:
-                bare = preview_name("", stem, variant_no, "wav")
-            except ValueError as exc:
-                raise ValueError("BAD_NAME") from exc
-            if not (isinstance(name, str) and name.endswith("_" + bare)):
+            extension = _naming_format(conn, cid, row["current_revision_id"])
+            suffix = f"_v{variant_no:03d}.{extension}"
+            if not (isinstance(name, str) and name.endswith(suffix)):
                 raise ValueError("PROPOSED_NAME_MISMATCH")
-            prefix_part = name[: len(name) - len(bare) - 1]
+            prefix_part = name[: -len(suffix)]
             try:
                 norm_prefix = normalize_token(prefix_part) if prefix_part else ""
             except ValueError as exc:
                 raise ValueError("PROPOSED_NAME_MISMATCH") from exc
-            if norm_prefix != prefix_part:
-                raise ValueError("PROPOSED_NAME_MISMATCH")
+            # Der Name muss exakt der kanonischen Ableitung entsprechen.
             try:
-                expected_name = preview_name(norm_prefix, stem, variant_no, "wav")
+                expected_name = preview_name("", prefix_part, variant_no, extension)
             except ValueError as exc:
                 raise ValueError("BAD_NAME") from exc
-            if expected_name != name:
+            if expected_name != name or (norm_prefix and prefix_part != norm_prefix):
                 raise ValueError("PROPOSED_NAME_MISMATCH")
             computed_rows.append({
                 "candidate_id": cid,
@@ -1239,10 +1302,10 @@ def _naming_apply(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
                 "name": name,
             })
             committed.append({"candidate_id": cid, "name": name,
-                              "prefix": norm_prefix})
+                              "base_stem": prefix_part, "variant_no": variant_no})
+        computed_rows.sort(key=lambda row: row["candidate_id"])
         current_hash = canonical_hash({
-            "version": "naming_preview_v1",
-            "prefix": committed[0]["prefix"] if committed else "",
+            "version": "naming_preview_v2",
             "rows": computed_rows,
         })
         if current_hash != preview_hash:
@@ -1252,22 +1315,11 @@ def _naming_apply(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
         for entry in committed:
             cid = entry["candidate_id"]
             name = entry["name"]
-            prefix_part = entry["prefix"]
-            stem = name[len(prefix_part) + 1:] if prefix_part else name
-            stem = stem.rsplit(".", 1)[0]
-            suffix = ""
-            while re.search(r"_v\d{3,}$", stem):
-                stem = stem[: stem.rfind("_v")]
             try:
-                norm_stem = normalize_token(stem)
+                norm_stem = normalize_token(entry["base_stem"])
             except ValueError as exc:
                 raise ValueError("BAD_NAME") from exc
-            final_key = norm_stem
-            if prefix_part:
-                try:
-                    final_key = normalize_token(prefix_part + "_" + norm_stem)
-                except ValueError as exc:
-                    raise ValueError("BAD_NAME") from exc
+            final_key = f"{norm_stem}_v{int(entry['variant_no']):03d}"
             existing = conn.execute(
                 "SELECT candidate_id FROM name_reservation WHERE canonical_name_key=? "
                 "AND candidate_id<>? LIMIT 1",

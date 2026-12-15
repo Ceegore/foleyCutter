@@ -254,6 +254,9 @@
         "recurse": {"type": "boolean"},
         "copy_mode": {"type": "string", "enum": ["copy", "reference"]},
         "stream_index": {"type": ["integer", "null"], "minimum": 0},
+        "file_offset": {"type": ["integer", "null"], "minimum": 0, "maximum": 499},
+        "file_limit": {"type": ["integer", "null"], "minimum": 1, "maximum": 32},
+        "listing_id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
         "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
       }
     },
@@ -296,7 +299,9 @@
               "code": {"type": "string", "minLength": 1, "maxLength": 64}
             }
           }
-        }
+        },
+        "file_total": {"type": "integer", "minimum": 0, "maximum": 500},
+        "listing_id": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     }
   },
@@ -461,7 +466,8 @@
         "batch_id": {"type": ["string", "null"], "format": "uuid"},
         "decision": {"type": ["string", "null"],
                       "enum": ["accepted", "rejected", "deferred", "unreviewed", "undone", null]},
-        "search": {"type": ["string", "null"], "maxLength": 200}
+        "search": {"type": ["string", "null"], "maxLength": 200},
+        "warnings": {"type": ["boolean", "null"]}
       }
     },
     "result": {
@@ -469,14 +475,28 @@
       "$id": "foley.rpc/candidates.list:result",
       "type": "object",
       "additionalProperties": false,
-      "required": ["items", "total"],
+      "required": ["items", "total", "counts"],
       "properties": {
         "items": {
           "type": "array",
           "maxItems": 200,
           "items": {"$ref": "foley.candidate.dto"}
         },
-        "total": {"type": "integer", "minimum": 0}
+        "total": {"type": "integer", "minimum": 0},
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["total", "accepted", "rejected", "deferred",
+                       "unreviewed", "with_warnings"],
+          "properties": {
+            "total": {"type": "integer", "minimum": 0},
+            "accepted": {"type": "integer", "minimum": 0},
+            "rejected": {"type": "integer", "minimum": 0},
+            "deferred": {"type": "integer", "minimum": 0},
+            "unreviewed": {"type": "integer", "minimum": 0},
+            "with_warnings": {"type": "integer", "minimum": 0}
+          }
+        }
       }
     }
   },
@@ -902,13 +922,14 @@
         "candidate_ids": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 200,
+          "maxItems": 500,
           "items": {"type": "string", "format": "uuid"}
         },
         "target": {"type": "string", "minLength": 1, "maxLength": 4096},
         "kind": {"type": "string", "enum": ["folder", "zip", "managed"]},
         "mode": {"type": "string", "enum": ["full", "delta"]},
-        "work_root": {"type": ["string", "null"], "minLength": 1, "maxLength": 4096}
+        "work_root": {"type": ["string", "null"], "minLength": 1, "maxLength": 4096},
+        "zip_name": {"type": ["string", "null"], "minLength": 1, "maxLength": 255}
       }
     },
     "result": {
@@ -922,13 +943,13 @@
       "properties": {
         "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "count": {"type": "integer", "minimum": 0},
-        "items": {"type": "array", "maxItems": 200, "items": {"type": "object"}},
-        "blocked": {"type": "array", "maxItems": 200, "items": {"type": "object"}},
+        "items": {"type": "array", "maxItems": 500, "items": {"type": "object"}},
+        "blocked": {"type": "array", "maxItems": 500, "items": {"type": "object"}},
         "kind": {"type": "string", "enum": ["folder", "zip", "managed"]},
         "mode": {"type": "string", "enum": ["full", "delta"]},
         "target_token": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "logical_target_id": {"type": "string", "minLength": 1, "maxLength": 128},
-        "would_create": {"type": "string", "minLength": 1, "maxLength": 128},
+        "would_create": {"type": ["string", "null"], "minLength": 1, "maxLength": 128},
         "unchanged_count": {"type": "integer", "minimum": 0},
         "eligible_count": {"type": "integer", "minimum": 0},
         "selected_count": {"type": "integer", "minimum": 0}
@@ -947,13 +968,14 @@
         "candidate_ids": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 200,
+          "maxItems": 500,
           "items": {"type": "string", "format": "uuid"}
         },
         "target": {"type": "string", "minLength": 1, "maxLength": 4096},
         "kind": {"type": "string", "enum": ["folder", "zip", "managed"]},
         "mode": {"type": "string", "enum": ["full", "delta"]},
         "work_root": {"type": ["string", "null"], "minLength": 1, "maxLength": 4096},
+        "zip_name": {"type": ["string", "null"], "minLength": 1, "maxLength": 255},
         "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
       }

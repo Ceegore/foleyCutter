@@ -170,8 +170,13 @@ export default function LoopPanel(): JSX.Element {
     }
     if (crossfade !== 0) {
       const n = endFrame - startFrame;
-      if (!(crossfade >= MIN_CROSSFADE_FRAMES && crossfade < n / 2)) {
-        setError('Crossfade-Länge muss 0 oder 2 ≤ L < N/2 sein.');
+      // Die Engine rendert standardmaessig auf 48 kHz und prueft dort
+      // 2 * L < N. Bei abweichender Quellrate dieselbe Bezugslaenge verwenden.
+      const effectiveN = activeItem.rate === 48000
+        ? n
+        : Math.round(n * 48000 / activeItem.rate);
+      if (!(crossfade >= MIN_CROSSFADE_FRAMES && 2 * crossfade < effectiveN)) {
+        setError('Crossfade-Länge muss 0 oder 2 ≤ L < N/2 (Ausgabe 48 kHz) sein.');
         return;
       }
     }
@@ -214,10 +219,13 @@ export default function LoopPanel(): JSX.Element {
   ]);
 
   const crossfadeInvalid = useMemo(() => {
-    if (crossfade === 0) return false;
+    if (crossfade === 0 || !activeItem) return false;
     const n = endFrame - startFrame;
-    return !(crossfade >= MIN_CROSSFADE_FRAMES && crossfade < n / 2);
-  }, [crossfade, startFrame, endFrame]);
+    const effectiveN = activeItem.rate === 48000
+      ? n
+      : Math.round(n * 48000 / activeItem.rate);
+    return !(crossfade >= MIN_CROSSFADE_FRAMES && 2 * crossfade < effectiveN);
+  }, [crossfade, startFrame, endFrame, activeItem]);
 
   const boundsInvalid = !(startFrame >= 0 && startFrame < endFrame);
   const buttonDisabled = !activeItem || busy || !studio;

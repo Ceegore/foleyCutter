@@ -11,11 +11,22 @@ import uuid
 import unittest
 from pathlib import Path
 
+import jsonschema
+
 from test_vertical import _Base, RATE
 
 from foley_engine import delivery  # noqa: E402
 from foley_engine.manifest import MANIFEST_NAME, audio_sidecar_name  # noqa: E402
 from foley_engine.lib.contracts import sha256_file  # noqa: E402
+
+
+def _assert_rpc_result(method: str, payload: dict) -> None:
+    repo = Path(__file__).resolve().parents[2]
+    contract = json.loads(
+        (repo / "engine" / "contracts" / "rpc.json").read_text(encoding="utf-8"))
+    errors = list(jsonschema.Draft202012Validator(
+        contract[method]["result"]).iter_errors(payload))
+    assert not errors, [error.message for error in errors]
 
 
 class TestManagedExport(_Base):
@@ -62,6 +73,7 @@ class TestManagedExport(_Base):
         target, work = self._roots("happy")
 
         pv = self._preview(cid, target, work)
+        _assert_rpc_result("export.preview", pv)
         self.assertEqual(pv["kind"], "managed")
         self.assertEqual(len(pv["items"]), 1)
         item = pv["items"][0]
@@ -69,11 +81,13 @@ class TestManagedExport(_Base):
         self.assertIsNone(item["before"])
         self.assertEqual(pv["count"], 1)
         self.assertEqual(pv["blocked"], [])
+        self.assertIsNone(pv["would_create"])
 
         res = self._start(cid, target, work, pv["preview_hash"])
+        _assert_rpc_result("export.start", res)
         self.assertTrue(res["verified"])
         self.assertEqual(res["count"], 1)
-        self.assertEqual(res["status"], "committed")
+        self.assertEqual(res["status"], "ok")
 
         live_audio = target / item["name"]
         live_side = target / audio_sidecar_name(item["name"])
@@ -91,6 +105,7 @@ class TestManagedExport(_Base):
         self.assertEqual(pv2["unchanged_count"], 1)
         self.assertEqual(pv2["blocked"], [])
         res2 = self._start(cid, target, work, pv2["preview_hash"])
+        _assert_rpc_result("export.start", res2)
         self.assertTrue(res2["verified"])
         self.assertEqual(res2["count"], 0)
         self.assertEqual(res2["status"], "no_changes")

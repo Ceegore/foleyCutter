@@ -587,7 +587,7 @@ def start(p: Project, tools: dict, q: dict) -> dict:
     _cleanup(layout)
     return {"run_id": run_id, "count": len(entries), "verified": True,
             "name": manifest_doc["entries"][0]["name"] if len(manifest_doc["entries"]) == 1 else None,
-            "status": "committed"}
+            "status": "ok"}
 
 
 # ---------------------------------------------------------------------------
@@ -998,8 +998,9 @@ def _recover_finish(p: Project, tools: dict, q: dict, intent: dict,
     p.mutate("export.managed.finish.commit", q["mutation_token"] + ".commit",
              {"run_id": run_id}, _commit)
     _cleanup(layout)
-    return {"run_id": run_id, "state": "committed", "action": "finish",
-            "count": len(entries), "verified": True}
+    return {"run_id": run_id, "kind": MANAGED_KIND,
+            "target": str(intent["target_root_absolute"]), "action": "finish",
+            "recovered": True, "entries": len(entries), "status": "ok"}
 
 
 def _recover_rollback(p: Project, tools: dict, q: dict, intent: dict,
@@ -1103,8 +1104,9 @@ def _recover_rollback(p: Project, tools: dict, q: dict, intent: dict,
 
     p.mutate("export.managed.rollback.done", q["mutation_token"] + ".done",
              {"run_id": run_id}, _mark)
-    return {"run_id": run_id, "state": "rolled_back", "action": "rollback",
-            "verified": True}
+    return {"run_id": run_id, "kind": MANAGED_KIND,
+            "target": str(intent["target_root_absolute"]), "action": "rollback",
+            "recovered": True, "entries": 0, "status": "ok"}
 
 
 def _folder_preview_from_intent(p: Project, tools: dict, intent: dict) -> dict:

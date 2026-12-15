@@ -48,9 +48,9 @@
       "binary_sha256": "8593db40c0c6e5e3c4b6b0a225b1dc9a549ecdf10f6cf2010cf5b6ce869ce07f",
       "declared_sha256": "8593db40c0c6e5e3c4b6b0a225b1dc9a549ecdf10f6cf2010cf5b6ce869ce07f",
       "hash_match": true,
-      "version_line": "v43.2.0",
-      "chromium_version_claim": null,
-      "node_version_claim": null,
+      "version_line": "v24.18.0",
+      "chromium_version_claim": "150.0.7871.129",
+      "node_version_claim": "24.18.0",
       "review_status": "unreviewed",
       "notes": "Electron bundles Chromium, Node, V8 noticies; distribution notices not yet assembled."
     },

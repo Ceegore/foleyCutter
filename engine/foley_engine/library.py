@@ -220,10 +220,24 @@ def _list(conn, q: Mapping[str, Any]) -> dict:
         if not isinstance(search, str) or len(search.encode("utf-8")) > _SEARCH_LIMIT:
             raise ValueError("BAD_SEARCH")
         search_lc = search.lower()
+    warnings_filter = q.get("warnings")
+    if warnings_filter is not None and not isinstance(warnings_filter, bool):
+        raise ValueError("BAD_WARNINGS")
 
+    warn_expr = (
+        "CASE WHEN EXISTS (SELECT 1 FROM qc_result q WHERE "
+        "q.revision_id=c.current_revision_id AND q.severity IN ('hard','review') "
+        "AND (NOT EXISTS (SELECT 1 FROM artifact ax WHERE ax.owner_type='revision' "
+        "AND ax.owner_id=c.current_revision_id AND ax.artifact_role='pcm_master' "
+        "AND ax.state='published') OR q.artifact_id=(SELECT ay.id FROM artifact ay "
+        "WHERE ay.owner_type='revision' AND ay.owner_id=c.current_revision_id "
+        "AND ay.artifact_role='pcm_master' AND ay.state='published' "
+        "ORDER BY ay.created_at DESC LIMIT 1))) THEN 1 ELSE 0 END"
+    )
     base_sql = (
         "SELECT c.id AS id, c.assignment_id, c.lifecycle, c.state_version, "
-        "c.current_revision_id, c.variant_no, c.name_namespace "
+        "c.current_revision_id, c.variant_no, c.name_namespace, "
+        + warn_expr + " AS has_warnings "
         "FROM candidate c "
         "WHERE c.current_revision_id IS NOT NULL"
     )
@@ -252,15 +266,37 @@ def _list(conn, q: Mapping[str, Any]) -> dict:
             "ORDER BY a.created_at DESC LIMIT 1), '')) LIKE ?"
         )
         args.append("%" + search_lc.replace("%", "\\%").replace("_", "\\_") + "%")
+    if warnings_filter is not None:
+        clauses.append("has_warnings=" + ("1" if warnings_filter else "0"))
     if clauses:
         base_sql += " AND " + " AND ".join(clauses)
-    base_sql += " ORDER BY c.assignment_id, c.variant_no, c.id"
 
     total = conn.execute(
         "SELECT COUNT(*) FROM (" + base_sql + ")",
         tuple(args),
     ).fetchone()[0]
-    rows = conn.execute(base_sql + " LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
+    decision_expr = (
+        "COALESCE(NULLIF((SELECT d.decision FROM review_decision d "
+        "WHERE d.candidate_id=s.id AND d.revision_id=s.current_revision_id "
+        "ORDER BY d.decision_no DESC LIMIT 1), 'undone'), 'unreviewed')"
+    )
+    counts = {"total": int(total), "accepted": 0, "rejected": 0,
+              "deferred": 0, "unreviewed": 0, "with_warnings": 0}
+    for count_row in conn.execute(
+        "SELECT " + decision_expr + " AS dec, COUNT(*) AS n FROM ("
+        + base_sql + ") s GROUP BY dec",
+        tuple(args),
+    ):
+        if count_row["dec"] in ("accepted", "rejected", "deferred", "unreviewed"):
+            counts[count_row["dec"]] = int(count_row["n"])
+    counts["with_warnings"] = int(conn.execute(
+        "SELECT COALESCE(SUM(has_warnings),0) FROM (" + base_sql + ") s",
+        tuple(args),
+    ).fetchone()[0])
+    rows = conn.execute(
+        base_sql + " ORDER BY c.assignment_id, c.variant_no, c.id LIMIT ? OFFSET ?",
+        (*args, limit, offset),
+    ).fetchall()
 
     items: list[dict] = []
     for row in rows:
@@ -271,7 +307,7 @@ def _list(conn, q: Mapping[str, Any]) -> dict:
         if rev_row is None:
             continue
         items.append(_build_dto(conn, row, rev_row))
-    return {"items": items, "total": int(total)}
+    return {"items": items, "total": int(total), "counts": counts}
 
 
 # ---------------------------------------------------------------------------

@@ -60,6 +60,8 @@ interface RequestItem {
 
 interface MappingRow {
   alias_id: string;
+  assignment_id: string | null;
+  state_version: number | null;
   source_sha256: string;
   basename: string;
   rule: 'manual' | 'source_name' | 'stem' | 'unresolved';
@@ -77,6 +79,7 @@ interface ListResult {
   offset: number;
   mapping: MappingRow[];
   catalog_hash: string;
+  preview_hash: string;
 }
 
 interface NamingItem {
@@ -86,12 +89,16 @@ interface NamingItem {
   variant_no: number;
   current_stem: string;
   proposed_name: string;
+  locked: boolean;
 }
 
 interface NamingPreview {
   prefix: string;
   preview_hash: string;
   items: NamingItem[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 export interface RequestsPanelProps {
@@ -102,14 +109,6 @@ function errCode(err: unknown): string {
   if (err instanceof RpcError) return err.code;
   if (err instanceof Error) return err.message;
   return 'FEHLER';
-}
-
-function previewHashOf(mapping: MappingRow[], catalogHash: string): string {
-  // Vorab-Hinweis: der autoritative preview_hash wird serverseitig berechnet
-  // und bei assign via request.list-Snapshot erwartet. Hier nur Plausibilität.
-  void mapping;
-  void catalogHash;
-  return '';
 }
 
 const MAX_TEXT = 4 * 1024 * 1024;
@@ -127,11 +126,13 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
 
   const [commitInfo, setCommitInfo] = useState<CommitResult | null>(null);
   const [listing, setListing] = useState<ListResult | null>(null);
+  const [requestOffset, setRequestOffset] = useState(0);
   const [selectedAlias, setSelectedAlias] = useState<string | null>(null);
   const [assignKey, setAssignKey] = useState<string>('');
 
   const [prefix, setPrefix] = useState('');
   const [naming, setNaming] = useState<NamingPreview | null>(null);
+  const [namingOffset, setNamingOffset] = useState(0);
   const [appliedNaming, setAppliedNaming] = useState<number | null>(null);
 
   const tokenRef = useRef(0);
@@ -146,24 +147,28 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
     setError(null);
   }, [busy]);
 
-  const refreshList = useCallback(async (): Promise<ListResult> => {
+  const loadList = useCallback(async (nextOffset: number) => {
     if (!studio) throw new Error('STUDIO_MISSING');
-    const raw = await studio.call('request.list', { limit: 200, offset: 0 });
-    return raw as ListResult;
-  }, [studio]);
-
-  const ensureList = useCallback(async () => {
     try {
-      const res = await refreshList();
-      setListing(res);
+      const raw = await studio.call('request.list', { limit: 200, offset: nextOffset });
+      setListing(raw as ListResult);
+      setRequestOffset(nextOffset);
     } catch (err) {
       setError(errCode(err));
     }
-  }, [refreshList]);
+  }, [studio]);
 
   useEffect(() => {
-    if (open) void ensureList();
-  }, [open, ensureList]);
+    if (open) void loadList(0);
+  }, [open, loadList]);
+
+  // Ein Moduswechsel macht eine Vorschau aus dem anderen Format ungueltig.
+  useEffect(() => {
+    setParsed(null);
+    setWarnAck(false);
+    setCommitInfo(null);
+    setError(null);
+  }, [mode]);
 
   const onParse = useCallback(async () => {
     if (!studio) {
@@ -208,21 +213,24 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
     setBusy(true);
     setError(null);
     try {
+      const body = text.trim();
       const params: Record<string, unknown> = {
-        input: text.trim(),
         expected_catalog_hash: parsed.catalog_hash,
         mutation_token: nextToken('commit'),
       };
+      // Markdown muss wie bei der Vorschau durch den Main-AST-Parser gehen.
+      if (mode === 'markdown') params.markdown = body;
+      else params.input = body;
       if (parsed.warnings.length > 0) params.confirmed_warnings = true;
       const raw = await studio.call('request.commit', params);
       setCommitInfo(raw as CommitResult);
-      await ensureList();
+      await loadList(0);
     } catch (err) {
       setError(errCode(err));
     } finally {
       setBusy(false);
     }
-  }, [studio, parsed, text, warnAck, nextToken, ensureList]);
+  }, [studio, parsed, text, warnAck, nextToken, loadList, mode]);
 
   const onAssign = useCallback(async () => {
     if (!studio || !listing || !selectedAlias) return;
@@ -240,10 +248,11 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
       setError('ZUORDNUNG_UNAUFLOESBAR');
       return;
     }
-    const ph = previewHashOf(listing.mapping, listing.catalog_hash);
-    if (!ph) {
-      // Autoritativer Preview-Hash fehlt in request.list; ein
-      // assign-Aufruf mit geratenem Hash würde serverseitig scheitern.
+    if (row.assignment_id === null || row.state_version === null) {
+      setError('ZUORDNUNG_OHNE_ASSIGNMENT');
+      return;
+    }
+    if (!listing.preview_hash) {
       setError('PREVIEW_HASH_FEHLT');
       return;
     }
@@ -253,19 +262,19 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
       await studio.call('request.assign', {
         alias_id: row.alias_id,
         request_external_key: target || null,
-        expected_state_version: 0,
-        preview_hash: ph,
+        expected_state_version: row.state_version,
+        preview_hash: listing.preview_hash,
         mutation_token: nextToken('assign'),
       });
-      await ensureList();
+      await loadList(requestOffset);
     } catch (err) {
       setError(errCode(err));
     } finally {
       setBusy(false);
     }
-  }, [studio, listing, selectedAlias, assignKey, nextToken, ensureList]);
+  }, [studio, listing, selectedAlias, assignKey, nextToken, loadList, requestOffset]);
 
-  const onNamingPreview = useCallback(async () => {
+  const onNamingPreview = useCallback(async (nextOffset = namingOffset) => {
     if (!studio) {
       setError('STUDIO_MISSING');
       return;
@@ -274,18 +283,29 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
     setError(null);
     setAppliedNaming(null);
     try {
-      const raw = await studio.call('naming.preview', { prefix });
-      setNaming(raw as NamingPreview);
+      const raw = await studio.call('naming.preview', {
+        prefix,
+        limit: 200,
+        offset: nextOffset,
+      }) as NamingPreview;
+      setNaming(raw);
+      setNamingOffset(raw.offset ?? nextOffset);
     } catch (err) {
       setNaming(null);
       setError(errCode(err));
     } finally {
       setBusy(false);
     }
-  }, [studio, prefix]);
+  }, [studio, prefix, namingOffset]);
+
+  const namingLocked = Boolean(naming?.items.some((it) => it.locked));
 
   const onNamingApply = useCallback(async () => {
     if (!studio || !naming || naming.items.length === 0) return;
+    if (naming.items.some((it) => it.locked)) {
+      setError('NAMED_ARTIFACT_LOCKED');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -302,17 +322,21 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
       const res = raw as { committed: { candidate_id: string }[]; count: number };
       setAppliedNaming(res.count);
       setNaming(null);
-      await ensureList();
+      await loadList(requestOffset);
     } catch (err) {
       setError(errCode(err));
     } finally {
       setBusy(false);
     }
-  }, [studio, naming, nextToken, ensureList]);
+  }, [studio, naming, nextToken, loadList, requestOffset]);
 
   const canCommit = parsed !== null && parsed.rows.length > 0 &&
     (parsed.warnings.length === 0 || warnAck);
   const selected = listing?.mapping.find((m) => m.alias_id === selectedAlias) ?? null;
+  const pageLimit = listing?.limit ?? 200;
+  const pageOffset = listing?.offset ?? 0;
+  const pageCount = listing ? Math.max(1, Math.ceil(listing.total / pageLimit)) : 1;
+  const pageNo = Math.floor(pageOffset / pageLimit) + 1;
 
   return (
     <>
@@ -497,6 +521,27 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                 ) : (
                   <p className="rq-empty">Keine Aufträge im Katalog.</p>
                 )}
+                {listing && listing.total > pageLimit ? (
+                  <div className="rq-actions">
+                    <button
+                      type="button"
+                      className="btn btn--sm btn--ghost"
+                      onClick={() => void loadList(Math.max(0, pageOffset - pageLimit))}
+                      disabled={busy || pageOffset <= 0}
+                    >
+                      Zurück
+                    </button>
+                    <span className="rq-meta">Seite {pageNo} von {pageCount}</span>
+                    <button
+                      type="button"
+                      className="btn btn--sm btn--ghost"
+                      onClick={() => void loadList(pageOffset + pageLimit)}
+                      disabled={busy || pageOffset + pageLimit >= listing.total}
+                    >
+                      Weiter
+                    </button>
+                  </div>
+                ) : null}
               </section>
 
               <section className="rq-section">
@@ -569,7 +614,12 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                   <input
                     className="rq-input"
                     value={prefix}
-                    onChange={(e) => setPrefix(e.target.value)}
+                    onChange={(e) => {
+                      setPrefix(e.target.value);
+                      setNaming(null);
+                      setNamingOffset(0);
+                      setAppliedNaming(null);
+                    }}
                     maxLength={120}
                     placeholder="z. B. PK_SFX"
                     disabled={busy}
@@ -586,11 +636,18 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                     type="button"
                     className="btn btn--sm btn--accent"
                     onClick={() => void onNamingApply()}
-                    disabled={busy || !naming || naming.items.length === 0}
+                    disabled={busy || !naming || naming.items.length === 0 || namingLocked}
+                    title={namingLocked ? 'Gespeicherte Audioartefakte sind schreibgeschützt' : 'Vorschlag anwenden'}
                   >
                     Anwenden
                   </button>
                 </div>
+                {namingLocked ? (
+                  <div className="inline-warn" role="note">
+                    Mindestens eine Variante hat ein veröffentlichtes Audioartefakt und ist
+                    schreibgeschützt. Umbenennen ist dafür gesperrt.
+                  </div>
+                ) : null}
                 {naming && naming.items.length > 0 ? (
                   <div className="rq-table-wrap">
                     <table className="rq-table">
@@ -598,6 +655,7 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                         <tr>
                           <th>Stamm</th>
                           <th>Neu</th>
+                          <th>Status</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -605,6 +663,7 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                           <tr key={it.candidate_id}>
                             <td title={it.current_stem}><code>{it.current_stem}</code></td>
                             <td title={it.proposed_name}><code>{it.proposed_name}</code></td>
+                            <td>{it.locked ? 'Gesperrt' : 'Änderbar'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -612,6 +671,30 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                   </div>
                 ) : naming && naming.items.length === 0 ? (
                   <p className="rq-empty">Keine Kandidaten für Präfix.</p>
+                ) : null}
+                {naming && naming.total > naming.limit ? (
+                  <div className="rq-actions">
+                    <button
+                      type="button"
+                      className="btn btn--sm btn--ghost"
+                      onClick={() => void onNamingPreview(Math.max(0, naming.offset - naming.limit))}
+                      disabled={busy || naming.offset <= 0}
+                    >
+                      Zurück
+                    </button>
+                    <span className="rq-meta">
+                      Seite {Math.floor(naming.offset / naming.limit) + 1} von{' '}
+                      {Math.max(1, Math.ceil(naming.total / naming.limit))}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn--sm btn--ghost"
+                      onClick={() => void onNamingPreview(naming.offset + naming.limit)}
+                      disabled={busy || naming.offset + naming.limit >= naming.total}
+                    >
+                      Weiter
+                    </button>
+                  </div>
                 ) : null}
                 {appliedNaming !== null ? (
                   <div className="inline-success">{appliedNaming} Namen übernommen.</div>

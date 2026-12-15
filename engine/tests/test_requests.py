@@ -245,11 +245,16 @@ class RequestTests(unittest.TestCase):
         preview = req._preview_payload(self.p)  # noqa: SLF001 - Kontrakt
         self.assertEqual(preview["rows"][0]["rule"], "source_name")
         self.assertEqual(preview["rows"][0]["status"], "matched")
+        # request.list liefert den autoritativen Preview-Hash und den
+        # Assignment-Zustand fuer die UI-Zuordnung (B16).
+        self.assertEqual(listing["preview_hash"], preview["preview_hash"])
+        self.assertEqual(listing["mapping"][0]["assignment_id"], asg)
+        self.assertEqual(listing["mapping"][0]["state_version"], 0)
 
         out = req.handle(self.p, self.tools, "request.assign", {
             "alias_id": aid, "request_external_key": "PK-SFX",
-            "expected_state_version": 0,
-            "preview_hash": preview["preview_hash"],
+            "expected_state_version": listing["mapping"][0]["state_version"],
+            "preview_hash": listing["preview_hash"],
             "mutation_token": "assign-1",
         })
         self.assertEqual(out["assignment_id"], asg)
@@ -329,18 +334,18 @@ class RequestTests(unittest.TestCase):
 
     # -- Naming / Counts -------------------------------------------------
 
-    def _seed_candidate(self, asg: str, stem_key: str) -> str:
+    def _seed_candidate(self, asg: str, stem_key: str, variant_no: int = 1) -> str:
         cid = str(uuid.uuid4())
         self.p.db.execute(
             "INSERT INTO candidate(id, assignment_id, name_namespace, variant_no, "
             "current_revision_id, lifecycle, state_version, created_at) "
             "VALUES(?,?,?,?,NULL,'active',0,datetime('now'))",
-            (cid, asg, "ns", 1),
+            (cid, asg, "ns", variant_no),
         )
         self.p.db.execute(
             "INSERT INTO name_reservation(id, namespace, variant_no, candidate_id, "
             "canonical_name_key, created_at) VALUES(?,?,?,?,?,datetime('now'))",
-            (str(uuid.uuid4()), "ns", 1, cid, stem_key),
+            (str(uuid.uuid4()), "ns", variant_no, cid, stem_key),
         )
         return cid
 
@@ -348,13 +353,15 @@ class RequestTests(unittest.TestCase):
         self._seed_request("PK", "wood")
         sid, aid, _ = _seed_source(self.p, _sha(20), "wood.wav")
         asg = _seed_assignment(self.p, sid, aid)
-        cid = self._seed_candidate(asg, "wood")
+        cid = self._seed_candidate(asg, "wood_v001")
 
         preview = req.handle(self.p, self.tools, "naming.preview",
                              {"prefix": "PK_SFX"})
         self.assertEqual(preview["items"][0]["candidate_id"], cid)
-        self.assertTrue(preview["items"][0]["proposed_name"].startswith("pk_sfx_"))
-        self.assertIn("_v001", preview["items"][0]["proposed_name"])
+        # Variantensuffix darf nicht verdoppelt werden (B21).
+        self.assertEqual(preview["items"][0]["proposed_name"],
+                         "pk_sfx_wood_v001.wav")
+        self.assertFalse(preview["items"][0]["locked"])
 
         # Falsche state_version -> CAS.
         with self.assertRaises(ValueError) as ctx:
@@ -381,7 +388,7 @@ class RequestTests(unittest.TestCase):
             "SELECT canonical_name_key FROM name_reservation WHERE candidate_id=?",
             (cid,),
         ).fetchone()
-        self.assertTrue(row["canonical_name_key"].startswith("pk_sfx_"))
+        self.assertEqual(row["canonical_name_key"], "pk_sfx_wood_v001")
 
     def test_naming_locked_when_artifact_published(self) -> None:
         self._seed_request("PK", "wood")
@@ -417,11 +424,15 @@ class RequestTests(unittest.TestCase):
             "audio_hash, sidecar_hash, size_bytes, tech_json, state, created_at) "
             "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'))",
             (str(uuid.uuid4()), "revision", rev, "pcm_master", "f" * 32,
-             "artifacts/a.wav", "artifacts/a.wav.provenance.json",
+             "artifacts/a.flac", "artifacts/a.flac.provenance.json",
              "a" * 64, "b" * 64, 100, "{}", "published"),
         )
         preview = req.handle(self.p, self.tools, "naming.preview",
                              {"prefix": "PK", "candidate_ids": [cid]})
+        # Gesperrte Kandidaten werden mit Status geliefert; die Endung folgt
+        # dem tatsaechlichen Format (B21/B22).
+        self.assertTrue(preview["items"][0]["locked"])
+        self.assertTrue(preview["items"][0]["proposed_name"].endswith(".flac"))
         with self.assertRaises(ValueError) as ctx:
             req.handle(self.p, self.tools, "naming.apply", {
                 "preview_hash": preview["preview_hash"],
@@ -432,6 +443,24 @@ class RequestTests(unittest.TestCase):
                 "mutation_token": "name-locked",
             })
         self.assertEqual(str(ctx.exception), "NAMED_ARTIFACT_LOCKED")
+
+    def test_naming_preview_paginates_above_200(self) -> None:
+        _sid, aid, _ = _seed_source(self.p, _sha(22), "many.wav")
+        asg = _seed_assignment(self.p, _sid, aid)
+        for variant in range(1, 202):
+            self._seed_candidate(asg, f"many_v{variant:03d}", variant)
+        page1 = req.handle(self.p, self.tools, "naming.preview", {
+            "prefix": "BULK", "limit": 200, "offset": 0})
+        self.assertEqual(page1["total"], 201)
+        self.assertEqual(len(page1["items"]), 200)
+        self.assertEqual(page1["limit"], 200)
+        self.assertEqual(page1["offset"], 0)
+        page2 = req.handle(self.p, self.tools, "naming.preview", {
+            "prefix": "BULK", "limit": 200, "offset": 200})
+        self.assertEqual(page2["total"], 201)
+        self.assertEqual(len(page2["items"]), 1)
+        self.assertEqual(page2["offset"], 200)
+        self.assertNotEqual(page1["preview_hash"], page2["preview_hash"])
 
     def test_request_list_unknown_target_null(self) -> None:
         doc = _valid_doc([{"id": "PK-L", "filename": "x.wav"}])

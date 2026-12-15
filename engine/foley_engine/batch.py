@@ -132,6 +132,24 @@ class _ActiveJob:
 
 
 @dataclass
+class _WarmWorker:
+    """Ein warmer, isolierter spawn-Worker mit Duplex-Pipe.
+
+    ``task`` ist der aktuell laufende Analyse-Job (oder ``None`` im Idle).
+    Der Prozess bleibt nach Abschluss einer Aufgabe am Leben und wird fuer
+    die naechste Aufgabe wiederverwendet, bis er recycelt oder beendet wird.
+    """
+    proc: Any
+    conn: Any
+    project_root: str
+    jobs_done: int = 0
+    max_jobs: int = 24
+    ready: bool = False
+    task: Optional[_ActiveJob] = None
+    dead: bool = False
+
+
+@dataclass
 class _BatchRuntime:
     active: dict[str, _ActiveJob] = field(default_factory=dict)
     cancel_deadline: dict[str, float] = field(default_factory=dict)
@@ -139,6 +157,8 @@ class _BatchRuntime:
     # Jobs, deren Admission (Analyse) dauerhaft scheitert und die deshalb
     # nicht endlos requeued werden duerfen.
     admission_blocked: dict[str, str] = field(default_factory=dict)
+    # Warme, isolierte spawn-Worker (Idle + laufende Aufgaben).
+    workers: list[_WarmWorker] = field(default_factory=list)
     closed: bool = False
 
 
@@ -173,6 +193,9 @@ def shutdown(p: Any) -> None:
         rt.cancel_deadline.clear()
         rt.render_pending.clear()
         rt.admission_blocked.clear()
+        for w in list(rt.workers):
+            _stop_worker(w, graceful=True, wait=False)
+        rt.workers.clear()
     # Persistierte laufende Analyse-Jobs kontrolliert als interrupted
     # markieren (auch wenn der Prozess nicht sauber beendet werden konnte).
     try:
@@ -227,6 +250,118 @@ def _terminate_process(job: _ActiveJob) -> None:
     except Exception:
         pass
     _terminate_worker(job.proc)
+
+
+def _spawn_worker(rt: _BatchRuntime, p: Any) -> _WarmWorker:
+    max_jobs = int(getattr(_workers, "BASE_MAX_JOBS", 24) or 24)
+    proc, conn = _workers.spawn_warm_worker(str(p.root), max_jobs=max_jobs)
+    worker = _WarmWorker(proc=proc, conn=conn, project_root=str(p.root),
+                         max_jobs=max_jobs, ready=False)
+    rt.workers.append(worker)
+    return worker
+
+
+def _select_idle_worker(rt: _BatchRuntime) -> Optional[_WarmWorker]:
+    for w in list(rt.workers):
+        if w.dead or w.task is not None:
+            continue
+        if w.jobs_done >= w.max_jobs:
+            _stop_worker(w, graceful=False, wait=False)
+            _remove_worker(rt, w)
+            continue
+        if not _is_worker_alive(w):
+            _stop_worker(w, graceful=False, wait=False)
+            _remove_worker(rt, w)
+            continue
+        return w
+    return None
+
+
+def _is_worker_alive(worker: _WarmWorker) -> bool:
+    try:
+        return bool(worker.proc.is_alive())
+    except (OSError, ValueError):
+        return False
+
+
+def _stop_worker(worker: _WarmWorker, *, graceful: bool, wait: bool) -> None:
+    """Beendet einen warmen Worker sicher (keine unbeendeten Join-Wartezeiten).
+
+    Bei ``graceful`` wird zuerst ``bye`` gesendet; danach endet der Worker
+    genau einmal von selbst. Erst nach Grace wird der Prozessbaum beendet.
+    """
+    worker.dead = True
+    try:
+        if graceful:
+            _workers.send_bye(worker.conn)
+    except Exception:
+        pass
+    try:
+        worker.conn.close()
+    except Exception:
+        pass
+    if wait:
+        _terminate_worker(worker.proc, timeout=CANCEL_GRACE_SECONDS)
+    else:
+        try:
+            if worker.proc is not None and worker.proc.is_alive():
+                worker.proc.terminate()
+                worker.proc.join(timeout=1.0)
+                if worker.proc.is_alive():
+                    worker.proc.kill()
+                    worker.proc.join(timeout=1.0)
+        except (OSError, ValueError):
+            pass
+    worker.task = None
+
+
+def _remove_worker(rt: _BatchRuntime, worker: _WarmWorker) -> None:
+    """Entfernt einen Worker anhand seiner Identitaet aus der Liste."""
+    rt.workers[:] = [w for w in rt.workers if w is not worker]
+
+
+def _find_worker_by_task(rt: _BatchRuntime, job: _ActiveJob) -> Optional[_WarmWorker]:
+    """Findet den Worker, dem genau diese Aufgabe zugewiesen ist."""
+    for w in rt.workers:
+        if w.task is job:
+            return w
+    return None
+
+
+def _detach_worker_for(rt: _BatchRuntime, job: _ActiveJob, *,
+                       kill: bool, recycle: bool) -> None:
+    """Loest die Aufgabe vom Worker und entsorgt den Prozess bei Bedarf.
+
+    ``kill`` beendet den Prozess hart; ``recycle`` entfernt ihn aus der
+    Worker-Liste. Ohne ``kill`` bleibt ein gesunder, jetzt freier Worker
+    fuer die naechste Aufgabe erhalten.
+    """
+    worker = _find_worker_by_task(rt, job)
+    if worker is None:
+        return
+    worker.task = None
+    if kill:
+        _stop_worker(worker, graceful=False, wait=False)
+        _remove_worker(rt, worker)
+    elif recycle:
+        worker.dead = True
+        try:
+            worker.conn.close()
+        except Exception:
+            pass
+        _terminate_worker(worker.proc, timeout=CANCEL_GRACE_SECONDS)
+        _remove_worker(rt, worker)
+
+
+def _dispatch_task(worker: _WarmWorker, job: _ActiveJob) -> bool:
+    if not _is_worker_alive(worker):
+        return False
+    ok = _workers.send_task(worker.conn, job.payload)
+    if not ok:
+        return False
+    worker.task = job
+    worker.dead = False
+    return True
 
 
 def _release_reservation(job: _ActiveJob) -> None:
@@ -322,7 +457,7 @@ def _create(p: Any, q: Mapping[str, Any], token: str) -> dict[str, Any]:
         if item in ids:
             raise ValueError("DUPLICATE_ASSIGNMENT")
         ids.append(item)
-    if len(ids) > 200:
+    if len(ids) > 500:
         raise ValueError("TOO_MANY_ASSIGNMENTS")
 
     params = {"assignment_ids": list(ids), "profile": profile}
@@ -561,7 +696,9 @@ def _read_status(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
     for row in rows:
         # Kandidaten-IDs ausschliesslich aus dem Job-Checkpoint dieses Items
         # (gerenderte Events). Stelle sicher, dass der Kandidat weiterhin
-        # existiert; veraltete Eintraege werden uebersprungen.
+        # existiert; veraltete Eintraege werden uebersprungen. Die Liste im
+        # RPC-Ergebnis ist aus Transportgruenden auf 64 begrenzt; die
+        # vollstaendige Anzahl bleibt in ``candidate_count`` erhalten.
         cand_ids: list[str] = []
         job = conn.execute(
             "SELECT checkpoint_json FROM job WHERE batch_item_id=? LIMIT 1",
@@ -588,11 +725,13 @@ def _read_status(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
                             continue
                         if cid not in cand_ids:
                             cand_ids.append(cid)
+        candidate_count = len(cand_ids)
         items.append({
             "assignment_id": row["assignment_id"],
             "state": row["state"],
             "error_code": row["error_code"],
-            "candidate_ids": cand_ids,
+            "candidate_ids": cand_ids[:64],
+            "candidate_count": candidate_count,
         })
     return {
         "batch_id": batch_id,
@@ -605,10 +744,20 @@ def _read_status(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _read_list(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
+    limit = q.get("limit", 256)
+    offset = q.get("offset", 0)
+    if not isinstance(limit, int) or isinstance(limit, bool) or not (1 <= limit <= 256):
+        raise ValueError("BAD_LIMIT")
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise ValueError("BAD_OFFSET")
     conn = p.db
+    total = int(conn.execute(
+        "SELECT COUNT(*) FROM batch WHERE project_id=?", (p.id,),
+    ).fetchone()[0])
     rows = conn.execute(
-        "SELECT id, state FROM batch WHERE project_id=? ORDER BY created_at DESC",
-        (p.id,),
+        "SELECT id, state FROM batch WHERE project_id=? "
+        "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+        (p.id, limit, offset),
     ).fetchall()
     out = []
     for row in rows:
@@ -621,7 +770,7 @@ def _read_list(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
             "succeeded": counts["succeeded"],
             "failed": counts["failed"],
         })
-    return {"batches": out}
+    return {"batches": out, "total": total}
 
 
 # ---------------------------------------------------------------------------
@@ -654,6 +803,19 @@ def _start_analysis(p: Any, tools: Mapping[str, str], batch_row: Any) -> Optiona
         return None
     if batch_row["state"] not in ("queued", "running"):
         return None
+    # Tote Worker entfernen und die Worker-Liste auf die Kapazitaetsgrenze
+    # begrenzen, damit sie nicht unbegrenzt waechst.
+    for w in list(rt.workers):
+        if w.dead or w.task is None:
+            if not _is_worker_alive(w):
+                _stop_worker(w, graceful=False, wait=False)
+                _remove_worker(rt, w)
+    if len(rt.workers) > MAX_ACTIVE_WORKERS:
+        for w in list(rt.workers)[: len(rt.workers) - MAX_ACTIVE_WORKERS]:
+            if w.task is not None:
+                continue
+            _stop_worker(w, graceful=False, wait=False)
+            _remove_worker(rt, w)
     conn = p.db
     # Faires Round-Robin pro Quelle: Order in ``batch_item`` beibehalten.
     queued = conn.execute(
@@ -701,6 +863,11 @@ def _start_analysis(p: Any, tools: Mapping[str, str], batch_row: Any) -> Optiona
         disk = _sched.estimate_analysis_disk(int(track["frame_count"]),
                                              int(track["channel_count"]))
         volume = Path(p.root)
+        # Ressourcen vor der Auftragsanlage reservieren. Bei Engpass bleibt
+        # das Item queued und der naechste Tick versucht es erneut.
+        admission = _sched.admit_analysis(volume, ram_bytes=ram, disk_bytes=disk)
+        if not admission.ok:
+            return None
         # Leases + DB-Zustand setzen.
         try:
             job_id, attempt_uuid, attempt_id = _begin_attempt(
@@ -708,6 +875,7 @@ def _start_analysis(p: Any, tools: Mapping[str, str], batch_row: Any) -> Optiona
                 assignment_id=row["assignment_id"], profile=_profile_of(p, row["batch_id"]),
             )
         except ValueError as exc:
+            _sched.release(volume, ram_bytes=ram, disk_bytes=disk, kind="analysis")
             code = str(exc) or "JOB_STATE"
             _mark_failed(p, row["id"], code)
             continue
@@ -724,21 +892,61 @@ def _start_analysis(p: Any, tools: Mapping[str, str], batch_row: Any) -> Optiona
             "profile": _profile_of(p, row["batch_id"]),
             "attempt_uuid": attempt_uuid,
         }
-        try:
-            proc, read_conn = _workers.spawn_analyze(payload)
-        except Exception as exc:  # noqa: BLE001
-            _sched.release(volume, ram_bytes=ram, disk_bytes=disk, kind="analysis")
-            _abort_attempt(p, job_id, attempt_uuid, "WORKER_SPAWN_FAILED")
-            _mark_failed(p, row["id"], "WORKER_SPAWN_FAILED")
-            continue
-        rt.active[job_id] = _ActiveJob(
+        # Einen freien warmen Worker waehlen oder einen frischen starten.
+        worker = _select_idle_worker(rt)
+        fresh_worker = worker is None
+        if fresh_worker:
+            try:
+                worker = _spawn_worker(rt, p)
+            except Exception:  # noqa: BLE001
+                _sched.release(volume, ram_bytes=ram, disk_bytes=disk, kind="analysis")
+                _abort_attempt(p, job_id, attempt_uuid, "WORKER_SPAWN_FAILED")
+                _mark_failed(p, row["id"], "WORKER_SPAWN_FAILED")
+                continue
+        job = _ActiveJob(
             job_id=job_id, attempt_uuid=attempt_uuid, attempt_id=attempt_id,
             batch_item_id=row["id"], batch_id=row["batch_id"],
             assignment_id=row["assignment_id"], track_id=track["id"],
             profile=payload["profile"], volume=str(volume),
             ram_bytes=ram, disk_bytes=disk, started_at=time.time(),
-            proc=proc, conn=read_conn, payload=payload, kind="analysis",
+            proc=worker.proc, conn=worker.conn, payload=payload, kind="analysis",
         )
+        try:
+            ok = _dispatch_task(worker, job)
+        except Exception:  # noqa: BLE001
+            ok = False
+        if not ok:
+            # Worker war tot; einmalig neu spawnen (kein Endlos-Respawn).
+            if fresh_worker:
+                _stop_worker(worker, graceful=False, wait=False)
+                _remove_worker(rt, worker)
+                _sched.release(volume, ram_bytes=ram, disk_bytes=disk, kind="analysis")
+                _abort_attempt(p, job_id, attempt_uuid, "WORKER_SPAWN_FAILED")
+                _mark_failed(p, row["id"], "WORKER_SPAWN_FAILED")
+                continue
+            _stop_worker(worker, graceful=False, wait=False)
+            _remove_worker(rt, worker)
+            try:
+                worker = _spawn_worker(rt, p)
+            except Exception:  # noqa: BLE001
+                _sched.release(volume, ram_bytes=ram, disk_bytes=disk, kind="analysis")
+                _abort_attempt(p, job_id, attempt_uuid, "WORKER_SPAWN_FAILED")
+                _mark_failed(p, row["id"], "WORKER_SPAWN_FAILED")
+                continue
+            job.proc = worker.proc
+            job.conn = worker.conn
+            try:
+                ok = _dispatch_task(worker, job)
+            except Exception:  # noqa: BLE001
+                ok = False
+            if not ok:
+                _stop_worker(worker, graceful=False, wait=False)
+                _remove_worker(rt, worker)
+                _sched.release(volume, ram_bytes=ram, disk_bytes=disk, kind="analysis")
+                _abort_attempt(p, job_id, attempt_uuid, "WORKER_SPAWN_FAILED")
+                _mark_failed(p, row["id"], "WORKER_SPAWN_FAILED")
+                continue
+        rt.active[job_id] = job
         _transition_item(p, row["id"], "running", None)
         return row["id"]
     return None
@@ -870,14 +1078,38 @@ def _handle_result(p: Any, rt: _BatchRuntime, job: _ActiveJob,
             _release_reservation(job)
             _fail_and_free(p, job, "WORKER_TIMEOUT", kind="transient")
             rt.active.pop(job.job_id, None)
+            _detach_worker_for(rt, job, kill=True, recycle=True)
         return
-    # Ab hier ist die Pipe geschlossen (Worker beendet oder Fehler).
-    try:
-        job.proc.join(timeout=2.0)
-    except (OSError, ValueError):
-        pass
+    # Antwort muss zum aktuellen Task gehoeren: die attempt_uuid ist Pflicht.
+    # Fehlende oder fremde Antworten sind ein Protokollfehler -> als Fehler
+    # behandeln und den Worker nicht wiederverwenden.
+    resp_uuid = obj.get("attempt_uuid")
+    if not isinstance(resp_uuid, str) or resp_uuid != job.attempt_uuid:
+        _release_reservation(job)
+        rt.active.pop(job.job_id, None)
+        _detach_worker_for(rt, job, kill=True, recycle=True)
+        _fail_and_free(p, job, "WORKER_PROTOCOL", kind="transient")
+        return
+    # Ab hier ist die Aufgabe beantwortet.
     _release_reservation(job)
     rt.active.pop(job.job_id, None)
+    worker = _find_worker_by_task(rt, job)
+    if worker is not None:
+        if kind != "ok":
+            # Nach einem Fehler den Worker nicht wiederverwenden.
+            _detach_worker_for(rt, job, kill=True, recycle=True)
+        else:
+            worker.task = None
+            worker.jobs_done += 1
+            if not _is_worker_alive(worker) or worker.jobs_done >= worker.max_jobs:
+                _stop_worker(worker, graceful=False, wait=False)
+                _remove_worker(rt, worker)
+    else:
+        # Fallback: Legacy-Einmal-Worker (alter spawn_analyze-Pfad).
+        try:
+            job.proc.join(timeout=0.2)
+        except (OSError, ValueError):
+            pass
 
     lease = _recovery.publish_lease_check(p.db, job.attempt_uuid, stage="analyze")
     if not lease.get("valid"):
@@ -931,6 +1163,12 @@ def _handle_result(p: Any, rt: _BatchRuntime, job: _ActiveJob,
 
 def _fail_and_free(p: Any, job: _ActiveJob, code: str, *, kind: str) -> None:
     conn = p.db
+    # Bei einem Fehler den Worker recyceln: der Prozess koennte defekt sein.
+    rt = _rt(p)
+    worker = _find_worker_by_task(rt, job)
+    if worker is not None:
+        _stop_worker(worker, graceful=False, wait=False)
+        _remove_worker(rt, worker)
     # Lease pruefen: nur eingreifen, wenn dieser Attempt noch aktiv ist.
     lease = _recovery.publish_lease_check(conn, job.attempt_uuid, stage="analyze")
     if not lease.get("valid"):
@@ -1040,7 +1278,7 @@ def _render_one(p: Any, tools: Mapping[str, str], job_id: str) -> bool:
         return True
     assignment_id = batch_item["assignment_id"]
     track = conn.execute(
-        "SELECT t.id, t.frame_count FROM assignment a "
+        "SELECT t.id, t.frame_count, t.channel_count FROM assignment a "
         "JOIN track t ON t.source_id=a.source_id AND t.stream_index=a.stream_index "
         "JOIN artifact ar ON ar.id=t.artifact_id "
         "WHERE a.id=? AND ar.state='published' AND ar.artifact_role='pcm_master' "
@@ -1065,11 +1303,12 @@ def _render_one(p: Any, tools: Mapping[str, str], job_id: str) -> bool:
         _transition_item(p, job["batch_item_id"], "failed", "EVENT_INVALID")
         return True
 
-    # Ressourcen fuer einen Render reservieren.
-    ram = _sched.estimate_render_ram(int(track["frame_count"]), 1,
+    # Ressourcen fuer einen Render reservieren (tatsaechliche Kanalzahl).
+    channels = max(1, int(track["channel_count"]))
+    ram = _sched.estimate_render_ram(int(track["frame_count"]), channels,
                                      int(ckpt.get("sample_rate") or 48000))
     disk = _sched.estimate_render_disk(int(ckpt.get("sample_rate") or 48000),
-                                       1, (end - start) /
+                                       channels, (end - start) /
                                        max(1, int(ckpt.get("sample_rate") or 48000)))
     admission = _sched.admit_render(Path(p.root), ram_bytes=ram, disk_bytes=disk)
     if not admission.ok:
@@ -1232,6 +1471,7 @@ def tick(p: Any, tools: Mapping[str, str]) -> dict[str, Any]:
                 _release_reservation(job)
                 rt.active.pop(job.job_id, None)
                 rt.cancel_deadline.pop(job.job_id, None)
+                _detach_worker_for(rt, job, kill=True, recycle=True)
                 _finalize_stopped(p, job, batch_state=bstate)
             # Waehrend der Grace kein Pipe-Read, damit das Ergebnis nach
             # Cancel nicht mehr verarbeitet wird.
@@ -1240,10 +1480,10 @@ def tick(p: Any, tools: Mapping[str, str]) -> dict[str, Any]:
             # Pause laesst den aktiven Worker weiterlaufen (kein Kill); sein
             # Ergebnis wird gepuffert bis Resume. Wir lesen die Pipe weiter,
             # verarbeiten das Ergebnis aber erst nach Resume.
-            obj = _workers.read_result(job.conn, POLL_BUDGET)
+            obj = _workers.read_result(job.conn, POLL_BUDGET, proc=job.proc)
             _handle_result(p, rt, job, obj)
             continue
-        obj = _workers.read_result(job.conn, POLL_BUDGET)
+        obj = _workers.read_result(job.conn, POLL_BUDGET, proc=job.proc)
         _handle_result(p, rt, job, obj)
 
     # 2) Dispatch: bis zu 2 aktive Worker.
@@ -1258,7 +1498,8 @@ def tick(p: Any, tools: Mapping[str, str]) -> dict[str, Any]:
                     "UPDATE batch SET state='running' WHERE id=? AND state='queued'",
                     (batch_id,),
                 )
-        while len(rt.active) < MAX_ACTIVE_WORKERS:
+        active_limit = min(MAX_ACTIVE_WORKERS, max(1, _sched.current_cpu_workers()))
+        while len(rt.active) < active_limit:
             batch_row = _load_batch(p.db, batch_id)
             if not _start_analysis(p, tools, batch_row):
                 break

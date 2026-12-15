@@ -84,6 +84,7 @@ _PREVIEW_LIMIT = 50_000
 _PAIR_NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9_.\-]{0,99}_v\d{3,}\.(wav|flac)$")
 _FAULT_STAGING_TIMEOUT = 0.0  # reserved; no automatic cleanup
 _IS_WINDOWS = os.name == "nt"
+_ZIP_NAME_RE = re.compile(r"^[^\\/:*?\"<>|\x00-\x1f]{1,251}\.zip$", re.IGNORECASE)
 
 
 def _now() -> str:
@@ -370,7 +371,18 @@ def _stable_fingerprint(entry: dict) -> str:
 # Preview payload normalization
 # ---------------------------------------------------------------------------
 
-def _validate_preview_args(candidate_ids: Any, target: Any, kind: Any, mode: Any) -> dict:
+def _validate_zip_name(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or not _ZIP_NAME_RE.fullmatch(raw):
+        raise ExportError("BAD_ZIP_NAME")
+    if raw in (".", "..") or raw.startswith("."):
+        raise ExportError("BAD_ZIP_NAME")
+    return raw
+
+
+def _validate_preview_args(candidate_ids: Any, target: Any, kind: Any, mode: Any,
+                           zip_name: Any = None) -> dict:
     if not isinstance(candidate_ids, list) or not candidate_ids:
         raise ExportError("BAD_SELECTION")
     if len(candidate_ids) > _PREVIEW_LIMIT:
@@ -390,8 +402,12 @@ def _validate_preview_args(candidate_ids: Any, target: Any, kind: Any, mode: Any
         raise ExportError("BAD_MODE")
     if not isinstance(target, (str, os.PathLike)):
         raise ExportError("BAD_TARGET")
+    clean_zip = _validate_zip_name(zip_name)
+    if clean_zip is not None and kind != "zip":
+        raise ExportError("BAD_ZIP_NAME")
     target_path = Path(target)
-    return {"candidate_ids": clean_ids, "target": target_path, "kind": kind, "mode": mode}
+    return {"candidate_ids": clean_ids, "target": target_path, "kind": kind,
+            "mode": mode, "zip_name": clean_zip}
 
 
 # ---------------------------------------------------------------------------
@@ -683,6 +699,7 @@ METHODS = ("export.preview", "export.start", "export.verify", "export.recover")
 def preview(p: Project, tools: dict, q: dict) -> dict:
     args = _validate_preview_args(
         q.get("candidate_ids"), q.get("target"), q.get("kind"), q.get("mode"),
+        q.get("zip_name"),
     )
     if args["kind"] == "managed":
         from . import export_managed
@@ -809,6 +826,7 @@ def preview(p: Project, tools: dict, q: dict) -> dict:
         items, blocked, kind, mode, p.id,
         target_token=_target_token(target),
         logical_target_id=_logical_target_id(target, kind),
+        zip_name=args["zip_name"],
     )
     preview_hash = _preview_hash(fingerprint_doc)
     blocked_ids = {b.get("candidate_id") for b in blocked if b.get("candidate_id")}
@@ -826,7 +844,7 @@ def preview(p: Project, tools: dict, q: dict) -> dict:
         "mode": mode,
         "target_token": _target_token(target),
         "logical_target_id": _logical_target_id(target, kind),
-        "would_create": _would_create_name(target, kind),
+        "would_create": _would_create_name(target, kind, args["zip_name"]),
         "unchanged_count": sum(1 for i in items if i["action"] == "unchanged"),
         "eligible_count": plan_count,
         "selected_count": len(args["candidate_ids"]),
@@ -835,14 +853,16 @@ def preview(p: Project, tools: dict, q: dict) -> dict:
 
 def _fingerprint_doc(items: list[dict], blocked: list[dict],
                      kind: str, mode: str, project_id: str,
-                     *, target_token: str, logical_target_id: str) -> dict:
+                     *, target_token: str, logical_target_id: str,
+                     zip_name: str | None = None) -> dict:
     core = {
-        "schema": "export-preview-v2",
+        "schema": "export-preview-v3",
         "project_id": project_id,
         "target_token": target_token,
         "logical_target_id": logical_target_id,
         "kind": kind,
         "mode": mode,
+        "zip_name": zip_name if kind == "zip" else None,
         "format_policy": _format_policy(),
         "items": [
             {
@@ -875,7 +895,9 @@ def _preview_hash(doc: dict) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _would_create_name(target: Path, kind: str) -> str:
+def _would_create_name(target: Path, kind: str, zip_name: str | None = None) -> str:
+    if kind == "zip" and zip_name is not None:
+        return zip_name
     ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     suffix = "-" + uuid.uuid4().hex[:8]
     base = "foley-export-" + ts + suffix
@@ -893,6 +915,7 @@ def start(p: Project, tools: dict, q: dict) -> dict:
         raise ExportError("BAD_TOKEN")
     args = _validate_preview_args(
         q.get("candidate_ids"), q.get("target"), q.get("kind"), q.get("mode"),
+        q.get("zip_name"),
     )
     target = _validate_target_directory(args["target"])
     fingerprint = q.get("preview_hash")
@@ -907,12 +930,15 @@ def start(p: Project, tools: dict, q: dict) -> dict:
         return replay
     # Compute the current expected preview hash, read-only, then compare under
     # the guard. Any drift between preview and start is a hard stale error.
-    expected = preview(p, tools, {
+    expected_q = {
         "candidate_ids": args["candidate_ids"],
         "target": str(target),
         "kind": args["kind"],
         "mode": args["mode"],
-    })
+    }
+    if args.get("zip_name") is not None:
+        expected_q["zip_name"] = args["zip_name"]
+    expected = preview(p, tools, expected_q)
     if expected["preview_hash"] != fingerprint:
         raise ExportError("STALE_PREVIEW")
     if expected["count"] == 0 and expected.get("blocked"):
@@ -925,6 +951,8 @@ def start(p: Project, tools: dict, q: dict) -> dict:
         "mode": args["mode"],
         "preview_hash": fingerprint,
     }
+    if args.get("zip_name") is not None:
+        params["zip_name"] = args["zip_name"]
 
     # Any pending intent for this target blocks a new start; recovery must be
     # explicitly resolved first. This pre-check uses the same target/kind
@@ -964,7 +992,7 @@ def start(p: Project, tools: dict, q: dict) -> dict:
     # ---------------------------------------------------------------------
     plan = _build_plan(expected)
 
-    run_folder_name = _would_create_name(target, args["kind"])
+    run_folder_name = _would_create_name(target, args["kind"], args["zip_name"])
     final_path = target / run_folder_name
     try:
         final_path.lstat()
@@ -1202,6 +1230,8 @@ def _lookup_receipt(p: Project, token: str, args: dict, target: Path,
         "mode": args["mode"],
         "preview_hash": fingerprint,
     }
+    if args.get("zip_name") is not None:
+        params["zip_name"] = args["zip_name"]
     expected_hash = _receipt_hash("export.start", p.id, params)
     if row["method"] != "export.start" or row["payload_hash"] != expected_hash:
         raise StoreError("RECEIPT_CONFLICT", "Token bereits mit anderem Payload verwendet")
@@ -1641,12 +1671,28 @@ def verify(p: Project, tools: dict, q: dict) -> dict:
         return {"status": "invalid", "issues": [{"code": exc.code}]}
 
 
+def _recover_response(target: Path, kind: str, action: str, *,
+                      run_id: str | None = None, recovered: bool = False,
+                      entries: int = 0, status: str = "no_changes") -> dict:
+    """Liefert immer die im RPC-Vertrag erwartete, flache Antwortform."""
+    return {
+        "run_id": run_id,
+        "kind": kind,
+        "target": str(target),
+        "action": action,
+        "recovered": recovered,
+        "entries": entries,
+        "status": status,
+    }
+
+
 def recover(p: Project, tools: dict, q: dict) -> dict:
     """Public ``export.recover`` for folder/zip targets.
 
     Attempts to finish an interrupted publication when the actual bytes match
     the saved intent; otherwise returns a rollback decision. Files are never
-    deleted here so that a human can inspect them.
+    deleted here so that a human can inspect them. The result is always
+    normalized to the RPC contract (finish/rollback, no internal actions).
     """
     kind = q.get("kind")
     if kind == "managed":
@@ -1654,16 +1700,28 @@ def recover(p: Project, tools: dict, q: dict) -> dict:
         return export_managed.handle(p, tools, "export.recover", q)
     if kind not in ("folder", "zip"):
         raise ExportError("BAD_KIND")
+    requested_action = q.get("action")
+    if requested_action not in ("finish", "rollback"):
+        raise ExportError("BAD_ACTION")
+    token = q.get("mutation_token")
+    if not isinstance(token, str) or not token:
+        raise ExportError("BAD_TOKEN")
     target_raw = q.get("target")
     if not isinstance(target_raw, (str, os.PathLike)):
         raise ExportError("BAD_TARGET")
-    outcome = recover_target(p, Path(target_raw), kind)
+    target = _validate_target_directory(Path(target_raw))
+    outcome = recover_target(p, target, kind)
     action = outcome.get("action")
+    if action in ("no_ledger", "no_pending"):
+        return _recover_response(target, kind, requested_action)
+    run_id = outcome.get("run_id")
+    if action in ("conflict", "incomplete_preserve"):
+        # Nichts ueberschreiben oder loeschen; der Aufrufer sieht den
+        # ungueltigen Zustand und kann ihn pruefen.
+        return _recover_response(target, kind, requested_action, run_id=run_id,
+                                 status="invalid")
     if action == "adopt_historical":
-        run_id = outcome["run_id"]
-        token = q.get("mutation_token")
-        if not isinstance(token, str) or not token:
-            raise ExportError("BAD_TOKEN")
+        assert isinstance(run_id, str)
 
         def _finish() -> dict:
             payload = ledger.load_intent(p, run_id)
@@ -1678,18 +1736,19 @@ def recover(p: Project, tools: dict, q: dict) -> dict:
             commit_historical(p, full, full.get("entries", []), _now())
             return {"action": "finished", "run_id": run_id}
 
-        result = p.mutate(
+        p.mutate(
             "export.recover.finish",
             token,
             {"run_id": run_id},
             _finish,
         )
-        return {**outcome, **result}
+        full = ledger.load_intent(p, run_id)
+        return _recover_response(target, kind, "finish", run_id=run_id,
+                                 recovered=True,
+                                 entries=len(full.get("entries") or []),
+                                 status="ok")
     if action == "abandon":
-        run_id = outcome["run_id"]
-        token = q.get("mutation_token")
-        if not isinstance(token, str) or not token:
-            raise ExportError("BAD_TOKEN")
+        assert isinstance(run_id, str)
 
         def _abandon() -> dict:
             payload = ledger.load_intent(p, run_id)
@@ -1701,11 +1760,13 @@ def recover(p: Project, tools: dict, q: dict) -> dict:
                               {"reason": "recover_absent"}, _now())
             return {"action": "rolled_back", "run_id": run_id}
 
-        result = p.mutate(
+        p.mutate(
             "export.recover.abandon",
             token,
             {"run_id": run_id},
             _abandon,
         )
-        return {**outcome, **result}
-    return outcome
+        return _recover_response(target, kind, "rollback", run_id=run_id,
+                                 recovered=True, status="ok")
+    return _recover_response(target, kind, requested_action, run_id=run_id,
+                             status="invalid")

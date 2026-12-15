@@ -26,12 +26,14 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
 import uuid
 import wave
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -49,6 +51,7 @@ import jsonschema  # noqa: E402
 from foley_engine.store import Project, StoreError  # noqa: E402
 from foley_engine import ingest  # noqa: E402
 from foley_engine import batch  # noqa: E402
+from foley_engine import scheduler  # noqa: E402
 
 
 RATE = 48000
@@ -94,8 +97,10 @@ def _transient_wav(rate: int = RATE, burst_s: float = 0.05) -> np.ndarray:
 
 
 def _write_wav(dst: Path, audio: np.ndarray, rate: int) -> None:
+    if audio.ndim == 1:
+        audio = audio[:, None]
     with wave.open(str(dst), "wb") as w:
-        w.setnchannels(1)
+        w.setnchannels(int(audio.shape[1]))
         w.setsampwidth(2)
         w.setframerate(rate)
         q = np.clip(audio * 32767.0, -32768, 32767).astype("<i2")
@@ -490,3 +495,124 @@ def test_pause_and_cancel_transitions(project, tools, media, schemas) -> None:
     _assert_schema(schemas, "batch.list", listing)
     ids_present = {b["batch_id"] for b in listing["batches"]}
     assert created["batch_id"] in ids_present
+
+
+# ---------------------------------------------------------------------------
+# Vertragsgrenzen und Ressourcen-Admission
+# ---------------------------------------------------------------------------
+
+def test_batch_waits_for_analysis_admission(project, tools, media) -> None:
+    ids = _import_all(project, tools, media)
+    created = batch.handle(project, tools, "batch.create", {
+        "assignment_ids": [ids[media["transient"].name]],
+        "mutation_token": "admit-c-" + uuid.uuid4().hex,
+    })
+    batch.handle(project, tools, "batch.start", {
+        "batch_id": created["batch_id"],
+        "mutation_token": "admit-s-" + uuid.uuid4().hex,
+    })
+    scheduler.reset_for_tests()
+    scheduler.set_ram_ceiling_for_tests(1)
+    try:
+        result = batch.tick(project, tools)
+        assert result["started"] == 0
+        status = batch.handle(project, tools, "batch.status", {
+            "batch_id": created["batch_id"]})
+        assert status["items"][0]["state"] == "queued"
+        running = project.db.execute(
+            "SELECT COUNT(*) FROM job WHERE state='running'").fetchone()[0]
+        assert running == 0
+    finally:
+        scheduler.reset_for_tests()
+    final = _wait_for_terminal(project, tools, created["batch_id"])
+    assert final["state"] == "completed"
+
+
+def test_batch_render_estimates_with_actual_channel_count(project, tools, monkeypatch) -> None:
+    stereo = Path(project.root).parent / "stereo-impulse.wav"
+    _write_wav(stereo, np.column_stack([_transient_wav(), _transient_wav()]), RATE)
+    imp = ingest.handle(project, tools, "import.commit", {
+        "paths": [str(stereo)], "copy_mode": "copy", "recurse": False,
+        "mutation_token": "stereo-" + uuid.uuid4().hex,
+    })
+    assert imp["errors"] == []
+    tracks = ingest.handle(project, tools, "tracks.list", {
+        "limit": 100, "offset": 0})["items"]
+    track = next(t for t in tracks if t["basename"] == stereo.name)
+    assert int(track["channels"]) == 2
+    created = batch.handle(project, tools, "batch.create", {
+        "assignment_ids": [track["assignment_id"]],
+        "profile": "event",
+        "mutation_token": "stereo-c-" + uuid.uuid4().hex,
+    })
+    batch.handle(project, tools, "batch.start", {
+        "batch_id": created["batch_id"],
+        "mutation_token": "stereo-s-" + uuid.uuid4().hex,
+    })
+    ram_channels: list[int] = []
+    disk_channels: list[int] = []
+    real_ram = scheduler.estimate_render_ram
+    real_disk = scheduler.estimate_render_disk
+
+    def capture_ram(frame_count: int, channels: int, rate: int) -> int:
+        ram_channels.append(channels)
+        return real_ram(frame_count, channels, rate)
+
+    def capture_disk(rate: int, channels: int, seconds: float) -> int:
+        disk_channels.append(channels)
+        return real_disk(rate, channels, seconds)
+
+    monkeypatch.setattr(scheduler, "estimate_render_ram", capture_ram)
+    monkeypatch.setattr(scheduler, "estimate_render_disk", capture_disk)
+    final = _wait_for_terminal(project, tools, created["batch_id"])
+    assert final["state"] == "completed"
+    assert ram_channels and all(value == 2 for value in ram_channels)
+    assert disk_channels and all(value == 2 for value in disk_channels)
+
+
+def test_status_limits_ids_but_keeps_exact_candidate_count(schemas) -> None:
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript("""
+        CREATE TABLE batch(id, project_id, snapshot_json, snapshot_hash,
+                           policy, state, created_at, finished_at);
+        CREATE TABLE batch_item(id, batch_id, assignment_id, state,
+                                error_code, item_order);
+        CREATE TABLE job(batch_item_id, checkpoint_json);
+        CREATE TABLE candidate(id);
+    """)
+    uid = lambda: str(uuid.uuid4())  # noqa: E731
+    project = SimpleNamespace(db=conn, id=uid())
+    batch_id = None
+    batch_item_id = None
+    for i in range(1, 258):
+        batch_id = uid()
+        batch_item_id = uid()
+        conn.execute(
+            "INSERT INTO batch VALUES(?,?,?,?,?,?,?,?)",
+            (batch_id, project.id, "{}", "0" * 64, "batch_v1",
+             "completed", str(i), None))
+        conn.execute(
+            "INSERT INTO batch_item VALUES(?,?,?,?,?,?)",
+            (batch_item_id, batch_id, uid(), "succeeded", None, 0))
+    assert batch_id is not None and batch_item_id is not None
+    ids = [uid() for _ in range(65)]
+    conn.executemany("INSERT INTO candidate VALUES(?)", [(value,) for value in ids])
+    conn.execute("DELETE FROM job")
+    conn.execute(
+        "INSERT INTO job VALUES(?,?)",
+        (batch_item_id, json.dumps({"rendered": [
+            {"candidate_id": value} for value in ids]})))
+    status = batch._read_status(project, {"batch_id": batch_id})  # noqa: SLF001
+    _assert_schema(schemas, "batch.status", status)
+    assert status["items"][0]["candidate_count"] == 65
+    assert len(status["items"][0]["candidate_ids"]) == 64
+
+    listing = batch._read_list(project, {})  # noqa: SLF001
+    _assert_schema(schemas, "batch.list", listing)
+    assert listing["total"] == 257
+    assert len(listing["batches"]) == 256
+    page2 = batch._read_list(project, {"limit": 256, "offset": 256})  # noqa: SLF001
+    _assert_schema(schemas, "batch.list", page2)
+    assert page2["total"] == 257
+    assert len(page2["batches"]) == 1

@@ -93,6 +93,8 @@ function waitFor(fn, {timeoutMs = 10000, intervalMs = 100, label = 'wait'} = {})
 
 const INTERACTION_MS = 15000;
 const HEAVY_MS = 35000;
+const IMPORT_MS = 60000;
+const MULTI_FIXTURE_TOTAL = 17;
 
 async function waitOrError(page, locator, {timeoutMs = INTERACTION_MS, label = 'Selektor'} = {}) {
   const errorLoc = page.locator('.inline-error[role="alert"]');
@@ -164,12 +166,20 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
   // Start-Foley.cmd startet in beiden Faellen electron.exe . aus dem App-Root (cwd).
   const launchArgs = ['.', `--user-data-dir=${dirs.userData}`, '--disable-gpu'];
   for (const p of Object.values(dirs)) mkdirSync(p, {recursive: true});
-  const folderMode = process.env.FOLEY_E2E_FOLDER === '1';
+  const multiMode = process.env.FOLEY_E2E_MULTI === '1';
+  const folderMode = multiMode || process.env.FOLEY_E2E_FOLDER === '1';
   const fixtureDir = folderMode ? join(dirs.input, 'Geräusche', 'Unterordner') : dirs.input;
   mkdirSync(fixtureDir, {recursive: true});
   const fixture = join(fixtureDir, 'foley-noise.mkv');
   ffmpegFixture(ffmpeg, fixture);
-  log('run', {root: runRoot, fixture, folderMode});
+  if (multiMode) {
+    const bytes = readFileSync(fixture);
+    for (let i = 1; i < MULTI_FIXTURE_TOTAL; i += 1) {
+      const target = join(fixtureDir, `foley-noise-${String(i).padStart(2, '0')}.mkv`);
+      writeFileSync(target, bytes);
+    }
+  }
+  log('run', {root: runRoot, fixture, folderMode, multiMode});
 
   const pageErrors = [];
   let app;
@@ -239,12 +249,38 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
 
     await importTrigger.click();
     // Vorschau ist Standard: entweder import-confirm erscheint oder (Preflight aus) .source-row.
-    await waitOrError(page, page.getByTestId('import-confirm').or(page.locator('.source-row').first()), {timeoutMs: HEAVY_MS, label: 'import-confirm oder source-row nach Import'});
+    await waitOrError(page, page.getByTestId('import-confirm').or(page.locator('.source-row').first()), {timeoutMs: IMPORT_MS, label: 'import-confirm oder source-row nach Import'});
     if (await page.getByTestId('import-confirm').count()) {
-      await waitFor(async () => await page.getByTestId('import-confirm').isEnabled(), {timeoutMs: INTERACTION_MS, label: 'import-confirm auswaehlbar'});
+      await waitFor(async () => await page.getByTestId('import-confirm').isEnabled(), {timeoutMs: IMPORT_MS, label: 'import-confirm auswaehlbar'});
       await page.getByTestId('import-confirm').click();
     }
-    await waitOrError(page, page.locator('.source-row').first(), {timeoutMs: HEAVY_MS, label: 'source-row nach Import'});
+    await waitOrError(page, page.locator('.source-row').first(), {timeoutMs: IMPORT_MS, label: 'source-row nach Import'});
+    if (multiMode) {
+      const expectedNames = [];
+      expectedNames.push('foley-noise.mkv');
+      for (let i = 1; i < MULTI_FIXTURE_TOTAL; i += 1) {
+        expectedNames.push(`foley-noise-${String(i).padStart(2, '0')}.mkv`);
+      }
+      const visibleNames = await waitFor(async () => {
+        const names = await page.evaluate(() => {
+          const seen = [];
+          for (const row of document.querySelectorAll('.source-row')) {
+            const nameEl = row.querySelector('.source-row__name');
+            if (nameEl && nameEl.textContent) seen.push(nameEl.textContent.trim());
+          }
+          return seen;
+        });
+        const unique = new Set(names);
+        return unique.size >= MULTI_FIXTURE_TOTAL
+          && expectedNames.every((n) => unique.has(n))
+          ? unique
+          : false;
+      }, {timeoutMs: IMPORT_MS, intervalMs: 150, label: `${MULTI_FIXTURE_TOTAL} Quellen in der Quelle-Liste nach Import`});
+      assert.equal(visibleNames.size >= MULTI_FIXTURE_TOTAL, true, `Quellen nicht vollständig sichtbar: ${visibleNames.size}`);
+      const missing = expectedNames.filter((n) => !visibleNames.has(n));
+      assert.deepEqual(missing, [], 'Fehlende Quellen in der UI: ' + JSON.stringify(missing));
+      recordStep('multi-sources', String(visibleNames.size));
+    }
     recordStep('import-files', 'ok');
     // Erst nachdem die Wellenform-Peaks geladen sind, ist der Editor wirklich bereit.
     await waitFor(async () => {

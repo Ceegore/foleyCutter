@@ -558,6 +558,17 @@
   white-space: nowrap;
 }
 
+.bt-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  padding: 10px;
+  min-width: 0;
+}
+
 .bt-foot {
   display: flex;
   align-items: center;

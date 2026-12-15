@@ -80,7 +80,7 @@ contextBridge.exposeInMainWorld('studio',Object.freeze({
     });
   },
   drop(files){
-    if(!Array.isArray(files)||files.length===0||files.length>256)return Promise.reject(err('BAD_DROP'));
+    if(!Array.isArray(files)||files.length===0||files.length>500)return Promise.reject(err('BAD_DROP'));
     const paths=[];
     for(const f of files){
       // Only for trusted OS File objects, no synthetic File accepted here.
