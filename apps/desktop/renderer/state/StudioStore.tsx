@@ -284,8 +284,12 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
       const item = current.items.find((i) => i.assignment_id === id);
       dispatch({ type: 'items/select', id });
       if (item) await loadPeaksInternal(item.artifact_id, id, item.frames);
+      // Der Review-Bestand ist projektweit. Der Reducer leert beim
+      // Quellenwechsel die Kandidatenliste; ohne Neuladen blieben Zähler und
+      // Editor-Detail dauerhaft leer.
+      await loadCandidates();
     },
-    [loadPeaksInternal],
+    [loadPeaksInternal, loadCandidates],
   );
 
   const setSelection = useCallback((start: number, end: number) => {

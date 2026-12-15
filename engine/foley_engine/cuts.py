@@ -147,6 +147,17 @@ def _candidate_dto(conn: Any, candidate_row: Any, revision_row: Any,
     }
 
 
+def _strip_reserved_variant(stem: str, variant_no: int) -> str:
+    """Entfernt den bereits im Reservierungsschluessel enthaltenen Suffix.
+
+    ``name_reservation.canonical_name_key`` traegt den Variantensuffix; der
+    gemeinsame ``preview_name`` haengt ihn erneut an. Beide Aufrufer muessen
+    daher denselben Basisstamm verwenden, sonst entsteht ``..._v001_v001``.
+    """
+    suffix = f"_v{variant_no:03d}"
+    return stem[: -len(suffix)] if stem.endswith(suffix) else stem
+
+
 def _candidate_name(conn: Any, candidate_id: str) -> str:
     row = conn.execute(
         "SELECT name_namespace, variant_no FROM candidate WHERE id=?",
@@ -169,11 +180,8 @@ def _candidate_name(conn: Any, candidate_id: str) -> str:
     if art is not None and isinstance(art["relative_audio_path"], str) \
             and art["relative_audio_path"]:
         return Path(art["relative_audio_path"]).name
-    stem = stem_row["canonical_name_key"]
     variant_no = int(row["variant_no"])
-    suffix = f"_v{variant_no:03d}"
-    if stem.endswith(suffix):
-        stem = stem[: -len(suffix)]
+    stem = _strip_reserved_variant(stem_row["canonical_name_key"], variant_no)
     return preview_name("", stem, variant_no, "wav")
 
 
@@ -341,7 +349,8 @@ def cut(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict[str, Any
         ).fetchone()
         if stem_row is None:
             raise ValueError("NAME_RESERVATION_MISSING")
-        stem = stem_row["canonical_name_key"]
+        stem = _strip_reserved_variant(stem_row["canonical_name_key"],
+                                       int(row["variant_no"]))
         variant = int(row["variant_no"])
         filename = preview_name("", stem, variant, recipe["container"])
         namespace = row["name_namespace"]

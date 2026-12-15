@@ -412,6 +412,152 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
     }
     log('export', {count: wavs.length, base: wavs.map((p) => basename(p))});
 
+    if (multiMode) {
+      // Exportdialog schliessen und danach den projektweiten Review-Bestand beim
+      // Quellenwechsel sowie die Quellenkopplung der Variantenauswahl pruefen.
+      await page.getByRole('button', {name: 'Export schließen', exact: true}).click();
+      await waitFor(async () => await page.locator('.modal').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Exportdialog geschlossen',
+      });
+      const activeSourceLabel = async () => {
+        const activeRow = page.locator('.source-row.is-active');
+        if (await activeRow.count() !== 1) return '';
+        return (await activeRow.getAttribute('aria-label')) || (await activeRow.innerText()).trim();
+      };
+      const variantCount = async () => {
+        const text = await page.locator('.action-rail').innerText();
+        const m = /VARIANTEN\s+(\d+)/i.exec(text);
+        return m ? Number(m[1]) : null;
+      };
+      const sourceBefore = await activeSourceLabel();
+      const candidatesBefore = await variantCount();
+      assert.ok(sourceBefore, 'Keine aktive Quelle vor dem Quellenwechsel');
+      assert.ok(candidatesBefore >= 1, 'Kein Kandidat vor dem Quellenwechsel');
+      await page.locator('.source-row:not(.is-active)').first().click();
+      await waitFor(async () => {
+        const label = await activeSourceLabel();
+        return label && label !== sourceBefore;
+      }, {timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'andere Quelle aktiv'});
+      await waitFor(async () => await variantCount() === candidatesBefore, {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Review-Bestand nach Quellenwechsel',
+      });
+      await waitFor(async () => await page.locator('.candidate-row').count() >= 1, {
+        timeoutMs: INTERACTION_MS, label: 'Varianten nach Quellenwechsel sichtbar',
+      });
+      await page.locator('.candidate-row').first().click();
+      await waitFor(async () => {
+        const label = await activeSourceLabel();
+        return label === sourceBefore;
+      }, {timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle der Variante aktiv'});
+      await waitFor(async () => await page.locator('.candidate-detail:not(.candidate-detail--empty)').count() === 1, {
+        timeoutMs: INTERACTION_MS, label: 'Kandidatendetail nach Quellenwechsel',
+      });
+      recordStep('review-cross-source', 'ok');
+
+      // Vorschlag anlegen, Warnung bestaetigen und mit Entscheidung uebernehmen.
+      const startField = page.getByLabel('Start (Frame)');
+      const endField = page.getByLabel('Ende (exklusiv)');
+      await startField.fill('1000');
+      await endField.fill('5000');
+      await waitFor(async () => (await startField.inputValue()) === '1000' && (await endField.inputValue()) === '5000', {
+        timeoutMs: INTERACTION_MS, label: 'Editorbereich für Vorschlag',
+      });
+      const nameBefore = (await page.locator('.candidate-detail__name strong').innerText()).trim();
+      await page.getByTestId('revision-tools-trigger').click();
+      const rv = page.locator('.rv-dialog');
+      await rv.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await waitFor(async () => await rv.getByRole('button', {name: 'Aktualisieren', exact: true}).isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Vorschlagsliste geladen',
+      });
+      const initialProposals = await rv.locator('.rv-item').count();
+      const createProposal = rv.getByTestId('proposal-create');
+      await waitFor(async () => await createProposal.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Vorschlag rendern aktiv',
+      });
+      await createProposal.click();
+      await waitFor(async () => await rv.locator('.rv-item').count() > initialProposals, {
+        timeoutMs: HEAVY_MS, intervalMs: 150, label: 'neuer Vorschlag in der Liste',
+      });
+      const newProposal = rv.locator('.rv-item')
+        .filter({has: page.getByRole('button', {name: 'Übernehmen & akzeptieren', exact: true})})
+        .filter({hasNotText: 'aktiv'});
+      await waitFor(async () => await newProposal.count() === 1, {
+        timeoutMs: INTERACTION_MS, label: 'nicht aktiver übernehmbarer Vorschlag',
+      });
+      const proposalText = await newProposal.innerText();
+      const revMatch = /Rev\.\s*(\d+)/.exec(proposalText);
+      assert.ok(revMatch, 'Vorschlag ohne Revisionsnummer');
+      const revNo = revMatch[1];
+      const warningBoxes = newProposal.locator('.rv-warn input[type="checkbox"]');
+      for (let i = 0; i < await warningBoxes.count(); i += 1) {
+        await warningBoxes.nth(i).check();
+      }
+      const adoptProposal = newProposal.getByRole('button', {name: 'Übernehmen & akzeptieren', exact: true});
+      await waitFor(async () => await adoptProposal.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Vorschlag adoptierbar',
+      });
+      await adoptProposal.click();
+      const adoptOutcome = await waitFor(async () => {
+        const err = (await page.locator('.rv-dialog .inline-error').first().innerText().catch(() => '')).trim();
+        if (err) return {kind: 'error', text: err};
+        const dialogText = await rv.innerText();
+        if (/Keine Variante ausgewählt/.test(dialogText)) return {kind: 'selection-lost'};
+        const adopted = rv.locator('.rv-item').filter({hasText: `Rev. ${revNo}`}).filter({hasText: 'aktiv'});
+        if (await adopted.count() === 1) return {kind: 'adopted', text: await adopted.innerText()};
+        return null;
+      }, {timeoutMs: HEAVY_MS, intervalMs: 150, label: 'Vorschlag adoptiert'});
+      assert.equal(adoptOutcome.kind, 'adopted', 'Vorschlag-Adoption: ' + JSON.stringify(adoptOutcome).slice(0, 300));
+      assert.ok(adoptOutcome.text.includes('accepted'), 'Neue aktive Revision nicht akzeptiert');
+      const detailAfter = await page.locator('.candidate-detail:not(.candidate-detail--empty)').innerText();
+      assert.ok(/akzeptiert/i.test(detailAfter), 'Kandidatendetail nach Adoption nicht akzeptiert');
+      const nameAfter = (await page.locator('.candidate-detail__name strong').innerText()).trim();
+      assert.equal(nameAfter, nameBefore, 'Kandidatenname nach Vorschlagsübernahme geändert');
+      await page.screenshot({path: join(dirs.shots, '05-proposal-adopted.png'), fullPage: true});
+      recordStep('proposal-adopt-ui', 'ok');
+
+      // Entwurf speichern, Auswahl aendern und über "Laden" wiederherstellen.
+      const draftSave = rv.getByTestId('draft-save');
+      await waitFor(async () => await draftSave.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Entwurf speichern aktiv',
+      });
+      await draftSave.click();
+      await waitFor(async () => /Entwurf:\s/.test(await rv.innerText()), {
+        timeoutMs: INTERACTION_MS, label: 'Entwurf gespeichert',
+      });
+      const closeRv = rv.getByRole('button', {name: 'Vorschlagsdialog schließen', exact: true});
+      await waitFor(async () => await closeRv.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog schließbar',
+      });
+      await closeRv.click();
+      await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog geschlossen',
+      });
+      await startField.fill('12000');
+      await endField.fill('24000');
+      await waitFor(async () => (await startField.inputValue()) === '12000' && (await endField.inputValue()) === '24000', {
+        timeoutMs: INTERACTION_MS, label: 'Editorbereich nach Entwurf geändert',
+      });
+      await page.getByTestId('revision-tools-trigger').click();
+      await rv.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await waitFor(async () => /Entwurf:\s/.test(await rv.innerText()), {
+        timeoutMs: INTERACTION_MS, label: 'Entwurf nach Wiederöffnen',
+      });
+      await rv.getByTestId('draft-load').click();
+      await waitFor(async () => (await startField.inputValue()) === '1000' && (await endField.inputValue()) === '5000', {
+        timeoutMs: INTERACTION_MS, label: 'Entwurf in Editor geladen',
+      });
+      await page.screenshot({path: join(dirs.shots, '06-draft-restored.png'), fullPage: true});
+      const closeRv2 = rv.getByRole('button', {name: 'Vorschlagsdialog schließen', exact: true});
+      await waitFor(async () => await closeRv2.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach Entwurf schließbar',
+      });
+      await closeRv2.click();
+      await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach Entwurf geschlossen',
+      });
+      recordStep('draft-restore-ui', 'ok');
+    }
+
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
     assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');

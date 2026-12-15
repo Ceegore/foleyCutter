@@ -103,7 +103,7 @@ function warningLabel(code: string): string {
 
 export function RightRail({ onSequence }: RightRailProps): JSX.Element {
   const { studio, notify } = useStudio();
-  const { state, selectCandidate, loadCandidates, setDecision } = useStudioStore();
+  const { state, selectCandidate, selectItem, loadCandidates, setDecision } = useStudioStore();
 
   const [filter, setFilter] = useState<FilterDecision>('all');
   const [search, setSearch] = useState('');
@@ -549,9 +549,15 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
 
   const handleSelect = useCallback(
     (c: Candidate) => {
+      // Die Variantenliste ist projektweit. Eine Auswahl aus einer anderen
+      // Quelle muss die Quelle mitziehen, sonst arbeitet der Editor (z. B.
+      // „Vorschläge“) mit Assignment und Track der falschen Quelle.
+      if (state.selectedAssignmentId !== c.assignment_id) {
+        void selectItem(c.assignment_id);
+      }
       selectCandidate(c.candidate_id);
     },
-    [selectCandidate],
+    [state.selectedAssignmentId, selectItem, selectCandidate],
   );
 
   const canPrev = offset > 0;

@@ -84,9 +84,11 @@ So hörst du Varianten an.
 Markierte Varianten werden in **Sequenz** und **Endlos** bevorzugt. Sind keine Varianten
 markiert, spielt die aktuelle Ansicht.
 
-Im mittleren Bereich siehst du oben die Wellenform der ausgewählten Quelle. Darunter liegen
-die Schaltflächen **Quelle hören**, **Variante hören** und **Loop**. **Loop** wiederholt die
-gerade ausgewählte Variante in einer Schleife.
+Im mittleren Bereich siehst du oben die Wellenform der ausgewählten Quelle. Wählst du eine
+Variante aus einer anderen Quelle, springt die Quellenauswahl auf deren Quelle, damit Editor
+und Vorschläge denselben Kontext nutzen. Darunter liegen die Schaltflächen **Quelle hören**,
+**Variante hören** und **Loop**. **Loop** wiederholt die gerade ausgewählte Variante in einer
+Schleife.
 
 ## 5. Entscheidungen treffen
 
@@ -167,16 +169,17 @@ Der Ablauf ist bewusst getrennt.
   Variante im Editor.
 - **Übernehmen & akzeptieren** macht den Vorschlag zur aktuellen Fassung und setzt die
   Entscheidung auf akzeptiert. Vorher müssen vorhandene Warnungen bestätigt werden.
-- **Nur übernehmen** macht den Vorschlag zur aktuellen Fassung, ohne die bisherige
-  Entscheidung zu ändern.
+- **Nur übernehmen** macht den Vorschlag zur aktuellen Fassung, ohne eine neue Entscheidung
+  zu setzen. Die bisherige Entscheidung bleibt an der alten Fassung; die neue aktive Fassung
+  ist ungeprüft.
 - **Verwerfen** löscht den Vorschlag. Die bisherige Fassung bleibt unberührt.
 
 Solange ein Vorschlag nur erzeugt ist, ändert sich an der aktiven Variante nichts. Der
 Vorschlag lässt sich vorher mit **Anhören** prüfen.
 
 Derselbe Bereich enthält die Werkzeuge für Revisionen. Ein gespeicherter Entwurf merkt sich
-den aktuellen Bereich und hilft nach einem Absturz. Änderungen am Projekt werden automatisch
-gespeichert.
+den aktuellen Bereich und hilft nach einem Absturz. Mit **Laden** wird der gespeicherte
+Bereich in den Editor übernommen. Änderungen am Projekt werden automatisch gespeichert.
 
 ## 8. Loop-Variante erzeugen
 

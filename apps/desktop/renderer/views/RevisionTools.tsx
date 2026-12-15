@@ -185,7 +185,7 @@ export default function RevisionTools({
   onListen: (id: string) => void;
 }): JSX.Element {
   const studio = useMemo(() => readStudio(), []);
-  const { state, refreshItemsAndCandidates, selectCandidate, loadCandidates } = useStudioStore();
+  const { state, selectCandidate, loadCandidates, setSelection } = useStudioStore();
 
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -388,10 +388,12 @@ export default function RevisionTools({
     if (!activeItem || !draftScopeKey) return;
     const d = await loadDraft(draftScopeKey);
     if (d) {
-      // Draft nur in die Anzeige übernehmen; die Selektion im Editor bleibt.
+      // Ein gespeicherter Entwurf stellt den Bereich nach einem Absturz
+      // wieder her; erst der ausdrueckliche Klick auf "Laden" uebernimmt ihn.
       setDraft(d);
+      setSelection(d.start_frame, d.end_frame_exclusive);
     }
-  }, [activeItem, draftScopeKey, loadDraft]);
+  }, [activeItem, draftScopeKey, loadDraft, setSelection]);
 
   const resetDraft = useCallback(async () => {
     if (!studio || !activeItem || !draft) return;
@@ -531,9 +533,9 @@ export default function RevisionTools({
         }
         await loadCandidates();
         await loadProposals();
-        if (activeItem) {
-          await refreshItemsAndCandidates(activeItem.assignment_id);
-        }
+        // Der Quell-Artifact und die Trackachse ändern sich bei der Adoption
+        // nicht. Ein items/loaded-Refresh wuerde Kandidatenauswahl und
+        // Editorbereich leeren; der Dialog verliert dann seine aktive Variante.
       } catch (err) {
         if (!mountedRef.current) return;
         setError(errText(err));
@@ -541,7 +543,7 @@ export default function RevisionTools({
         if (mountedRef.current) setBusy(null);
       }
     },
-    [studio, listState, ackByProposal, loadCandidates, loadProposals, activeItem, refreshItemsAndCandidates],
+    [studio, listState, ackByProposal, loadCandidates, loadProposals],
   );
 
   const dismiss = useCallback(
@@ -883,7 +885,7 @@ export default function RevisionTools({
                                 className="btn btn--sm"
                                 onClick={() => void adopt(prop, null)}
                                 disabled={busy !== null}
-                                title="Übernehmen ohne neue Entscheidung (alte Annahme bleibt gültig)"
+                                title="Übernehmen ohne neue Entscheidung (neue Revision bleibt ungeprüft)"
                               >
                                 Nur übernehmen
                               </button>

@@ -306,6 +306,9 @@ def test_proposal_adopt_switches_current_revision(workdir: dict) -> None:
     })
     assert adopted["candidate_id"] == dto["candidate_id"]
     assert adopted["revision_id"] == prop["revision_id"]
+    # Auch bei einer neuen Revision bleibt der reservierte Name ohne doppelten
+    # Variantensuffix erhalten.
+    assert adopted["name"] == dto["name"]
     after = ctl.ok("proposal.list", {"candidate_id": dto["candidate_id"]})
     assert after["current_revision_id"] == prop["revision_id"]
     assert after["state_version"] == adopted["state_version"]
