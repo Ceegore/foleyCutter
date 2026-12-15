@@ -44,10 +44,10 @@ LOCK_NAME = "project.lock"
 DB_NAME = "project.sqlite3"
 META_NAME = "project.json"
 
-# SQLite-Version mit dokumentiertem WAL-Reset-Fix (>= 3.51.1) oder bekannten
-# gepflegten Backports. Wir verlangen mindestens 3.51.1; auch 3.50.7+ und
+# SQLite-Version mit dokumentiertem WAL-Reset-Fix (>= 3.51.3) oder bekannten
+# gepflegten Backports. Wir verlangen mindestens 3.51.3; auch 3.50.7+ und
 # 3.44.6+ gelten als gepatcht. Die Pruefung erfolgt ueber tuple-Vergleich.
-MIN_SQLITE = (3, 51, 1)
+MIN_SQLITE = (3, 51, 3)
 
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9_.:\-]{1,200}$")
@@ -163,16 +163,29 @@ def _ensure_subdirs(root: Path) -> None:
 # SQLite-Gate
 # ---------------------------------------------------------------------------
 
-def _check_sqlite_runtime(conn: sqlite3.Connection) -> None:
-    runtime = conn.execute("SELECT sqlite_version()").fetchone()[0]
-    parts = tuple(int(p) for p in runtime.split("."))
-    # 3.51.1+ ist gepatcht. 3.44.x>=6 und 3.50.x>=7 sind Backports.
-    patched = (
+def sqlite_wal_fixed(version: str) -> bool:
+    """Prueft, ob eine SQLite-Versionszeichenkette den WAL-Reset-Fix enthaelt.
+
+    Gepatcht ab 3.51.3 sowie die Backports 3.50.7+ und 3.44.6+. Malformed
+    Versionen (nicht ``x.y.z``) liefern ``False``.
+    """
+    if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        return False
+    try:
+        parts = tuple(int(p) for p in version.split("."))
+    except ValueError:  # pragma: no cover - durch Regex abgedeckt
+        return False
+    return (
         parts >= MIN_SQLITE
         or (parts[0:2] == (3, 44) and parts[2] >= 6)
         or (parts[0:2] == (3, 50) and parts[2] >= 7)
     )
-    if not patched:
+
+
+def _check_sqlite_runtime(conn: sqlite3.Connection) -> None:
+    runtime = conn.execute("SELECT sqlite_version()").fetchone()[0]
+    # 3.51.3+ ist gepatcht. 3.44.x>=6 und 3.50.x>=7 sind Backports.
+    if not sqlite_wal_fixed(runtime):
         raise StoreError("SQLITE_TOO_OLD", f"SQLite {runtime} nicht unterstuetzt")
     # 64-bit-Integritaet pruefen; kein stiller Wechsel der Wordbreite.
     hi = conn.execute("SELECT 9223372036854775807").fetchone()[0]
@@ -754,5 +767,5 @@ def _create_in_temp(base: Path, name: str = "proj") -> Project:  # pragma: no co
 
 __all__ = [
     "Project", "StoreError", "SCHEMA_VERSION", "DB_NAME", "META_NAME",
-    "LOCK_NAME", "RECEIPT_LIMIT",
+    "LOCK_NAME", "RECEIPT_LIMIT", "sqlite_wal_fixed",
 ]

@@ -26,6 +26,8 @@ from scripts import toolchain  # noqa: E402
         ("3.51.3", True),
         ("3.51.4", True),
         ("3.60.0", True),
+        ("3.51.2", False),
+        ("3.51.1", False),
         ("3.50.7", True),
         ("3.50.6", False),
         ("3.44.6", True),

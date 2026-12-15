@@ -361,13 +361,13 @@ class TestSqliteGate(StoreTestCase):
         finally:
             pass
 
-    def test_min_version_3_51_1_accepted(self) -> None:
+    def test_min_version_3_51_3_accepted(self) -> None:
         conn = sqlite3.connect(":memory:")
         real_execute = conn.execute
 
         def fake(sql, *a, **kw):
             if sql.strip().upper() == "SELECT SQLITE_VERSION()":
-                return _FakeCursor(("3.51.1",))
+                return _FakeCursor(("3.51.3",))
             return real_execute(sql, *a, **kw)
 
         try:
@@ -376,13 +376,13 @@ class TestSqliteGate(StoreTestCase):
         finally:
             pass
 
-    def test_unpatched_3_51_0_rejected(self) -> None:
+    def test_unpatched_3_51_2_rejected(self) -> None:
         conn = sqlite3.connect(":memory:")
         real_execute = conn.execute
 
         def fake(sql, *a, **kw):
             if sql.strip().upper() == "SELECT SQLITE_VERSION()":
-                return _FakeCursor(("3.51.0",))
+                return _FakeCursor(("3.51.2",))
             return real_execute(sql, *a, **kw)
 
         try:
@@ -392,6 +392,27 @@ class TestSqliteGate(StoreTestCase):
                 self.assertEqual(ctx.exception.code, "SQLITE_TOO_OLD")
         finally:
             pass
+
+    def test_known_wal_versions(self) -> None:
+        table = [
+            ("3.51.3", True),
+            ("3.51.4", True),
+            ("3.60.0", True),
+            ("3.51.2", False),
+            ("3.51.1", False),
+            ("3.51.0", False),
+            ("3.50.7", True),
+            ("3.50.6", False),
+            ("3.44.6", True),
+            ("3.44.5", False),
+            ("3.46.1", False),
+            ("", False),
+            ("3.51", False),
+            ("abc", False),
+        ]
+        for version, expected in table:
+            with self.subTest(version=version):
+                self.assertIs(store.sqlite_wal_fixed(version), expected)
 
 
 class _FakeCursor:

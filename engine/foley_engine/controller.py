@@ -500,14 +500,10 @@ class Controller:
 
         _add("python", "ok", sys.version.split()[0])
 
-        import sqlite3 as _sqlite
-        sqlite_version = _sqlite.sqlite_version
-        parts = tuple(int(p) for p in sqlite_version.split("."))
-        sqlite_ok = (
-            parts >= (3, 51, 1)
-            or (parts[:2] == (3, 44) and parts[2] >= 6)
-            or (parts[:2] == (3, 50) and parts[2] >= 7)
-        )
+        import sqlite3
+        from .store import sqlite_wal_fixed
+        sqlite_version = sqlite3.sqlite_version
+        sqlite_ok = sqlite_wal_fixed(sqlite_version)
         _add("sqlite", "ok" if sqlite_ok else "fail", sqlite_version)
 
         _add("jsonschema", "ok" if Draft202012Validator is not None else "fail",
