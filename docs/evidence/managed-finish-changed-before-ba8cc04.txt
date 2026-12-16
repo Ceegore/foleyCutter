@@ -1,0 +1,36 @@
+FF                                                                       [100%]
+================================== FAILURES ===================================
+_ TestManagedExport.test_finish_after_crash_before_publish_commits_changed_pair _
+engine\tests\test_export_managed.py:137: in test_finish_after_crash_before_publish_commits_changed_pair
+    finished = delivery.handle(self.project, self.tools, "export.recover", {
+engine\foley_engine\delivery.py:721: in handle
+    return export_managed.handle(p, tools, method, q)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:1354: in handle
+    return recover(p, tools, q)
+           ^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:941: in recover
+    return _recover_finish(p, tools, q, intent, layout, args["target"])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:979: in _recover_finish
+    raise ExportError("FOREIGN_BYTES", name=audio)
+E   foley_engine.delivery.ExportError: FOREIGN_BYTES
+____ TestManagedExport.test_finish_after_full_publish_commits_changed_pair ____
+engine\tests\test_export_managed.py:112: in test_finish_after_full_publish_commits_changed_pair
+    finished = delivery.handle(self.project, self.tools, "export.recover", {
+engine\foley_engine\delivery.py:721: in handle
+    return export_managed.handle(p, tools, method, q)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:1354: in handle
+    return recover(p, tools, q)
+           ^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:941: in recover
+    return _recover_finish(p, tools, q, intent, layout, args["target"])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:963: in _recover_finish
+    raise ExportError("AUTHORIZATION_STALE", hint="rollback")
+E   foley_engine.delivery.ExportError: AUTHORIZATION_STALE
+=========================== short test summary info ===========================
+FAILED engine\tests\test_export_managed.py::TestManagedExport::test_finish_after_crash_before_publish_commits_changed_pair
+FAILED engine\tests\test_export_managed.py::TestManagedExport::test_finish_after_full_publish_commits_changed_pair
+2 failed, 7 deselected in 26.44s
