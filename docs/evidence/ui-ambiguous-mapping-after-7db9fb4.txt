@@ -1,0 +1,1 @@
+{"ok":true,"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-ambiguous-mapping-run-2026-12-16T06-20-21-459Z-a64c49b7","checks":{"initialRow":"000.mkv unresolved ambiguous —","afterSelect":{"inputDisabled":false,"assignDisabled":false,"placeholder":"UIA-1"},"afterAssign":"000.mkv manual matched UIA-1"}}

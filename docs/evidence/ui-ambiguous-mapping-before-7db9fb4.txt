@@ -1,0 +1,2 @@
+AMBIGUOUS MAPPING UI FAILED: Error: Ambigue Zuordnung ist in der UI gesperrt: {"initialRow":"000.mkv unresolved ambiguous —","afterSelect":{"inputDisabled":true,"assignDisabled":true,"placeholder":"UIA-1"}}
+    at file:///D:/Projects/FoleyCutter/.flow/resume-20261215/ui_ambiguous_mapping_probe.mjs:69:11
