@@ -1,0 +1,2 @@
+LOOP PROPOSE UI FAILED: Error: Loop-Vorschlag mit UI-Default-Crossfade fehlgeschlagen: {"defaultCrossfade":"1200","result":0,"error":"BAD_CROSSFADE","proposalText":""}
+    at file:///D:/Projects/FoleyCutter/.flow/resume-20261215/ui_loop_propose_probe.mjs:65:11
