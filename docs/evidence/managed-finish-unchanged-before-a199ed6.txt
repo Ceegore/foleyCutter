@@ -1,0 +1,41 @@
+F                                                                        [100%]
+================================== FAILURES ===================================
+________ TestManagedExport.test_finish_allows_unchanged_baseline_entry ________
+engine\foley_engine\export_managed.py:116: in _ensure_regular
+    st = path.lstat()
+         ^^^^^^^^^^^^
+C:\Users\user\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\pathlib.py:847: in lstat
+    return self.stat(follow_symlinks=False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+C:\Users\user\AppData\Roaming\uv\python\cpython-3.12-windows-x86_64-none\Lib\pathlib.py:840: in stat
+    return os.stat(self, follow_symlinks=follow_symlinks)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   FileNotFoundError: [WinError 2] Das System kann die angegebene Datei nicht finden: 'C:\\Users\\user\\AppData\\Local\\Temp\\foley-vertical-8om4glic\\work-finish-unchanged-entry\\foley-managed\\cdc14442-6a44-47fe-8475-13108ebd57b2\\retired\\audio\\klang_v001.wav'
+
+The above exception was the direct cause of the following exception:
+engine\foley_engine\export_managed.py:1285: in _backup_missing_check
+    _ensure_regular(backup)
+engine\foley_engine\export_managed.py:118: in _ensure_regular
+    raise ExportError("FILE_MISSING", f"Datei fehlt: {path.name}") from exc
+E   foley_engine.delivery.ExportError: Datei fehlt: klang_v001.wav
+
+The above exception was the direct cause of the following exception:
+engine\tests\test_export_managed.py:204: in test_finish_allows_unchanged_baseline_entry
+    finished = delivery.handle(self.project, self.tools, "export.recover", {
+engine\foley_engine\delivery.py:721: in handle
+    return export_managed.handle(p, tools, method, q)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:1402: in handle
+    return recover(p, tools, q)
+           ^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:957: in recover
+    return _recover_finish(p, tools, q, intent, layout, args["target"])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:970: in _recover_finish
+    _backup_missing_check(layout, intent)
+engine\foley_engine\export_managed.py:1287: in _backup_missing_check
+    raise ExportError("BACKUP_MISSING", name=src_name) from exc
+E   foley_engine.delivery.ExportError: BACKUP_MISSING
+=========================== short test summary info ===========================
+FAILED engine\tests\test_export_managed.py::TestManagedExport::test_finish_allows_unchanged_baseline_entry
+1 failed, 11 deselected in 25.34s

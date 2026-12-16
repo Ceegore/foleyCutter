@@ -1,0 +1,1 @@
+{"out_dir": "third_party", "python_packages": 14, "npm_packages": 206, "npm_packages_installed": 156, "components": 175, "license_index_entries": 179, "approved": false}
