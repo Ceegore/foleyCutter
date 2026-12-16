@@ -1,0 +1,21 @@
+{
+  "run_id": "4c89f929-805f-4a47-8f22-640c32e0d22d",
+  "run_state_before": "prepared",
+  "target_before": [
+    ".foley-staging-9afc5d62fdaf"
+  ],
+  "recover_result": {
+    "run_id": "4c89f929-805f-4a47-8f22-640c32e0d22d",
+    "kind": "folder",
+    "target": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export-orphan-probe\\target",
+    "action": "finish",
+    "recovered": true,
+    "entries": 1,
+    "status": "ok"
+  },
+  "target_after": [
+    "foley-export-20261216T151711Z-09c7b37f"
+  ],
+  "run_state_after": "committed",
+  "final_exists": true
+}

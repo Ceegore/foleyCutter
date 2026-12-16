@@ -1,0 +1,21 @@
+{
+  "project": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export-recovery-base\\project",
+  "target": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export-recovery-base\\target",
+  "action": "finish",
+  "reuse_mode": "full",
+  "run_root": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export-recovery-run-2026-12-16T15-20-12-151Z-62c1c577",
+  "checks": {
+    "previewSeconds": 3.362,
+    "previewText": "EXPORT ZIELTYP Ordner ZIP Verwaltet MODUS Voll Delta ZIEL target Ziel wählen 1 akzeptierte Variante(n) für Export 1 IN VORSCHAU event_batch_aba303a4_v001.wav Hash 348b79663500… Schließen Vorschau Export bestätigen",
+    "errorText": "Für dieses Ziel besteht ein unterbrochener Export. Löse ihn auf; die Anwendung prüft den Zustand und schließt den Lauf ab, wenn die Freigabe noch gilt.",
+    "recoveryVisible": 1,
+    "recoveryPanelText": "UNTERBROCHENER EXPORT Für dieses Ziel besteht ein unterbrochener Export. Die Anwendung prüft den tatsächlichen Zustand: Sie übernimmt einen gültigen veröffentlichten Stand, veröffentlicht ein vollständig vorbereitetes Staging, wenn die ursprüngliche Freigabe noch gilt, oder verwirft einen Lauf ohne nutzbares Staging. Danach ist eine neue Vorschau nötig. Unterbrochenen Export auflösen",
+    "recoveryMessage": "Unterbrochener Export abgeschlossen (1 Eintrag). Für einen weiteren Export die Vorschau erneuern.",
+    "previewCountAfterRecovery": 0,
+    "errorAfterRecovery": "",
+    "reuseMessage": "Export fertig: foley-export-20261216T152055Z-f3a0c7d5 · 1 Datei(en) · verifiziert"
+  },
+  "page_errors": [],
+  "failure": null,
+  "finished_at": "2026-12-16T15:20:56.275Z"
+}
