@@ -243,10 +243,6 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
       return;
     }
     const target = assignKey.trim();
-    if (row.status === 'ambiguous') {
-      setError('MEHRDEUTIG');
-      return;
-    }
     if (row.status === 'unassigned' && !target) {
       setError('ZUORDNUNG_UNAUFLOESBAR');
       return;
@@ -600,13 +596,13 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                           value={assignKey}
                           onChange={(e) => setAssignKey(e.target.value)}
                           placeholder={selected.options[0] ?? 'Request-ID'}
-                          disabled={busy || selected.status === 'ambiguous'}
+                          disabled={busy}
                         />
                         <button
                           type="button"
                           className="btn btn--sm"
                           onClick={() => void onAssign()}
-                          disabled={busy || selected.status === 'ambiguous'}
+                          disabled={busy}
                         >
                           Zuordnen
                         </button>

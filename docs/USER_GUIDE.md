@@ -273,8 +273,10 @@ Unter **Aufträge** stehen die Sollzahlen neben den bisherigen Entscheidungen. F
 steht die Zahl der fehlenden Varianten daneben und macht auf eine Lücke aufmerksam.
 
 Im Bereich **Aufträge** im Kopfbereich ist der Katalog nach dem Übernehmen aufbewahrt.
-Zuordnungen der Quellen lassen sich dort einsehen und von Hand ändern. Die Zuordnung ist
-ausdrücklich manuell. Eine erkennende oder generierende Zuordnung von Namen gibt es nicht.
+Zuordnungen der Quellen lassen sich dort einsehen und von Hand ändern. Auch mehrdeutige
+oder noch nicht zugeordnete Quellen lassen sich durch Eingabe der gewünschten
+Auftragskennung manuell zuordnen. Die Zuordnung ist ausdrücklich manuell. Eine erkennende
+oder generierende Zuordnung von Namen gibt es nicht.
 
 Ein Namenspräfix lässt sich beim Rendern im Editor unter **Präfix** setzen.
 

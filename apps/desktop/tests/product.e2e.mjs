@@ -954,6 +954,52 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, label: 'Auftrags-Dialog geschlossen',
       });
       recordStep('request-preview-invalidated-on-edit', 'ok');
+
+      // B58: Eine mehrdeutige automatische Zuordnung muss sich manuell
+      // aufloesen lassen (Engine-Test test_manual_assign_resolves_ambiguous).
+      await page.evaluate(async () => {
+        const s = window.studio;
+        const doc = {
+          schema_version: 1,
+          requests: [
+            {id: 'AMB-A', filename: 'amb_a.wav', expected_count: 2, source_names: ['foley-noise-01.mkv']},
+            {id: 'AMB-B', filename: 'amb_b.wav', expected_count: 2, source_names: ['foley-noise-01.mkv']},
+          ],
+        };
+        const body = JSON.stringify(doc);
+        const parsed = await s.call('request.parse', {json: body});
+        await s.call('request.commit', {
+          json: body, expected_catalog_hash: parsed.catalog_hash,
+          mutation_token: 'e2e-amb-' + crypto.randomUUID(),
+        });
+      });
+      await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
+      await rq.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      const ambMapping = rq.locator('.rq-section').filter({hasText: 'Zuordnung'}).first();
+      await waitFor(async () => await ambMapping.locator('tbody tr').count() >= 1, {
+        timeoutMs: INTERACTION_MS, label: 'Mapping fuer Ambiguitaetstest',
+      });
+      const ambRow = ambMapping.locator('tbody tr').filter({hasText: 'foley-noise-01.mkv'}).first();
+      const ambRowText = await ambRow.innerText();
+      assert.ok(ambRowText.includes('ambiguous'), 'Quelle nicht mehrdeutig: ' + ambRowText);
+      await ambRow.click();
+      const ambInput = ambMapping.locator('input.rq-input');
+      const ambAssign = ambMapping.getByRole('button', {name: 'Zuordnen', exact: true});
+      await waitFor(async () => await ambInput.count() === 1, {timeoutMs: INTERACTION_MS, label: 'Zuordnungsfeld sichtbar'});
+      assert.equal(await ambInput.isEnabled(), true, 'Ambigues Zuordnungsfeld gesperrt');
+      assert.equal(await ambAssign.isEnabled(), true, 'Zuordnen bei ambiguer Quelle gesperrt');
+      await ambInput.fill('AMB-A');
+      await ambAssign.click();
+      await waitFor(async () => {
+        const t = await ambRow.innerText();
+        return t.includes('AMB-A') && t.includes('matched') && t.includes('manual');
+      }, {timeoutMs: INTERACTION_MS, label: 'Ambiguitaet manuell aufgeloest'});
+      assert.equal(await rq.locator('.inline-error').count(), 0, 'Fehler bei manueller Zuordnung');
+      await page.keyboard.press('Escape');
+      await waitFor(async () => await rq.count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Auftrags-Dialog nach Zuordnung geschlossen',
+      });
+      recordStep('ambiguous-mapping-manual-assign', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
