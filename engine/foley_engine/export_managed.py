@@ -219,6 +219,7 @@ def _work_layout(work_root: Path, run_id: str) -> dict:
         "backup_audio": retired / "audio",
         "backup_sidecar": retired / "sidecar",
         "backup_new": base / "new-retired",
+        "backup_manifest": base / "old-manifest.json",
         "staged_manifest": staged / mf.MANIFEST_NAME,
     }
 
@@ -511,7 +512,7 @@ def start(p: Project, tools: dict, q: dict) -> dict:
         os.fsync(fh.fileno())
 
     _verify_stage(manifest_doc, layout["staged"])
-    _backup_old(entries, current["items"], args["target"], layout)
+    old_manifest_sha = _backup_old(entries, current["items"], args["target"], layout)
 
     intent = {
         "run_id": run_id,
@@ -531,6 +532,8 @@ def start(p: Project, tools: dict, q: dict) -> dict:
         ],
         "entries_new": entries,
         "manifest_sha256": mf.sha256_bytes(manifest_bytes),
+        # None means the managed target had no manifest before this run.
+        "old_manifest_sha256": old_manifest_sha,
         "members": mf.expected_members(manifest_doc),
         "created_at": _now(),
     }
@@ -689,8 +692,17 @@ def _verify_stage(manifest_doc: dict, staged: Path) -> None:
 # Backups
 # ---------------------------------------------------------------------------
 
-def _backup_old(entries: list[dict], items: list[dict], target: Path, layout: dict) -> None:
+def _backup_old(entries: list[dict], items: list[dict], target: Path,
+                layout: dict) -> str | None:
     by_id = {item["candidate_id"]: item for item in items}
+    old_manifest = target / mf.MANIFEST_NAME
+    old_manifest_sha: str | None = None
+    if old_manifest.exists():
+        _ensure_regular(old_manifest)
+        backup_manifest = layout["backup_manifest"]
+        if backup_manifest.exists():
+            raise ExportError("BACKUP_COLLISION", name=mf.MANIFEST_NAME)
+        old_manifest_sha = _copy(old_manifest, backup_manifest)
     for entry in entries:
         if entry["action"] == "unchanged":
             continue
@@ -716,6 +728,7 @@ def _backup_old(entries: list[dict], items: list[dict], target: Path, layout: di
             actual = _copy(src, dst)
             if actual != want:
                 raise ExportError("BACKUP_DRIFT", name=src_name)
+    return old_manifest_sha
 
 
 # ---------------------------------------------------------------------------
@@ -1029,6 +1042,27 @@ def _recover_rollback(p: Project, tools: dict, q: dict, intent: dict,
     expected = mf.expected_members(staged_manifest)
     entries = intent["entries_new"]
     by_id = {row["candidate_id"]: row for row in (intent.get("entries_before") or [])}
+    manifest_path = target / mf.MANIFEST_NAME
+    manifest_backed = "old_manifest_sha256" in intent
+    old_manifest_sha = intent.get("old_manifest_sha256")
+    live_manifest_sha = None
+    if manifest_path.exists():
+        _ensure_regular(manifest_path)
+        live_manifest_sha = _sha256_file(manifest_path)
+        if live_manifest_sha != intent.get("manifest_sha256") and manifest_backed:
+            if not isinstance(old_manifest_sha, str) or live_manifest_sha != old_manifest_sha:
+                raise ExportError("FOREIGN_BYTES", name=mf.MANIFEST_NAME)
+    need_manifest_restore = (
+        manifest_backed
+        and isinstance(old_manifest_sha, str)
+        and live_manifest_sha != old_manifest_sha
+    )
+    if need_manifest_restore:
+        backup_manifest = layout.get("backup_manifest")
+        if backup_manifest is None or not backup_manifest.is_file():
+            raise ExportError("BACKUP_MISSING", name=mf.MANIFEST_NAME)
+        if _sha256_file(backup_manifest) != old_manifest_sha:
+            raise ExportError("BACKUP_DRIFT", name=mf.MANIFEST_NAME)
 
     # Verify all current foreign/own live bytes before any change: an unknown
     # byte (not intended and not known old) blocks rollback entirely.
@@ -1071,31 +1105,50 @@ def _recover_rollback(p: Project, tools: dict, q: dict, intent: dict,
             (before["audio_path"], "backup_audio"),
             (mf.audio_sidecar_name(before["audio_path"]), "backup_sidecar"),
         ):
-            backup = layout[dir_key] / src_name
-            if not backup.exists():
-                continue
+            want = before["audio_sha256"] if src_name == before["audio_path"] else before["sidecar_sha256"]
             live = target / src_name
             if live.exists():
+                _ensure_regular(live)
+                if _sha256_file(live) == want:
+                    # Alter Stand wurde nie verschoben oder ist bereits
+                    # wiederhergestellt; no-replace-Restore ist nicht noetig.
+                    continue
                 raise ExportError("TARGET_EXISTS", name=src_name)
+            backup = layout[dir_key] / src_name
+            if not backup.exists():
+                raise ExportError("BACKUP_MISSING", name=src_name)
             tmp = layout["base"] / ("restore-" + src_name + "-" + uuid.uuid4().hex[:8])
             digest = _copy(backup, tmp)
-            want = before["audio_sha256"] if src_name == before["audio_path"] else before["sidecar_sha256"]
             if digest != want:
                 with contextlib.suppress(OSError):
                     tmp.unlink()
                 raise ExportError("BACKUP_DRIFT", name=src_name)
             _publish_no_replace(tmp, live)
-    # Withdraw our visible manifest if it is still the one of this run.
-    manifest_path = target / mf.MANIFEST_NAME
+    # Withdraw our visible manifest if it is still the one of this run, then
+    # restore the manifest that was visible before this run (if any).
     if manifest_path.exists():
-        try:
-            current_raw = manifest_path.read_bytes()
-            current_doc = mf.parse(current_raw)
-        except (OSError, mf.ManifestError):
-            current_doc = None
-        if current_doc is not None and current_doc.get("run_id") == staged_manifest["run_id"]:
+        _ensure_regular(manifest_path)
+        current_sha = _sha256_file(manifest_path)
+        if current_sha == intent.get("manifest_sha256"):
             retired_manifest = layout["retired"] / ("manifest-" + uuid.uuid4().hex[:16] + ".json")
             _move_no_replace(manifest_path, retired_manifest)
+        elif manifest_backed:
+            if not isinstance(old_manifest_sha, str) or current_sha != old_manifest_sha:
+                raise ExportError("FOREIGN_BYTES", name=mf.MANIFEST_NAME)
+    if (not manifest_path.exists() and manifest_backed
+            and isinstance(old_manifest_sha, str)):
+        backup_manifest = layout.get("backup_manifest")
+        if backup_manifest is None or not backup_manifest.is_file():
+            raise ExportError("BACKUP_MISSING", name=mf.MANIFEST_NAME)
+        if _sha256_file(backup_manifest) != old_manifest_sha:
+            raise ExportError("BACKUP_DRIFT", name=mf.MANIFEST_NAME)
+        tmp_manifest = layout["base"] / ("restore-manifest-" + uuid.uuid4().hex[:8] + ".json")
+        digest = _copy(backup_manifest, tmp_manifest)
+        if digest != old_manifest_sha:
+            with contextlib.suppress(OSError):
+                tmp_manifest.unlink()
+            raise ExportError("BACKUP_DRIFT", name=mf.MANIFEST_NAME)
+        _publish_no_replace(tmp_manifest, manifest_path)
 
     def _mark() -> dict:
         ledger.transition(p, run_id, "rolling_back", "rolled_back",

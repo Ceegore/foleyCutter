@@ -16,7 +16,7 @@ import jsonschema
 
 from test_vertical import _Base, RATE
 
-from foley_engine import delivery, export_managed  # noqa: E402
+from foley_engine import cuts, delivery, export_managed  # noqa: E402
 from foley_engine.manifest import MANIFEST_NAME, audio_sidecar_name  # noqa: E402
 from foley_engine.lib.contracts import sha256_file  # noqa: E402
 
@@ -189,6 +189,104 @@ class TestManagedExport(_Base):
         self.assertFalse((target / MANIFEST_NAME).exists())
         after = self._preview(cid, target, work, mode="full")
         self.assertEqual(after["count"], 1, after)
+
+    def test_rollback_after_full_publish_restores_old_manifest(self) -> None:
+        first = self._accepted()
+        target, work = self._roots("rollback-old-manifest")
+        first_pv = self._preview(first["candidate_id"], target, work, mode="full")
+        first_result = self._start(first["candidate_id"], target, work,
+                                   first_pv["preview_hash"], mode="full")
+        _assert_rpc_result("export.start", first_result)
+        old_manifest = (target / MANIFEST_NAME).read_bytes()
+        old_files = sorted(p.name for p in target.iterdir())
+
+        second = self._accepted()
+        ids = [first["candidate_id"], second["candidate_id"]]
+        second_pv = delivery.handle(self.project, self.tools, "export.preview", {
+            "candidate_ids": ids, "target": str(target), "work_root": str(work),
+            "kind": "managed", "mode": "full",
+        })
+        self.assertGreaterEqual(second_pv["count"], 1, second_pv)
+        original = export_managed._publish
+
+        def publish_then_crash(*args, **kwargs):
+            original(*args, **kwargs)
+            raise RuntimeError("SIMULATED_CRASH_AFTER_PUBLISH")
+
+        with patch.object(export_managed, "_publish", side_effect=publish_then_crash):
+            with self.assertRaises(RuntimeError):
+                delivery.handle(self.project, self.tools, "export.start", {
+                    "candidate_ids": ids, "target": str(target),
+                    "work_root": str(work), "kind": "managed", "mode": "full",
+                    "preview_hash": second_pv["preview_hash"],
+                    "mutation_token": "exp-" + uuid.uuid4().hex,
+                })
+        self.assertTrue((target / MANIFEST_NAME).is_file())
+        self.assertNotEqual((target / MANIFEST_NAME).read_bytes(), old_manifest)
+        status = delivery.handle(self.project, self.tools, "export.status", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+        })
+        _assert_rpc_result("export.status", status)
+        self.assertTrue(status["pending"], status)
+        rolled = delivery.handle(self.project, self.tools, "export.recover", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+            "action": "rollback",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        _assert_rpc_result("export.recover", rolled)
+        self.assertEqual(rolled["action"], "rollback", rolled)
+        self.assertTrue(rolled["recovered"], rolled)
+        self.assertEqual(rolled["status"], "ok", rolled)
+        self.assertEqual((target / MANIFEST_NAME).read_bytes(), old_manifest)
+        self.assertEqual(sorted(p.name for p in target.iterdir()), old_files)
+
+    def test_rollback_before_visible_publish_keeps_changed_old_pair(self) -> None:
+        first = self._accepted()
+        cid = first["candidate_id"]
+        target, work = self._roots("rollback-before-publish")
+        first_pv = self._preview(cid, target, work, mode="full")
+        self._start(cid, target, work, first_pv["preview_hash"], mode="full")
+        old_manifest = (target / MANIFEST_NAME).read_bytes()
+        old_files = sorted(x.name for x in target.iterdir())
+        # Neue aktive Revision mit anderem Ausschnitt: Das vorhandene Paar
+        # wird dadurch changed und im naechsten Lauf mit `before` erfasst.
+        prop = self._editor_commit(
+            base_name="Klang", start=int(RATE * 0.10), end=int(RATE * 0.40),
+            mode="existing", candidate_id=cid,
+            base_revision_id=first["revision_id"],
+            expected_state_version=first["state_version"],
+        )
+        listing = cuts.handle(self.project, self.tools, "proposal.list", {
+            "candidate_id": cid,
+        })
+        prop_row = next(p for p in listing["proposals"]
+                        if p["revision_id"] == prop["revision_id"])
+        adopted = cuts.handle(self.project, self.tools, "proposal.adopt", {
+            "proposal_id": prop_row["proposal_id"],
+            "expected_state_version": listing["state_version"],
+            "decision": "accepted",
+            "ack": sorted(prop_row.get("warnings") or []),
+            "mutation_token": "adopt-" + uuid.uuid4().hex,
+        })
+        self.assertEqual(adopted["decision"], "accepted", adopted)
+        second_pv = self._preview(cid, target, work, mode="delta")
+        self.assertEqual(second_pv["count"], 1, second_pv)
+        with patch.object(export_managed, "_publish",
+                          side_effect=RuntimeError("SIMULATED_CRASH_BEFORE_PUBLISH")):
+            with self.assertRaises(RuntimeError):
+                self._start(cid, target, work, second_pv["preview_hash"], mode="delta")
+        self.assertEqual(sorted(x.name for x in target.iterdir()), old_files)
+        rolled = delivery.handle(self.project, self.tools, "export.recover", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+            "action": "rollback",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        _assert_rpc_result("export.recover", rolled)
+        self.assertEqual(rolled["action"], "rollback", rolled)
+        self.assertTrue(rolled["recovered"], rolled)
+        self.assertEqual(rolled["status"], "ok", rolled)
+        self.assertEqual(sorted(x.name for x in target.iterdir()), old_files)
+        self.assertEqual((target / MANIFEST_NAME).read_bytes(), old_manifest)
 
     def test_full_without_changes_is_allowed(self) -> None:
         dto = self._accepted()
