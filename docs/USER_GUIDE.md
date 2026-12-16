@@ -315,7 +315,7 @@ Die Anwendung meldet Fehler sofort und verständlich. Häufige Fälle.
 
 ## 15. Tastatur
 
-Die Tastenkürzel gelten im Editor, wenn kein Eingabefeld und kein Dialog den Fokus hat.
+Die Tastenkürzel gelten im Editor, wenn kein Eingabefeld fokussiert und kein Dialog geöffnet ist. Ein geöffneter Dialog sperrt die globalen Tastenkürzel unabhängig davon, wo der Fokus liegt.
 
 | Taste | Wirkung |
 |---|---|
@@ -328,4 +328,4 @@ Die Tastenkürzel gelten im Editor, wenn kein Eingabefeld und kein Dialog den Fo
 | S | aktive Variante zurückstellen |
 
 In Buttons lösen Leertaste und Enter die Schaltfläche aus, nicht die Wiedergabe. Die Kürzel
-A, D und S greifen auch dann, wenn ein Button den Fokus hat.
+A, D und S greifen auch dann, wenn ein Button den Fokus hat; ein geöffneter Dialog sperrt sie jedoch.

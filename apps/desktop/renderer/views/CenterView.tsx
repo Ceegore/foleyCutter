@@ -234,6 +234,10 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
     if (e.defaultPrevented) return;
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (isTextInputFocused()) return;
+    // Ein geöffnetes Modal blockiert alle globalen Review-/Wiedergabetasten,
+    // unabhängig davon, wo der Fokus gerade liegt. Die Dialoge bringen die
+    // benötigten Fokus- oder Escape-Handler selbst mit.
+    if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
     const target = e.target;
     if (target instanceof HTMLElement && target.closest('button')) {
       if (e.key === ' ' || e.key === 'Enter') return;

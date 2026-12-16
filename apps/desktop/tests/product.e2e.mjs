@@ -466,6 +466,19 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       await page.getByTestId('revision-tools-trigger').click();
       const rv = page.locator('.rv-dialog');
       await rv.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      // B44: Globale Review-Tasten duerfen bei offenem Modal nicht durchgreifen,
+      // auch wenn der Fokus noch auf dem Ausloeser ausserhalb des Dialogs liegt.
+      const modalTrigger = page.getByTestId('revision-tools-trigger');
+      await modalTrigger.focus();
+      assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')), false,
+        'Fokus liegt unerwartet im geoeffneten Dialog');
+      const modalCandidateBefore = await page.locator('.candidate-detail:not(.candidate-detail--empty)').innerText();
+      await page.keyboard.press('d');
+      await page.waitForTimeout(300);
+      const modalCandidateAfter = await page.locator('.candidate-detail:not(.candidate-detail--empty)').innerText();
+      assert.equal(modalCandidateAfter, modalCandidateBefore,
+        'Tastaturkuerzel aenderte Bewertung bei geoeffnetem Dialog');
+      recordStep('modal-shortcut-guard', 'ok');
       await waitFor(async () => await rv.getByRole('button', {name: 'Aktualisieren', exact: true}).isEnabled(), {
         timeoutMs: INTERACTION_MS, label: 'Vorschlagsliste geladen',
       });
