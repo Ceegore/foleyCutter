@@ -152,7 +152,9 @@ Im mittleren Bereich steht die Wellenform der ausgewählten Quelle.
 1. Start- und Ende im Feld **Start (Frame)** und **Ende (exklusiv)** eintragen. Alternativ in
    der Wellenform ziehen. Die Kanten des Bereichs lassen sich mit der Maus bewegen.
    Die Schaltflächen **−**, **+** und **Gesamt** am oberen Rand der Wellenform zoomen die
-   Ansicht, ohne die Auswahl zu verändern.
+   Ansicht, ohne die Auswahl zu verändern. Hat die Wellenform den Fokus, bewegen die
+   Pfeiltasten links/rechts den Marker bzw. verschieben die gezoomte Ansicht; Pfeil
+   hoch/runter wechselt weiterhin die Variante.
 2. Optional **Präfix** und **Basisname** setzen. Der Name entsteht aus diesen Angaben.
 3. Unter **Format & Render** Container (**WAV** oder **FLAC**), Bit-Tiefe (**PCM16** oder
    **PCM24**), Sample-Rate (**Native** oder **48 kHz**), Kanäle (**Native** oder **Mono**)
@@ -202,7 +204,10 @@ zuerst eine Quelle aus.
 2. **Vorschlag berechnen** schätzt einen passenden Bereich. Start, Ende und Crossfade werden
    eingetragen. Daneben stehen Kennwerte zur Naht und Warnungen, zum Beispiel wenn der
    Ausschnitt zu kurz ist.
-3. Wahlweise Start, Ende und Crossfade von Hand anpassen.
+3. Wahlweise Start, Ende und Crossfade von Hand anpassen. Änderst du Start, Ende oder
+   Crossfade, werden die Kennwerte des letzten Vorschlags ungültig und ausgeblendet;
+   berechne den Vorschlag erneut, wenn du die Nahtwerte für die geänderten Einstellungen
+   sehen willst.
 4. **Basisname** und optional **Prefix** setzen.
 5. **Als neue Variante rendern** erzeugt die Loop-Variante. Sie erscheint in der Liste rechts
    wie jede andere Variante und ist ungeprüft (Entscheidung `unreviewed`). Das Original

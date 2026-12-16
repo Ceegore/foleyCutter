@@ -222,6 +222,18 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       }
     });
 
+    // Diagnose-Screenshots sind best-effort: Ein Playwright-Screenshot-Haenger
+    // (z. B. Font-Wait unter Last) darf den Produkttest nicht fehlschlagen lassen.
+    const shot = async (name) => {
+      try {
+        await page.screenshot({
+          path: join(dirs.shots, name), fullPage: true, timeout: 15000, animations: 'disabled',
+        });
+      } catch (err) {
+        log('screenshot-fehler', {name, message: String(err?.message || err)});
+      }
+    };
+
     // Beobachte HTMLMediaElement.play ohne Wiedergabe zu verfaelschen oder stummzuschalten.
     // new Audio() erzeugt ein nicht angehaengtes Element; daher Referenz merken.
     await page.evaluate(() => {
@@ -236,7 +248,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       };
     });
 
-    await page.screenshot({path: join(dirs.shots, '00-splash.png'), fullPage: true});
+    await shot('00-splash.png');
     recordStep('splash', 'ok');
 
     await waitOrError(page, page.getByTestId('project-create'), {timeoutMs: INTERACTION_MS, label: 'project-create'});
@@ -244,7 +256,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
     recordStep('project-create', 'ok');
     const importTrigger = folderMode ? page.getByTestId('import-folder') : page.getByTestId('import-files');
     await waitOrError(page, importTrigger, {timeoutMs: INTERACTION_MS, label: folderMode ? 'import-folder' : 'import-files'});
-    await page.screenshot({path: join(dirs.shots, '01-start.png'), fullPage: true});
+    await shot('01-start.png');
     recordStep('01-start', 'ok');
 
     await importTrigger.click();
@@ -316,7 +328,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       return probe.hasSurface;
     }, {timeoutMs: HEAVY_MS, intervalMs: 150, label: 'Wellenform-Peaks geladen'});
     recordStep('peaks', 'ok');
-    await page.screenshot({path: join(dirs.shots, '02-editor.png'), fullPage: true});
+    await shot('02-editor.png');
 
     // Render: Der Editor uebernimmt ohne Auswahl den Track als Vollauswahl; sonst meldet
     // die Render-Schaltflaeche einen echten Controller-Fehler.
@@ -331,7 +343,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
     await waitOrError(page, page.locator('.candidate-row').first(), {timeoutMs: HEAVY_MS, label: 'candidate-row nach Render'});
     await page.locator('.candidate-row').first().click();
     recordStep('render', 'ok');
-    await page.screenshot({path: join(dirs.shots, '03-render.png'), fullPage: true});
+    await shot('03-render.png');
 
     // Echte Wiedergabe: Quelle hoeren, aktuellen Zeitfortschritt am Audio-Element lesen.
     // Das Element stammt aus new Audio() und ist nicht am DOM angehaengt.
@@ -403,7 +415,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
     const successText = await page.locator('.inline-success').first().innerText();
     assert.ok(/Export/.test(successText), `Export-Erfolgstext unerwartet: ${successText}`);
     recordStep('export-success', successText.trim().slice(0, 200));
-    await page.screenshot({path: join(dirs.shots, '04-export.png'), fullPage: true});
+    await shot('04-export.png');
 
     const wavs = await waitFor(() => {
       const list = listFiles(dirs.export).filter((p) => p.toLowerCase().endsWith('.wav'));
@@ -546,7 +558,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       assert.equal(revisionCallsAfter, revisionCallsSettled, 'Wiedergabe lief nach Revisionswechsel weiter');
       assert.equal(await page.evaluate(() => !!globalThis.__e2eAudio?.paused), true, 'Audio nach Revisionswechsel nicht pausiert');
       recordStep('playback-revision-stop', 'ok');
-      await page.screenshot({path: join(dirs.shots, '05-proposal-adopted.png'), fullPage: true});
+      await shot('05-proposal-adopted.png');
       recordStep('proposal-adopt-ui', 'ok');
 
       // Entwurf speichern, Auswahl aendern und über "Laden" wiederherstellen.
@@ -580,7 +592,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       await waitFor(async () => (await startField.inputValue()) === '1000' && (await endField.inputValue()) === '5000', {
         timeoutMs: INTERACTION_MS, label: 'Entwurf in Editor geladen',
       });
-      await page.screenshot({path: join(dirs.shots, '06-draft-restored.png'), fullPage: true});
+      await shot('06-draft-restored.png');
       const closeRv2 = rv.getByRole('button', {name: 'Vorschlagsdialog schließen', exact: true});
       await waitFor(async () => await closeRv2.isEnabled(), {
         timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach Entwurf schließbar',
@@ -609,6 +621,11 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       await loopDialog.getByLabel('Start-Frame', {exact: true}).fill('1000');
       await loopDialog.getByLabel('End-Frame (exklusiv)', {exact: true}).fill('5000');
       await loopDialog.getByLabel('Crossfade-Frames für Render', {exact: true}).fill('0');
+      // B63: Manuelle Aenderungen an Start/Ende/Crossfade invalidieren den
+      // zuletzt berechneten Vorschlag samt seiner Kennwerte.
+      assert.equal(await loopDialog.locator('.lp-result').count(), 0,
+        'Loop-Vorschlag blieb nach manuellen Aenderungen sichtbar');
+      recordStep('loop-proposal-invalidated-on-edit', 'ok');
       const loopRender = loopDialog.getByTestId('loop-render');
       await waitFor(async () => await loopRender.isEnabled(), {
         timeoutMs: INTERACTION_MS, label: 'Loop-Render aktiv',
@@ -623,7 +640,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       await waitFor(async () => (await startField.inputValue()) === '1000' && (await endField.inputValue()) === '5000', {
         timeoutMs: INTERACTION_MS, label: 'Editorbereich nach Loop-Render',
       });
-      await page.screenshot({path: join(dirs.shots, '07-loop-rendered.png'), fullPage: true});
+      await shot('07-loop-rendered.png');
       await loopDialog.getByRole('button', {name: 'Loop-Dialog schließen', exact: true}).click();
       await waitFor(async () => await page.locator('.lp-dialog').count() === 0, {
         timeoutMs: INTERACTION_MS, label: 'Loop-Dialog geschlossen',
@@ -675,7 +692,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       await waitFor(async () => (await activeSourceLabel()) === sourceBeforeBatch, {
         timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle nach Batch-Ende erhalten',
       });
-      await page.screenshot({path: join(dirs.shots, '08-batch-completed.png'), fullPage: true});
+      await shot('08-batch-completed.png');
       await page.keyboard.press('Escape');
       await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
         timeoutMs: INTERACTION_MS, label: 'Batch-Dialog per Escape geschlossen',

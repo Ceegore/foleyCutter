@@ -409,7 +409,12 @@ export default function LoopPanel(): JSX.Element {
                         value={startFrame}
                         onChange={(e) => {
                           const v = Number.parseInt(e.target.value, 10);
-                          if (Number.isFinite(v)) setStartFrame(v);
+                          if (Number.isFinite(v)) {
+                            setStartFrame(v);
+                            // Manuelle Aenderungen machen die Kennwerte des
+                            // zuletzt berechneten Vorschlags ungueltig.
+                            setProposal(null);
+                          }
                         }}
                         disabled={busy}
                         aria-label="Start-Frame"
@@ -427,7 +432,10 @@ export default function LoopPanel(): JSX.Element {
                         value={endFrame}
                         onChange={(e) => {
                           const v = Number.parseInt(e.target.value, 10);
-                          if (Number.isFinite(v)) setEndFrame(v);
+                          if (Number.isFinite(v)) {
+                            setEndFrame(v);
+                            setProposal(null);
+                          }
                         }}
                         disabled={busy}
                         aria-label="End-Frame (exklusiv)"
@@ -447,6 +455,7 @@ export default function LoopPanel(): JSX.Element {
                           const v = Number.parseInt(e.target.value, 10);
                           if (Number.isFinite(v) && v >= 0 && v <= MAX_CROSSFADE_FRAMES) {
                             setCrossfade(v);
+                            setProposal(null);
                           }
                         }}
                         disabled={busy}
