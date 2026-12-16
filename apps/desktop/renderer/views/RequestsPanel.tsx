@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEscapeClose } from '../state/useEscapeClose';
 import '../requests.css';
 import { RpcError, readStudio } from '../state/studio-api';
 
@@ -146,6 +147,8 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
     setOpen(false);
     setError(null);
   }, [busy]);
+
+  useEscapeClose(open, close, busy);
 
   const loadList = useCallback(async (nextOffset: number) => {
     if (!studio) throw new Error('STUDIO_MISSING');

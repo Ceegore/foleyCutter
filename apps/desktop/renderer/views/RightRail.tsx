@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEscapeClose } from '../state/useEscapeClose';
 import { useStudio } from '../state/StudioProvider';
 import { useStudioStore } from '../state/StudioStore';
 import { RpcError, type Candidate } from '../state/studio-api';
@@ -124,6 +125,8 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
   const [lastBulkActions, setLastBulkActions] = useState<BulkAction[]>([]);
   const [undoBusy, setUndoBusy] = useState(false);
   const [undoOutcome, setUndoOutcome] = useState<UndoOutcome[] | null>(null);
+
+  useEscapeClose(confirmDecision !== null, () => setConfirmDecision(null), bulkBusy);
 
   const requestIdRef = useRef(0);
   const mountedRef = useRef(true);

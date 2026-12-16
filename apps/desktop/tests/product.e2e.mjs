@@ -653,9 +653,9 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle nach Batch-Ende erhalten',
       });
       await page.screenshot({path: join(dirs.shots, '08-batch-completed.png'), fullPage: true});
-      await bt.getByRole('button', {name: 'Stapel schließen', exact: true}).click();
+      await page.keyboard.press('Escape');
       await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
-        timeoutMs: INTERACTION_MS, label: 'Batch-Dialog geschlossen',
+        timeoutMs: INTERACTION_MS, label: 'Batch-Dialog per Escape geschlossen',
       });
       recordStep('batch-start-ui', 'ok');
       // B43: Pfeiltasten sind projektweit; beim Wechsel auf eine Variante aus
@@ -787,9 +787,9 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         'Tastaturkuerzel aenderte Bewertung bei offener Bulk-Bestaetigung');
       assert.equal(await page.locator('.rr-confirm').count(), 1,
         'Bulk-Bestaetigung wurde durch Tastendruck veraendert');
-      await page.locator('.rr-confirm').getByRole('button', {name: 'Abbrechen', exact: true}).click();
+      await page.keyboard.press('Escape');
       await waitFor(async () => await page.locator('.rr-confirm').count() === 0, {
-        timeoutMs: INTERACTION_MS, label: 'Bulk-Bestaetigung abgebrochen',
+        timeoutMs: INTERACTION_MS, label: 'Bulk-Bestaetigung per Escape abgebrochen',
       });
       recordStep('bulk-confirm-shortcut-guard', 'ok');
 
@@ -853,6 +853,15 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       await waitFor(async () => await page.locator('.rr-list .candidate-row').count() === seqCandidates.length,
         {timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Suche geleert'});
       recordStep('search-name-and-source', 'ok');
+
+      // B52: Escape schliesst einen geoeffneten Dialog.
+      await page.getByTestId('revision-tools-trigger').click();
+      await page.locator('.rv-dialog').waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await page.keyboard.press('Escape');
+      await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog per Escape geschlossen',
+      });
+      recordStep('escape-closes-dialog', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).

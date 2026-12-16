@@ -324,7 +324,7 @@ Die Tastenkürzel gelten im Editor, wenn kein Eingabefeld fokussiert und kein Di
 | Leertaste | Wiedergabe pausieren oder fortsetzen |
 | Pfeil unten / rechts | nächste Variante auswählen |
 | Pfeil oben / links | vorherige Variante auswählen |
-| Escape | Wiedergabe stoppen |
+| Escape | Wiedergabe stoppen; in einem geöffneten Dialog den Dialog schließen, sofern der Dialog nicht gerade gesperrt ist |
 | A | aktive Variante akzeptieren, sofern Entscheidung nicht `accepted` und alle Warnungen bestätigt |
 | D | aktive Variante ablehnen, sofern Entscheidung nicht `rejected` |
 | S | aktive Variante zurückstellen |

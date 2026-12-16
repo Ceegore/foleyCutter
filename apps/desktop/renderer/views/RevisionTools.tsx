@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEscapeClose } from '../state/useEscapeClose';
 import { readStudio, type Candidate } from '../state/studio-api';
 import { useStudioStore } from '../state/StudioStore';
 import { Icon } from '../components/Icon';
@@ -328,6 +329,8 @@ export default function RevisionTools({
     setOpen(false);
     setError(null);
   }, [busy]);
+
+  useEscapeClose(open, closePanel, busy !== null);
 
   const saveDraft = useCallback(async () => {
     if (!studio || !activeItem) return;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEscapeClose } from '../state/useEscapeClose';
 import { readStudio, RpcError } from '../state/studio-api';
 import { useStudioStore } from '../state/StudioStore';
 import { Icon } from '../components/Icon';
@@ -114,6 +115,8 @@ export default function LoopPanel(): JSX.Element {
     setOpen(false);
     setError(null);
   }, [busy]);
+
+  useEscapeClose(open, close, busy);
 
   const openPanel = useCallback(() => {
     if (!activeItem) return;

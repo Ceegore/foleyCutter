@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEscapeClose } from '../state/useEscapeClose';
 import { readStudio, type ImportedItem } from '../state/studio-api';
 import { Icon } from '../components/Icon';
 import './batch.css';
@@ -474,6 +475,8 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
     cancelPoll();
     setOpen(false);
   }, [cancelPoll]);
+
+  useEscapeClose(open, close);
 
   const pageCount = Math.max(1, Math.ceil(tracks.length / PAGE_SIZE));
   const pageSafe = Math.min(page, pageCount - 1);
