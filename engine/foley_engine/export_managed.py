@@ -966,6 +966,19 @@ def _recover_finish(p: Project, tools: dict, q: dict, intent: dict,
         raise ExportError("STAGE_CORRUPT")
     staged_manifest = mf.parse(layout["staged_manifest"].read_bytes())
     expected_map = mf.expected_members(staged_manifest)
+    # A visible manifest must be either the known old one or this run's new
+    # one. Anything else was added or changed externally and blocks finish.
+    if "old_manifest_sha256" in intent:
+        live_manifest = target / mf.MANIFEST_NAME
+        if live_manifest.exists():
+            _ensure_regular(live_manifest)
+            live_manifest_sha = _sha256_file(live_manifest)
+            allowed_manifests = {intent.get("manifest_sha256")}
+            old_manifest_sha = intent.get("old_manifest_sha256")
+            if isinstance(old_manifest_sha, str):
+                allowed_manifests.add(old_manifest_sha)
+            if live_manifest_sha not in allowed_manifests:
+                raise ExportError("FOREIGN_BYTES", name=mf.MANIFEST_NAME)
     # Ensure backup of all old pairs exists before any visible change.
     _backup_missing_check(layout, intent)
     # Validate original authorization. New intents store a target-independent

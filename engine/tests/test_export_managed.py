@@ -222,6 +222,90 @@ class TestManagedExport(_Base):
         })
         self.assertFalse(status["pending"], status)
 
+    def _partial_publish_changed_pair_fixture(self, tag: str):
+        cid, target, work, pv = self._managed_baseline_with_changed_revision(tag)
+        calls = {"n": 0}
+        original = export_managed._publish_no_replace
+
+        def fail_on_second(src, dst):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError("SIMULATED_DISK_FULL")
+            return original(src, dst)
+
+        with patch.object(export_managed, "_publish_no_replace", side_effect=fail_on_second):
+            with self.assertRaises(delivery.ExportError) as ctx:
+                self._start(cid, target, work, pv["preview_hash"], mode="delta")
+        self.assertEqual(ctx.exception.code, "PUBLISH_FAILED")
+        self.assertEqual(calls["n"], 2)
+        return cid, target, work
+
+    def test_finish_completes_partial_publish_of_changed_pair(self) -> None:
+        cid, target, work = self._partial_publish_changed_pair_fixture("partial-finish")
+        status = delivery.handle(self.project, self.tools, "export.status", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+        })
+        self.assertTrue(status["pending"], status)
+        finished = delivery.handle(self.project, self.tools, "export.recover", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+            "action": "finish",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        _assert_rpc_result("export.recover", finished)
+        self.assertTrue(finished["recovered"], finished)
+        self.assertEqual(finished["action"], "finish", finished)
+        self.assertEqual(finished["status"], "ok", finished)
+        manifest = json.loads((target / MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(len(manifest["entries"]), 1)
+        for entry in manifest["entries"]:
+            self.assertTrue((target / entry["name"]).is_file())
+            self.assertTrue((target / audio_sidecar_name(entry["name"])).is_file())
+        self.assertFalse((target / (manifest["entries"][0]["name"] + ".missing")).exists())
+
+    def test_rollback_restores_partial_publish_of_changed_pair(self) -> None:
+        cid, target, work = self._partial_publish_changed_pair_fixture("partial-rollback")
+        status = delivery.handle(self.project, self.tools, "export.status", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+        })
+        self.assertTrue(status["pending"], status)
+        rolled = delivery.handle(self.project, self.tools, "export.recover", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+            "action": "rollback",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        _assert_rpc_result("export.recover", rolled)
+        self.assertTrue(rolled["recovered"], rolled)
+        self.assertEqual(rolled["action"], "rollback", rolled)
+        self.assertEqual(rolled["status"], "ok", rolled)
+        # Die zuvor exportierte, unveraenderte Variante ist wiederhergestellt.
+        manifest = json.loads((target / MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(len(manifest["entries"]), 1)
+        for entry in manifest["entries"]:
+            self.assertTrue((target / entry["name"]).is_file())
+            self.assertTrue((target / audio_sidecar_name(entry["name"])).is_file())
+
+    def test_finish_rejects_foreign_target_manifest(self) -> None:
+        cid, target, work, pv = self._managed_baseline_with_changed_revision(
+            "finish-foreign-manifest")
+        with patch.object(export_managed, "_publish",
+                          side_effect=RuntimeError("SIMULATED_CRASH_BEFORE_PUBLISH")):
+            with self.assertRaises(RuntimeError):
+                self._start(cid, target, work, pv["preview_hash"], mode="delta")
+        foreign = b'{"foreign":true}\n'
+        (target / MANIFEST_NAME).write_bytes(foreign)
+        with self.assertRaises(delivery.ExportError) as ctx:
+            delivery.handle(self.project, self.tools, "export.recover", {
+                "target": str(target), "work_root": str(work), "kind": "managed",
+                "action": "finish",
+                "mutation_token": "rec-" + uuid.uuid4().hex,
+            })
+        self.assertEqual(ctx.exception.code, "FOREIGN_BYTES")
+        self.assertEqual((target / MANIFEST_NAME).read_bytes(), foreign)
+        status = delivery.handle(self.project, self.tools, "export.status", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+        })
+        self.assertTrue(status["pending"], status)
+
     def test_finish_rejects_changed_managed_authorization(self) -> None:
         first = self._accepted()
         second = self._accepted()
