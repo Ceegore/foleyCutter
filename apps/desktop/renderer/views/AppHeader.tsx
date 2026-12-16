@@ -24,6 +24,11 @@ export function AppHeader({ onBackToSplash }: { onBackToSplash(): void }): JSX.E
       await closeProject();
       onBackToSplash();
       notify('Projekt geschlossen');
+    } catch (err) {
+      notify(
+        `Projekt schließen fehlgeschlagen: ${err instanceof Error ? err.message : 'Unbekannter Fehler'}`,
+        'error',
+      );
     } finally {
       setBusy(false);
     }

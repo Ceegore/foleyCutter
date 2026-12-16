@@ -261,6 +261,7 @@ Dialog nicht enthalten; der Export muss erneut angesehen und bestätigt werden.
 ## 11. Projekt schließen und wieder öffnen
 
 **Projekt schließen** steht im Kopfbereich. Die Anwendung kehrt zum Startbildschirm zurück.
+Schlägt das Schließen fehl, bleibt das Projekt geöffnet und die Anwendung meldet den Fehler.
 Mit **Vorhandenes Projekt öffnen** kommen alle Quellen, Varianten, Entscheidungen und
 Entwürfe zurück. Es geht nichts verloren.
 

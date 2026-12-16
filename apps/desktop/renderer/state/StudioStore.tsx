@@ -197,7 +197,7 @@ async function fetchAllPages<T>(
 }
 
 export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.Element {
-  const { studio, notify } = useStudio();
+  const { studio } = useStudio();
   const [state, dispatch] = useReducer(reducer, initialSnapshot);
   const stateRef = useRef(state);
   useEffect(() => {
@@ -416,14 +416,14 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
       dispatch({ type: 'project/clear' });
       return;
     }
-    try {
-      await studio.call('project.close', {});
-    } catch (err) {
-      notify(`Projekt schließen fehlgeschlagen: ${errorText(err)}`, 'error');
-    }
+    // Fehler nicht verschlucken: Bei ungewissem Ergebnis bleibt das Projekt
+    // geoeffnet; der Aufrufer meldet den Fehler und kehrt nicht zum Start
+    // zurueck. Ein falsches "geschlossen" wuerde einen weiterhin offenen
+    // Controller-Zustand verschleiern.
+    await studio.call('project.close', {});
     peaksAbort.current?.abort();
     dispatch({ type: 'project/clear' });
-  }, [studio, notify]);
+  }, [studio]);
 
   const refreshItemsAndCandidates = useCallback(
     async (assignSelect?: string | null) => {
