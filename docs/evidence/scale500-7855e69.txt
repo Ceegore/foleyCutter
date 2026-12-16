@@ -1,0 +1,37 @@
+TAP version 13
+[scale 2026-12-16T04:36:45.796Z] page-latency {"iter":1,"ms":123,"page":2}
+[scale 2026-12-16T04:36:45.916Z] page-latency {"iter":2,"ms":111,"page":3}
+[scale 2026-12-16T04:36:46.057Z] page-latency {"iter":3,"ms":127,"page":4}
+[scale 2026-12-16T04:36:46.188Z] page-latency {"iter":4,"ms":107,"page":5}
+[scale 2026-12-16T04:36:46.275Z] page-latency {"iter":5,"ms":77,"page":6}
+[scale 2026-12-16T04:36:46.364Z] page-latency {"iter":6,"ms":73,"page":7}
+[scale 2026-12-16T04:36:46.441Z] page-latency {"iter":7,"ms":67,"page":8}
+[scale 2026-12-16T04:36:46.551Z] page-latency {"iter":8,"ms":90,"page":9}
+[scale 2026-12-16T04:36:46.650Z] page-latency {"iter":9,"ms":84,"page":10}
+[scale 2026-12-16T04:36:46.726Z] page-latency {"iter":10,"ms":64,"page":11}
+[scale 2026-12-16T04:36:46.808Z] page-latency {"iter":11,"ms":59,"page":12}
+[scale 2026-12-16T04:36:46.894Z] page-latency {"iter":12,"ms":72,"page":13}
+[scale 2026-12-16T04:36:46.983Z] page-latency {"iter":13,"ms":75,"page":14}
+[scale 2026-12-16T04:36:47.060Z] page-latency {"iter":14,"ms":62,"page":15}
+[scale 2026-12-16T04:36:47.149Z] page-latency {"iter":15,"ms":75,"page":16}
+[scale 2026-12-16T04:36:47.250Z] page-latency {"iter":16,"ms":85,"page":17}
+[scale 2026-12-16T04:36:47.342Z] page-latency {"iter":17,"ms":76,"page":18}
+[scale 2026-12-16T04:36:47.432Z] page-latency {"iter":18,"ms":78,"page":19}
+[scale 2026-12-16T04:36:47.509Z] page-latency {"iter":19,"ms":63,"page":20}
+[scale 2026-12-16T04:36:47.606Z] page-latency {"iter":20,"ms":77,"page":21}
+[scale 2026-12-16T04:36:56.033Z] summary {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\scale-load-dc393023dfb6-2026-12-16T04-36-35-754Z-6cf9395f","count":500,"p50":76,"p95":123,"failure":null}
+# Subtest: skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+ok 1 - skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+  ---
+  duration_ms: 20282.528
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 20291.3672
