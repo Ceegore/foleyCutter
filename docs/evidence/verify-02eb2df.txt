@@ -1,0 +1,7 @@
+{
+  "entries": 1,
+  "issues": [],
+  "path_type": "folder",
+  "run_id": "7aa86d12-0960-4328-827d-44704e08da75",
+  "status": "ok"
+}
