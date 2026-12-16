@@ -40,7 +40,7 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Werkzeug-Pins werden vor jedem Kopieren geprüft. Symlinks und Reparse-Points werden beim Kopieren übersprungen. Das Manifest enthält sortierte relative Pfade mit SHA-256.
   - Die gebündelte Python-Startprüfung läuft mit `-I -B` und prüft Kernimporte sowie `sys.prefix`.
   - `Install.ps1` prüft die übergebene Manifest-Prüfsumme und installiert in einen neuen Zielordner ohne Registry-Einträge, ohne Verknüpfungen und ohne Administratorrechte. Die Startroutine ist `Start-Foley.cmd`.
-- Auswirkung: Die bestehende private Installation `../Foley Sound Studio` (r2, Commit `f07c5d388131647984a6935f54d892a72d903959`, Paket `out/Studio-Windows-x64-r2`) bleibt unverändert erhalten. Der aktuelle geprüfte Entwicklungsbuild liegt unter `../Studio-Test-20261216-015802`, Laufzeit-Commit `0e718cc9d7b84effaab626f25eea5941e9fc39a4`; das Paket `out/Studio-Windows-x64-20261216-015802` hat die Manifest-Prüfsumme `87cdb290f65f9356fcb222996e74a37de0ebf1e05a952c9114f0f7529751209a` (SHA-256). Die früheren Entwicklungsbuilds `../Studio-Test-20261215-221717`, `../Studio-Test-20261215-234820`, `../Studio-Test-20261216-003111`, `../Studio-Test-20261216-010346` und `../Studio-Test-20261216-012509` mit ihren Paketen bleiben ebenfalls erhalten. Es gibt keinen MSI- oder Store-Weg und keine automatische Aktualisierung. Ein Code-Signatur-Schritt, Deinstallation und Rollback über mehrere Versionen fehlen. Lizenz- und Drittanbieterprüfung stehen aus, das Paket ist keine Freigabe.
+- Auswirkung: Die bestehende private Installation `../Foley Sound Studio` (r2, Commit `f07c5d388131647984a6935f54d892a72d903959`, Paket `out/Studio-Windows-x64-r2`) bleibt unverändert erhalten. Der aktuelle geprüfte Entwicklungsbuild liegt unter `../Studio-Test-20261216-022157`, Laufzeit-Commit `48a017c27fc1d36b393ebf506ab4619ff2353a74`; das Paket `out/Studio-Windows-x64-20261216-022157` hat die Manifest-Prüfsumme `3556be5d32be06b49269ff862bb568e8d789fabad2bc4812cf8601d80d20888a` (SHA-256). Die früheren Entwicklungsbuilds `../Studio-Test-20261215-221717`, `../Studio-Test-20261215-234820`, `../Studio-Test-20261216-003111`, `../Studio-Test-20261216-010346`, `../Studio-Test-20261216-012509` und `../Studio-Test-20261216-015802` mit ihren Paketen bleiben ebenfalls erhalten. Es gibt keinen MSI- oder Store-Weg und keine automatische Aktualisierung. Ein Code-Signatur-Schritt, Deinstallation und Rollback über mehrere Versionen fehlen. Lizenz- und Drittanbieterprüfung stehen aus, das Paket ist keine Freigabe.
 
 ## ADR-005 Eigene Canvas-Wellenform statt wavesurfer.js
 
@@ -72,7 +72,7 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Beim Auswählen einer Variante wird ihre Quelle aktiv; ein Quellenwechsel über die Quellenliste lädt den projektweiten Kandidatenbestand neu.
   - Die Vorschlagsübernahme lässt Quellenauswahl und Editorbereich unangetastet.
   - Das Laden eines gespeicherten Editor-Entwurfs übernimmt dessen Start/Ende in den Editor.
-- Auswirkung: Editor, Vorschläge, Draft und Exportvorbereitung verwenden denselben Assignment-Kontext. Der Mehrquellen-Produkt-E2E prüft Quellenwechsel, Variantenkopplung, Vorschlagsübernahme mit Entscheidung, Entwurfswiederherstellung und Pfeiltasten-Quellenwechsel dauerhaft. Der Testumfang stieg zunächst auf 14 Schritte, durch Loop-/Batch-Regressionen (ADR-008) auf 16 Schritte und durch die Pfeiltasten-Regression (B43) auf 17 Schritte.
+- Auswirkung: Editor, Vorschläge, Draft und Exportvorbereitung verwenden denselben Assignment-Kontext. Der Mehrquellen-Produkt-E2E prüft Quellenwechsel, Variantenkopplung, Vorschlagsübernahme mit Entscheidung, Entwurfswiederherstellung und Pfeiltasten-Quellenwechsel dauerhaft. Der Testumfang stieg zunächst auf 14 Schritte, durch Loop-/Batch-Regressionen (ADR-008) auf 16 Schritte, durch die Pfeiltasten-Regression (B43) auf 17 Schritte und durch die Modal-Sperre (ADR-009) auf 18 Schritte.
 
 ## ADR-008 Zustandserhalt bei Kandidatenaktualisierungen aus Loop und Batch
 
@@ -82,4 +82,14 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Batch-Rückmeldungen laden ausschließlich den Kandidatenbestand neu.
   - Nach einem Loop-Render wird ebenfalls nur der Kandidatenbestand geladen; die neue Variante wird aktiv und ihr Start/Ende im Editor abgebildet.
   - Vollständige Quellen-/Item-Refreshes bleiben Projektöffnung, Import und Quellenwechsel vorbehalten.
-- Auswirkung: Die aktive Quelle und der Editorbereich bleiben bei Batch- und Loop-Aktionen erhalten; bei Batch bleibt zusätzlich die gewählte Variante bestehen. Quellenpeaks werden nicht unnötig neu geladen. Der Produkt-E2E prüft Loop-Render und Batch-Start im Mehrquellenprojekt; der Testumfang beträgt nun 17 Schritte. Die Batch-Anzeige selbst bleibt unberührt.
+- Auswirkung: Die aktive Quelle und der Editorbereich bleiben bei Batch- und Loop-Aktionen erhalten; bei Batch bleibt zusätzlich die gewählte Variante bestehen. Quellenpeaks werden nicht unnötig neu geladen. Der Produkt-E2E prüft Loop-Render und Batch-Start im Mehrquellenprojekt; der Testumfang beträgt nun 18 Schritte. Die Batch-Anzeige selbst bleibt unberührt.
+
+## ADR-009 Globale Tastenkürzel bei geöffneten Dialogen sperren
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: Der globale CenterView-Key-Handler prüfte nur, ob das fokussierte Element in einem Dialog liegt. Vorschläge, Loop, Stapel und Aufträge setzen den Fokus nicht in den Dialog; er blieb auf dem Auslöser außerhalb. Dadurch änderten A/D/S Bewertungen im Hintergrund, obwohl ein Katalog-Dialog geöffnet war (B44). Das verletzt den Schutz vor unbeabsichtigten Bewertungen (T22/T103).
+- Entscheidung:
+  - Bei geöffnetem Modal (`role="dialog"` mit `aria-modal="true"`) werden alle globalen Review-/Wiedergabetasten im CenterView verworfen, unabhängig vom Fokus.
+  - Die Dialoge behalten ihre eigenen Fokus- und Escape-Handler.
+  - Eingabefeld-Fokus blockiert die Kürzel weiterhin zusätzlich; die Modal-Sperre ersetzt diese Prüfung nicht.
+- Auswirkung: Space, Pfeiltasten, Escape, A, D und S wirken nicht auf den Hintergrund eines offenen Dialogs. Die Bedienungsanleitung stellt die Sperre klar. Der Produkt-E2E prüft mit `modal-shortcut-guard`, dass D bei offenem Vorschlagsdialog und Fokus auf dem Auslöser keine Bewertung ändert; der Testumfang beträgt nun 18 Schritte. Eine vollständige Fokusfalle oder automatische Fokussierung aller Dialoge ist nicht Teil dieser Entscheidung.
