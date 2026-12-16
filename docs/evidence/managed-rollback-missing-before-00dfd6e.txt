@@ -1,0 +1,20 @@
+F                                                                        [100%]
+================================== FAILURES ===================================
+_____ TestManagedExport.test_rollback_keeps_missing_baseline_pair_missing _____
+engine\tests\test_export_managed.py:169: in test_rollback_keeps_missing_baseline_pair_missing
+    rolled = delivery.handle(self.project, self.tools, "export.recover", {
+engine\foley_engine\delivery.py:721: in handle
+    return export_managed.handle(p, tools, method, q)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:1398: in handle
+    return recover(p, tools, q)
+           ^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:958: in recover
+    return _recover_rollback(p, tools, q, intent, layout, args["target"])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:1155: in _recover_rollback
+    raise ExportError("BACKUP_MISSING", name=src_name)
+E   foley_engine.delivery.ExportError: BACKUP_MISSING
+=========================== short test summary info ===========================
+FAILED engine\tests\test_export_managed.py::TestManagedExport::test_rollback_keeps_missing_baseline_pair_missing
+1 failed, 10 deselected in 12.14s

@@ -1,46 +1,46 @@
 # Foley Sound Studio – Status
 
-Stand 2026-12-16, Laufzeit-Commit `ba8cc040691d75a3feb05ed2229d05d146c2f34e`, Windows 11 Pro x64 Build 26200, Einzelmaschine, keine frische VM.
-**Kein Release, kein Gate bestanden, keine Karte done, keine Abnahme.** Zahlen sind lokale Läufe mit Exit-Code und Log unter `docs/evidence/` (Suffix `ba8cc04`) und im Projektstand außerhalb des Repos.
+Stand 2026-12-16, Laufzeit-Commit `00dfd6e8cb7022d0c2a6e4d7697e1af485789ff8`, Windows 11 Pro x64 Build 26200, Einzelmaschine, keine frische VM.
+**Kein Release, kein Gate bestanden, keine Karte done, keine Abnahme.** Zahlen sind lokale Läufe mit Exit-Code und Log unter `docs/evidence/` (Suffix `00dfd6e`) und im Projektstand außerhalb des Repos.
 Referenz-Kit nur Referenz, nicht zur Laufzeit; Kit-Läufe zählen nicht als Produktabnahme.
 
 ## Aktuelle Karte
-- **P0a: in_progress.** Inventar erneuert, doch Lizenz- und Paketentscheidung bleiben offen (`approved false`, [inventory-ba8cc04.txt](evidence/inventory-ba8cc04.txt)).
+- **P0a: in_progress.** Inventar erneuert, doch Lizenz- und Paketentscheidung bleiben offen (`approved false`, [inventory-00dfd6e.txt](evidence/inventory-00dfd6e.txt)).
 - Übrige Karten blocked durch das P0a-Gate; vorhandener Code ist kein Kartenabschluss.
 
 ## Fortschritt dieser Runde
-- **Fehlerkorrekturen:** 77 protokollierte Befunde (B01–B77) am Quellstand geprüft und behoben. Neu in dieser Runde: Managed-Finish scheiterte bei geänderten Altpaaren vor bzw. nach der Veröffentlichung (B76/B77). Jetzt werden alte oder bereits neu veröffentlichte Dateien korrekt erkannt, und die Autorisierung wird über einen zielunabhängigen Kandidaten-Snapshot geprüft. Der Folder-Vollpreview wird dafür im Managed-Preview wiederverwendet.
-- **T01:** 101 identische Kopien mit verschachteltem Ordner, Reimport dedupliziert ([target-ba8cc04.txt](evidence/target-ba8cc04.txt)).
-- **T13, T58:** synthetisch auf Frame-Ebene belegt ([target-ba8cc04.txt](evidence/target-ba8cc04.txt)).
-- **T51:** installiertes SQLite 3.53.1, offizielle Source-ID bestätigt; positive und negative Doctor-Prüfung ([studio-ba8cc04-verify.json](evidence/studio-ba8cc04-verify.json), [reject-ba8cc04-verify.json](evidence/reject-ba8cc04-verify.json), [wal-ba8cc04.txt](evidence/wal-ba8cc04.txt)).
-- **Python gesamt:** 259 gesammelt, 255 bestanden, 4 übersprungen, Exit 0 ([full-ba8cc04.txt](evidence/full-ba8cc04.txt)); Ziel-Suite 28/28 ([target-ba8cc04.txt](evidence/target-ba8cc04.txt)); SQLite-/WAL-Gate 19/19 ([wal-ba8cc04.txt](evidence/wal-ba8cc04.txt)).
-- **Export-Suiten:** 32/32, inklusive Finish-, Altmanifest-, Pre-Publish- und Autorisierungsänderungstests ([export-tests-ba8cc04.txt](evidence/export-tests-ba8cc04.txt)).
-- **Desktop:** Typprüfung, Renderer-Build und 32/32 Node-Tests bestanden ([desktop-ba8cc04.txt](evidence/desktop-ba8cc04.txt)).
-- **E2E:** Quell- und installierter Mehrfachimport mit 35 Schritten, Wiedergabe und Export bestanden; 500er-Skalenlauf mit p50 98 ms/p95 179 ms ([e2e-source-ba8cc04.txt](evidence/e2e-source-ba8cc04.txt), [installed-ba8cc04.txt](evidence/installed-ba8cc04.txt), [scale500-ba8cc04.txt](evidence/scale500-ba8cc04.txt)).
-- **UI-Zusatzproben:** 201er-Review-/Requests-Probe in dieser Runde ([ui-review-requests-ba8cc04.json](evidence/ui-review-requests-ba8cc04.json)); Recovery-Einstieg und B72-Abbruch aus Vorrunden bleiben gültig.
-- **Installierter 201-Varianten-Export:** Vorschau 143,79 s, Export 264,45 s, 201 WAVs rekursiv; Exit 0 ([Bericht](evidence/ui-export201-installed-ba8cc04.json)).
+- **Fehlerkorrekturen:** 78 protokollierte Befunde (B01–B78) am Quellstand geprüft und behoben. Neu in dieser Runde: Managed-Rollback verlangte bei einer Baseline, deren Paar im alten Zustand fehlte (Reparatur startete, Lauf wurde abgebrochen), eine nicht vorhandene Sicherung und endete mit `BACKUP_MISSING` (B78). Jetzt bleibt ein fehlendes Baseline-Paar nach dem Entfernen neuer Bytes fehlend; das alte Manifest wird wiederhergestellt. Für vorhandene Altpaare bleibt `BACKUP_MISSING` die harte Meldung.
+- **T01:** 101 identische Kopien mit verschachteltem Ordner, Reimport dedupliziert ([target-00dfd6e.txt](evidence/target-00dfd6e.txt)).
+- **T13, T58:** synthetisch auf Frame-Ebene belegt ([target-00dfd6e.txt](evidence/target-00dfd6e.txt)).
+- **T51:** installiertes SQLite 3.53.1, offizielle Source-ID bestätigt; positive und negative Doctor-Prüfung ([studio-00dfd6e-verify.json](evidence/studio-00dfd6e-verify.json), [reject-00dfd6e-verify.json](evidence/reject-00dfd6e-verify.json), [wal-00dfd6e.txt](evidence/wal-00dfd6e.txt)).
+- **Python gesamt:** 260 gesammelt, 256 bestanden, 4 übersprungen, Exit 0 ([full-00dfd6e.txt](evidence/full-00dfd6e.txt)); Ziel-Suite 28/28 ([target-00dfd6e.txt](evidence/target-00dfd6e.txt)); SQLite-/WAL-Gate 19/19 ([wal-00dfd6e.txt](evidence/wal-00dfd6e.txt)).
+- **Export-Suiten:** 33/33 ([export-tests-00dfd6e.txt](evidence/export-tests-00dfd6e.txt)).
+- **Desktop:** Typprüfung, Renderer-Build und 32/32 Node-Tests bestanden ([desktop-00dfd6e.txt](evidence/desktop-00dfd6e.txt)).
+- **E2E:** Quell- und installierter Mehrfachimport mit 35 Schritten, Wiedergabe und Export bestanden; 500er-Skalenlauf mit p50 149 ms/p95 322 ms ([e2e-source-00dfd6e.txt](evidence/e2e-source-00dfd6e.txt), [installed-00dfd6e.txt](evidence/installed-00dfd6e.txt), [scale500-00dfd6e.txt](evidence/scale500-00dfd6e.txt)).
+- **UI-Zusatzproben:** 201er-Review-/Requests-Probe in dieser Runde ([Bericht](evidence/ui-review-requests-00dfd6e.json)); die UI-Änderungen aus B70–B73 bleiben unverändert gültig.
+- **Installierter 201-Varianten-Export:** Vorschau 276,37 s, Export 381,73 s, 201 WAVs rekursiv; Exit 0 ([Bericht](evidence/ui-export201-installed-00dfd6e.json)).
 
 ## Reste
 - **4 bestandene Kriterien:** T01, T13, T58, T51 (Details in [acceptance.json](acceptance.json)).
 - **5 blocked:** T19, T46, T47, T49, T74.
 - **97 not_run:** kein vollständiger Nachweis.
-- Release-Check des Kits: Exit 2 erwartet, 109 offene Nachweise (99 Tests und 10 zusätzliche Prüfungen), zurückgestellt T19, T46, T47 ([release-check-ba8cc04.json](evidence/release-check-ba8cc04.json)).
+- Release-Check des Kits: Exit 2 erwartet, 109 offene Nachweise (99 Tests und 10 zusätzliche Prüfungen), zurückgestellt T19, T46, T47 ([release-check-00dfd6e.json](evidence/release-check-00dfd6e.json)).
 
 ## Gates
 - **G0:** integrierte Kette gelaufen, Audio-Timeline nur technisch; kein Hörtest, formale P0/P1-Abnahme offen.
-- **G1:** Recovery-Test unvollständig; Folder/ZIP-Staging-Recovery, Autoritätsverfall-Guard, UI-Einstieg, Managed-Rollback und Managed-Finish mit geänderten Paaren sind belegt, die vollständige Crash-Matrix steht aus.
+- **G1:** Recovery-Test unvollständig; Folder/ZIP-Staging-Recovery, Autoritätsverfall-Guard, UI-Einstieg, Managed-Rollback, Managed-Finish und der Fehlend-Reparaturfall sind belegt, die vollständige Crash-Matrix steht aus.
 - **G3:** realer Hörtest fehlt, vom Nutzer zurückgestellt.
 - **G2/G4:** optional, vom Nutzer zurückgestellt; ML-Modell nicht geprüft.
 - **G5:** braucht G0, G1, G3, Performance- und Lizenznachweise.
-- Keine 100/500-Video-Performance; der 500er-UI-Lauf belegt Bedienung und Latenzen, keine Gesamtbenchmark ([performance](evidence/scale500-ba8cc04.txt)).
+- Keine 100/500-Video-Performance; der 500er-UI-Lauf belegt Bedienung und Latenzen, keine Gesamtbenchmark ([performance](evidence/scale500-00dfd6e.txt)).
 
 ## Paket / Installation
-- `out/Studio-Windows-x64-20261216-192131`: Manifest-SHA256 `ef0ae949d7664ff0147665684fd982fccebee7f198d747bb0695cf18fe7806cc`, 5480 Dateien inkl. Manifest und Installer, 1169150392 Bytes, 5 Tool-Hashes geprüft ([package-ba8cc04.txt](evidence/package-ba8cc04.txt), [Paketinfo](evidence/package-ba8cc04-info.json)).
-- Neue private Testinstallation `../Studio-Test-20261216-192131` ([install-ba8cc04.txt](evidence/install-ba8cc04.txt)); die bisherigen Installationen (r2 und frühere Entwicklungsbuilds) bleiben unverändert.
-- Verifikation des installierten Exports Exit 0, `status ok`, 1 Eintrag ([verify-ba8cc04.txt](evidence/verify-ba8cc04.txt)); Doctor Exit 0, `approved false`, Negativfall Exit 2 ([studio-ba8cc04-verify.json](evidence/studio-ba8cc04-verify.json), [reject-ba8cc04-verify.json](evidence/reject-ba8cc04-verify.json)).
-- Installierter E2E Exit 0, 35 Schritte; technische Wiedergabe 0 → 0,1269 s, 1 Export `foley-export-20261216T182344Z-eef31370`, 0 Page-Errors ([installed-ba8cc04.txt](evidence/installed-ba8cc04.txt)). Kein Hörtest.
-- Desktop 32/32 Node-Tests; TypeScript und Renderer-Build grün ([desktop-ba8cc04.txt](evidence/desktop-ba8cc04.txt)).
-- Das Paket wurde aus Laufzeit-Commit `ba8cc040691d75a3feb05ed2229d05d146c2f34e` gebaut. Nachfolgende reine Dokumentations- und Evidenzänderungen ändern die Laufzeit nicht.
+- `out/Studio-Windows-x64-20261216-195727`: Manifest-SHA256 `1d33f4788f9a0799e8c39abe3c9cd77bbe55e8b64544a8cd47270ba778381fb2`, 5480 Dateien inkl. Manifest und Installer, 1169150621 Bytes, 5 Tool-Hashes geprüft ([package-00dfd6e.txt](evidence/package-00dfd6e.txt), [Paketinfo](evidence/package-00dfd6e-info.json)).
+- Neue private Testinstallation `../Studio-Test-20261216-195727` ([install-00dfd6e.txt](evidence/install-00dfd6e.txt)); die bisherigen Installationen (r2 und frühere Entwicklungsbuilds) bleiben unverändert.
+- Verifikation des installierten Exports Exit 0, `status ok`, 1 Eintrag ([verify-00dfd6e.txt](evidence/verify-00dfd6e.txt)); Doctor Exit 0, `approved false`, Negativfall Exit 2 ([studio-00dfd6e-verify.json](evidence/studio-00dfd6e-verify.json), [reject-00dfd6e-verify.json](evidence/reject-00dfd6e-verify.json)).
+- Installierter E2E Exit 0, 35 Schritte; technische Wiedergabe 0 → 0,1154 s, 1 Export `foley-export-20261216T190031Z-c9cc21b7`, 0 Page-Errors ([installed-00dfd6e.txt](evidence/installed-00dfd6e.txt)). Kein Hörtest.
+- Desktop 32/32 Node-Tests; TypeScript und Renderer-Build grün ([desktop-00dfd6e.txt](evidence/desktop-00dfd6e.txt)).
+- Das Paket wurde aus Laufzeit-Commit `00dfd6e8cb7022d0c2a6e4d7697e1af485789ff8` gebaut. Nachfolgende reine Dokumentations- und Evidenzänderungen ändern die Laufzeit nicht.
 
 ## Reproduktion
 Befehle stehen in [QA.md](QA.md). Exit-Codes: Python 0, Ziel-Suite 0, WAL-Gate 0, Desktop 0, Quell-E2E 0, Skalen-E2E 0, Paket 0, Installation 0, installierter E2E 0, Export-Verifikation 0, Doctor 0; negative Doctor-Prüfung 2 erwartet; Release-Check 2 erwartet.
