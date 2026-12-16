@@ -274,10 +274,13 @@ Bei Ordnern und ZIP heißt die Aktion **Unterbrochenen Export auflösen**. Die A
 den tatsächlichen Zustand: Sie übernimmt einen gültigen veröffentlichten Stand, veröffentlicht
 ein vollständig vorbereitetes Staging, wenn die ursprüngliche Freigabe noch gilt, oder
 verwirft einen Lauf ohne nutzbares Staging. Hat sich die Freigabe geändert, wird das Staging
-nicht veröffentlicht. Nach jeder Wiederherstellung ist eine neue Vorschau nötig. Bei einem
-verwalteten Ziel müssen Ziel und Arbeitsverzeichnis mit dem unterbrochenen Lauf übereinstimmen.
-Kann der Zustand nicht automatisch aufgelöst werden, meldet die Anwendung das und lässt die
-Dateien unverändert.
+nicht veröffentlicht. Die Anwendung meldet das; für Ordner und ZIP bietet sie dann
+**Unterbrochenen Export verwerfen** an, alternativ die Freigabe wiederherstellen und erneut
+auflösen. Bei einem verwalteten Ziel steht dafür **Unterbrochenen Export zurückrollen** zur
+Verfügung. Nach jeder Wiederherstellung ist eine neue Vorschau nötig. Bei einem verwalteten
+Ziel müssen Ziel und Arbeitsverzeichnis mit dem unterbrochenen Lauf übereinstimmen. Kann der
+Zustand nicht anders aufgelöst werden, meldet die Anwendung das und lässt die Dateien
+unverändert.
 
 ## 11. Projekt schließen und wieder öffnen
 
@@ -356,7 +359,9 @@ Die Anwendung meldet Fehler sofort und verständlich. Häufige Fälle.
   bestätigen. Meldet die Anwendung einen unterbrochenen Export, wähle bei Ordnern und ZIP
   **Unterbrochenen Export auflösen**; die Anwendung übernimmt einen gültigen veröffentlichten
   Stand, veröffentlicht ein vollständig vorbereitetes Staging bei weiterhin gültiger Freigabe
-  oder verwirft einen Lauf ohne nutzbares Staging. Bei einem verwalteten Ziel wähle
+  oder verwirft einen Lauf ohne nutzbares Staging. Hat sich die Freigabe geändert, meldet die
+  Anwendung das und bietet für Ordner/ZIP **Unterbrochenen Export verwerfen** an. Bei einem
+  verwalteten Ziel wähle
   **Unterbrochenen Export abschließen** (übernimmt einen gültigen veröffentlichten Stand) oder
   **Unterbrochenen Export zurückrollen** (verwirft den unterbrochenen Lauf); Ziel und
   Arbeitsverzeichnis müssen mit dem unterbrochenen Lauf übereinstimmen. Danach die Vorschau

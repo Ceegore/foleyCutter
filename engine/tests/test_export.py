@@ -28,7 +28,7 @@ import jsonschema
 
 from test_vertical import RATE, _Base
 
-from foley_engine import delivery
+from foley_engine import delivery, review
 from foley_engine.ledger import _canonical
 from foley_engine.lib.contracts import sha256_file
 from foley_engine.manifest import MANIFEST_NAME, audio_sidecar_name
@@ -508,6 +508,98 @@ class TestExportPipeline(_Base):
             "SELECT state FROM delivery_run WHERE id=?", (run_id,),
         ).fetchone()
         self.assertIsNotNone(state)
+        self.assertEqual(state["state"], "abandoned")
+
+
+class TestRecoveryAuthorization(_Base):
+    """Isolierter Guard-Test: Aenderung der Freigabe nach einem Absturz."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        shared = cls()
+        _Base.setUp(shared)
+        cls.addClassCleanup(shared.doCleanups)
+        shared._import()
+        dto = shared._editor_commit(
+            base_name="RecoveryAuth", start=int(RATE * 0.05),
+            end=int(RATE * 0.35),
+        )
+        shared._accept(dto, dto["warnings"])
+        cls._shared = shared
+        cls._detail = shared._detail(dto["candidate_id"])
+
+    def setUp(self) -> None:
+        self._base = self._shared._base
+        self.project = self._shared.project
+        self.tools = self._shared.tools
+        self._target_dir = self._base / ("auth-" + uuid.uuid4().hex[:8])
+        self._target_dir.mkdir()
+        self._candidate = self._detail
+
+    def test_recovery_requires_current_authorization(self) -> None:
+        cid = self._candidate["candidate_id"]
+        preview = delivery.handle(self.project, self.tools, "export.preview", {
+            "candidate_ids": [cid],
+            "target": str(self._target_dir),
+            "kind": "folder",
+            "mode": "full",
+        })
+        self.assertEqual(preview["count"], 1, preview)
+        with patch.object(delivery, "_publish_no_replace",
+                          side_effect=RuntimeError("SIMULATED_CRASH")):
+            with self.assertRaises(RuntimeError):
+                delivery.handle(self.project, self.tools, "export.start", {
+                    "candidate_ids": [cid],
+                    "target": str(self._target_dir),
+                    "kind": "folder",
+                    "mode": "full",
+                    "preview_hash": preview["preview_hash"],
+                    "mutation_token": "run-" + uuid.uuid4().hex,
+                })
+        row = self.project.db.execute(
+            "SELECT current_revision_id, state_version FROM candidate WHERE id=?",
+            (cid,),
+        ).fetchone()
+        review.handle(self.project, self.tools, "review.set", {
+            "candidate_id": cid,
+            "revision_id": row["current_revision_id"],
+            "expected_state_version": int(row["state_version"]),
+            "decision": "rejected",
+            "ack": [],
+            "mutation_token": "rev-" + uuid.uuid4().hex,
+        })
+        with self.assertRaises(delivery.ExportError) as ctx:
+            delivery.handle(self.project, self.tools, "export.recover", {
+                "target": str(self._target_dir),
+                "kind": "folder",
+                "action": "finish",
+                "mutation_token": "rec-" + uuid.uuid4().hex,
+            })
+        self.assertEqual(ctx.exception.code, "AUTHORIZATION_STALE")
+        self.assertTrue(list(self._target_dir.glob(".foley-staging-*")))
+        self.assertEqual(
+            [x for x in self._target_dir.iterdir()
+             if x.is_dir() and x.name.startswith("foley-export-")],
+            [],
+        )
+        run = self.project.db.execute(
+            "SELECT id, state FROM delivery_run ORDER BY created_at DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(run["state"], "prepared")
+        rolled = delivery.handle(self.project, self.tools, "export.recover", {
+            "target": str(self._target_dir),
+            "kind": "folder",
+            "action": "rollback",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        self.assertEqual(rolled["action"], "rollback", rolled)
+        self.assertTrue(rolled["recovered"], rolled)
+        self.assertEqual(rolled["status"], "ok", rolled)
+        self.assertFalse(list(self._target_dir.glob(".foley-staging-*")))
+        state = self.project.db.execute(
+            "SELECT state FROM delivery_run WHERE id=?", (run["id"],),
+        ).fetchone()
         self.assertEqual(state["state"], "abandoned")
 
 

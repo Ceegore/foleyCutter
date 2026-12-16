@@ -100,6 +100,10 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
   const [recoveryPending, setRecoveryPending] = useState(false);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [recoveryInfo, setRecoveryInfo] = useState<string | null>(null);
+  // Nach AUTHORIZATION_STALE kann ein gueltiges Staging nicht automatisch
+  // veroeffentlicht werden; dann wird fuer Ordner/ZIP ein ausdruecklicher
+  // Abbruch angeboten (die Engine liefert dafuer hint=rollback).
+  const [recoveryRollbackOffer, setRecoveryRollbackOffer] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   // Jede Einstellungsaenderung erhoeht die Sequenz. Antworten einer alten
   // Vorschau werden dann ignoriert und koennen die neuen Einstellungen nicht
@@ -131,6 +135,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
     setManagedAck(false);
     setError(null);
     setRecoveryPending(false);
+    setRecoveryRollbackOffer(false);
     setRecoveryInfo(null);
     // Auch eine laufende Vorschau oder eine alte Erfolgsmeldung gilt fuer die
     // geaenderten Einstellungen nicht mehr. Ein laufender Export bleibt in
@@ -285,9 +290,20 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
         setError('Der unterbrochene Export wurde nicht aufgelöst. Es wurde nichts verändert.');
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Wiederherstellung fehlgeschlagen';
-      setError(`Wiederherstellung fehlgeschlagen: ${msg}`);
-      notify(`Wiederherstellung fehlgeschlagen: ${msg}`, 'error');
+      const code = rpcErrorCode(err);
+      if (code === 'AUTHORIZATION_STALE') {
+        const stale = kind === 'managed'
+          ? 'Die Freigabe hat sich seit dem unterbrochenen Export geändert. Der Lauf wird nicht abgeschlossen. Rolle ihn zurück oder stelle die Freigabe wieder her und versuche es erneut.'
+          : 'Die Freigabe hat sich seit dem unterbrochenen Export geändert. Der Lauf wird nicht veröffentlicht. Du kannst ihn verwerfen oder die Freigabe wiederherstellen und erneut auflösen.';
+        setError(stale);
+        setRecoveryPending(true);
+        if (kind !== 'managed') setRecoveryRollbackOffer(true);
+        notify(`Wiederherstellung fehlgeschlagen: ${stale}`, 'error');
+      } else {
+        const msg = err instanceof Error ? err.message : 'Wiederherstellung fehlgeschlagen';
+        setError(`Wiederherstellung fehlgeschlagen: ${msg}`);
+        notify(`Wiederherstellung fehlgeschlagen: ${msg}`, 'error');
+      }
     } finally {
       setRecoveryBusy(false);
     }
@@ -565,6 +581,16 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
                     >
                       <Icon name="check" size={12} /> Unterbrochenen Export auflösen
                     </button>
+                    {recoveryRollbackOffer ? (
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        onClick={() => void runRecovery('rollback')}
+                        disabled={recoveryBusy}
+                      >
+                        <Icon name="refresh" size={12} /> Unterbrochenen Export verwerfen
+                      </button>
+                    ) : null}
                   </div>
                 </>
               )}
