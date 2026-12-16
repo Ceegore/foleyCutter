@@ -1,0 +1,2 @@
+WAVE ZOOM UI FAILED: Error: Klick auf Vergrößern zoomt die Wellenform nicht: {"before":{"waveLabel":"Wellenform der aktiven Quelle – 0.00 s bis 1.00 s, Gesamtansicht","start":"0","end":"48000","zoomBtnDisabled":false},"after":{"waveLabel":"Wellenform der aktiven Quelle – 0.00 s bis 1.00 s, Gesamtansicht","start":"0","end":"48000","zoomBtnDisabled":false}}
+    at file:///D:/Projects/FoleyCutter/.flow/resume-20261215/ui_wave_zoom_probe.mjs:67:11

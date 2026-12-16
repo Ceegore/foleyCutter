@@ -1,0 +1,8 @@
+tools: 5 SHA256 geprueft
+python: runtime kopiert
+python: site-packages kopiert
+runtime: node/ffmpeg/ffprobe kopiert
+node_modules: electron/dist kopiert
+node_modules: 74 Pakete (Closure) kopiert
+python: isolierte Importpruefung ok
+ok: Studio-Windows-x64-20261216-075200
