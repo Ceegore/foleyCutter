@@ -43,12 +43,30 @@ interface StartResult {
   status: 'ok' | 'no_changes';
 }
 
+interface RecoveryResult {
+  run_id?: string | null;
+  kind?: string;
+  target?: string;
+  action?: string;
+  recovered?: boolean;
+  entries?: number;
+  status?: string;
+}
+
 const EXPORT_VARIANTS_MAX = 500;
 
 async function newMutationToken(): Promise<string> {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function rpcErrorCode(err: unknown): string {
+  if (err && typeof err === 'object' && 'code' in err) {
+    const code = (err as {code?: unknown}).code;
+    if (typeof code === 'string' && code) return code;
+  }
+  return err instanceof Error ? err.message : String(err);
 }
 
 // Spiegelt die Engine-Regel _ZIP_NAME_RE plus die Ablehnung fuehrender Punkte.
@@ -79,6 +97,9 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<StartResult | null>(null);
   const [managedAck, setManagedAck] = useState(false);
+  const [recoveryPending, setRecoveryPending] = useState(false);
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+  const [recoveryInfo, setRecoveryInfo] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   // Jede Einstellungsaenderung erhoeht die Sequenz. Antworten einer alten
   // Vorschau werden dann ignoriert und koennen die neuen Einstellungen nicht
@@ -90,6 +111,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
     [state.candidates],
   );
   const acceptedOverLimit = acceptedIds.length > EXPORT_VARIANTS_MAX;
+  const controlsLocked = phase === 'exporting' || recoveryBusy;
 
   useEffect(() => {
     dialogRef.current?.focus();
@@ -108,6 +130,8 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
     setPreview(null);
     setManagedAck(false);
     setError(null);
+    setRecoveryPending(false);
+    setRecoveryInfo(null);
     // Auch eine laufende Vorschau oder eine alte Erfolgsmeldung gilt fuer die
     // geaenderten Einstellungen nicht mehr. Ein laufender Export bleibt in
     // seinem eigenen Zustand; seine Einstellungen sind waehrenddessen gesperrt.
@@ -152,6 +176,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
     }
     setError(null);
     setManagedAck(false);
+    setRecoveryInfo(null);
     setPhase('previewing');
     const seq = previewSeqRef.current + 1;
     previewSeqRef.current = seq;
@@ -184,6 +209,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
     }
     setPhase('exporting');
     setError(null);
+    setRecoveryInfo(null);
     try {
       const mutation_token = await newMutationToken();
       const params: Record<string, unknown> = {
@@ -198,6 +224,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
       if (kind === 'managed' && workTarget) params.work_token = workTarget.token;
       const res = (await studio.call('export.start', params)) as StartResult;
       setResult(res);
+      setRecoveryPending(false);
       setPhase('done');
       if (res.status === 'no_changes') {
         notify(`Export: keine Änderungen (${res.count} Datei(en))`);
@@ -205,12 +232,64 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
         notify(`Export abgeschlossen: ${res.name ?? '—'} (${res.count} Datei(en))`);
       }
     } catch (err) {
+      const code = rpcErrorCode(err);
       const msg = err instanceof Error ? err.message : 'Export fehlgeschlagen';
-      setError(msg);
+      const pending = code === 'DELIVERY_PENDING';
+      setRecoveryPending(pending);
+      const display = pending
+        ? 'Für dieses Ziel besteht ein unterbrochener Export. Schließe ihn ab oder rolle ihn zurück.'
+        : msg;
+      setError(display);
       setPhase('ready');
-      notify(`Export fehlgeschlagen: ${msg}`, 'error');
+      notify(`Export fehlgeschlagen: ${display}`, 'error');
     }
   }, [studio, preview, target, workTarget, acceptedIds, kind, mode, notify, zipName, managedAck]);
+
+  // Eine unterbrochene Lieferung wird nur auf ausdrueckliche Entscheidung
+  // abgeschlossen oder zurueckgerollt. Das Ziel und (bei verwalteten Zielen)
+  // das Arbeitsverzeichnis muessen dieselben wie beim unterbrochenen Lauf sein.
+  const runRecovery = useCallback(async (action: 'finish' | 'rollback') => {
+    if (!studio || !target || recoveryBusy) return;
+    if (kind === 'managed' && !workTarget) {
+      setError('Arbeitsverzeichnis für verwaltetes Ziel fehlt.');
+      return;
+    }
+    setRecoveryBusy(true);
+    setError(null);
+    try {
+      const mutation_token = await newMutationToken();
+      const params: Record<string, unknown> = {
+        target_token: target.token,
+        kind,
+        action,
+        mutation_token,
+      };
+      if (kind === 'managed' && workTarget) params.work_token = workTarget.token;
+      const res = (await studio.call('export.recover', params)) as RecoveryResult;
+      invalidatePreview();
+      setRecoveryPending(false);
+      if (res.status === 'invalid') {
+        setRecoveryPending(true);
+        setError('Der unterbrochene Export konnte nicht automatisch aufgelöst werden. Es wurde nichts verändert; prüfe die Dateien im Ziel und im Arbeitsverzeichnis.');
+      } else if (res.recovered && res.action === 'finish') {
+        const entries = res.entries ?? 0;
+        setRecoveryInfo(`Unterbrochener Export abgeschlossen (${entries} ${entries === 1 ? 'Eintrag' : 'Einträge'}). Für einen weiteren Export die Vorschau erneuern.`);
+      } else if (res.recovered && res.action === 'rollback') {
+        setRecoveryInfo('Unterbrochener Export zurückgerollt. Für einen weiteren Export die Vorschau erneuern.');
+      } else if (res.status === 'no_changes') {
+        setRecoveryInfo('Kein unterbrochener Export mehr vorhanden. Für einen weiteren Export die Vorschau erneuern.');
+      } else {
+        setRecoveryPending(true);
+        setError('Der unterbrochene Export wurde nicht aufgelöst. Es wurde nichts verändert.');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Wiederherstellung fehlgeschlagen';
+      setError(`Wiederherstellung fehlgeschlagen: ${msg}`);
+      notify(`Wiederherstellung fehlgeschlagen: ${msg}`, 'error');
+    } finally {
+      setRecoveryBusy(false);
+    }
+  }, [studio, target, workTarget, kind, recoveryBusy, invalidatePreview, notify]);
 
   return (
     <div className="modal-backdrop" role="presentation" onClick={(e) => {
@@ -240,7 +319,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
               <span className="seg">
                 <button
                   type="button"
-                  disabled={phase === 'exporting'}
+                  disabled={controlsLocked}
                   className={`seg__btn ${kind === 'folder' ? 'is-active' : ''}`}
                   onClick={() => {
                     setKind('folder');
@@ -251,7 +330,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
                 </button>
                 <button
                   type="button"
-                  disabled={phase === 'exporting'}
+                  disabled={controlsLocked}
                   className={`seg__btn ${kind === 'zip' ? 'is-active' : ''}`}
                   onClick={() => {
                     setKind('zip');
@@ -262,7 +341,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
                 </button>
                 <button
                   type="button"
-                  disabled={phase === 'exporting'}
+                  disabled={controlsLocked}
                   className={`seg__btn ${kind === 'managed' ? 'is-active' : ''}`}
                   onClick={() => {
                     setKind('managed');
@@ -278,7 +357,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
               <span className="seg">
                 <button
                   type="button"
-                  disabled={phase === 'exporting'}
+                  disabled={controlsLocked}
                   className={`seg__btn ${mode === 'full' ? 'is-active' : ''}`}
                   onClick={() => {
                     setMode('full');
@@ -289,7 +368,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
                 </button>
                 <button
                   type="button"
-                  disabled={phase === 'exporting'}
+                  disabled={controlsLocked}
                   className={`seg__btn ${mode === 'delta' ? 'is-active' : ''}`}
                   onClick={() => {
                     setMode('delta');
@@ -308,7 +387,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
               <span className="field__path" title={target?.names.join(', ') ?? ''}>
                 {target ? target.names.join(', ') || '—' : 'Noch nicht gewählt'}
               </span>
-              <button type="button" className="btn btn--sm" onClick={() => void chooseTarget('target')} disabled={phase === 'exporting'}>
+              <button type="button" className="btn btn--sm" onClick={() => void chooseTarget('target')} disabled={controlsLocked}>
                 <Icon name="folder" size={12} />
                 Ziel wählen
               </button>
@@ -327,7 +406,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
                     setZipName(e.target.value);
                     invalidatePreview();
                   }}
-                  disabled={phase === 'exporting'}
+                  disabled={controlsLocked}
                   aria-label="ZIP-Dateiname"
                 />
               </div>
@@ -346,7 +425,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
                 <span className="field__path" title={workTarget?.names.join(', ') ?? ''}>
                   {workTarget ? workTarget.names.join(', ') || '—' : 'Noch nicht gewählt'}
                 </span>
-                <button type="button" className="btn btn--sm" onClick={() => void chooseTarget('work')} disabled={phase === 'exporting'}>
+                <button type="button" className="btn btn--sm" onClick={() => void chooseTarget('work')} disabled={controlsLocked}>
                   <Icon name="folder" size={12} />
                   Arbeitsverzeichnis wählen
                 </button>
@@ -437,6 +516,45 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
             </div>
           ) : null}
 
+          {recoveryPending ? (
+            <div className="inline-warn" role="note">
+              <span className="field__label">Unterbrochener Export</span>
+              <p>
+                Für dieses Ziel besteht ein unterbrochener Export. <strong>Abschließen</strong> übernimmt
+                einen gültigen veröffentlichten Stand, <strong>Zurückrollen</strong> verwirft den
+                unterbrochenen Lauf. Danach ist eine neue Vorschau nötig.
+                {kind === 'managed'
+                  ? ' Ziel und Arbeitsverzeichnis müssen mit dem unterbrochenen Lauf übereinstimmen.'
+                  : ''}
+              </p>
+              <div className="field__row">
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => void runRecovery('finish')}
+                  disabled={recoveryBusy}
+                >
+                  <Icon name="check" size={12} /> Unterbrochenen Export abschließen
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  onClick={() => void runRecovery('rollback')}
+                  disabled={recoveryBusy}
+                >
+                  <Icon name="refresh" size={12} /> Unterbrochenen Export zurückrollen
+                </button>
+              </div>
+            </div>
+          ) : null}
+
+          {recoveryInfo ? (
+            <div className="inline-success" role="status">
+              <Icon name="check" size={14} />
+              <span>{recoveryInfo}</span>
+            </div>
+          ) : null}
+
           {phase === 'done' && result ? (
             <div className="inline-success" role="status">
               <Icon name="check" size={14} />
@@ -462,7 +580,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
             disabled={
               !target || !managedReady || !acceptedIds.length || acceptedOverLimit
               || (kind === 'zip' && !zipNameValid)
-              || phase === 'previewing' || phase === 'exporting'
+              || phase === 'previewing' || phase === 'exporting' || recoveryBusy
             }
           >
             Vorschau
@@ -471,7 +589,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
             type="button"
             className="btn btn--accent"
             onClick={() => void runStart()}
-            disabled={phase !== 'ready' || !preview || (kind === 'managed' && !managedAck)}
+            disabled={phase !== 'ready' || !preview || (kind === 'managed' && !managedAck) || recoveryBusy}
             data-testid="confirm-export"
           >
             Export bestätigen
