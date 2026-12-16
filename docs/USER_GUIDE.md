@@ -234,8 +234,11 @@ Im Exportfenster legst du Zieltyp und Modus fest.
   identisch sein.
 
 Als Modus stehen **Voll** und **Delta** bereit. Delta schreibt nur, was sich seit dem letzten
-Export geändert hat. Bei einem verwalteten Ziel erscheint eine Liste mit Hinweisen, die vor
-dem Export bestätigt werden muss. Fremde Dateien werden weder übernommen noch überschrieben.
+Export geändert hat. **Voll** erzeugt bei Ordnern und ZIP einen vollständigen neuen Lauf mit
+allen ausgewählten Varianten, auch wenn sie unverändert sind. Bei einem verwalteten Ziel
+bleiben unveränderte Dateien an ihrem Platz; ein Lauf ohne Änderungen meldet das. Bei einem
+verwalteten Ziel erscheint eine Liste mit Hinweisen, die vor dem Export bestätigt werden muss.
+Fremde Dateien werden weder übernommen noch überschrieben.
 
 Der Ablauf ist immer derselbe.
 

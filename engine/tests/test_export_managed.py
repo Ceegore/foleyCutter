@@ -47,22 +47,23 @@ class TestManagedExport(_Base):
         work.mkdir()
         return target, work
 
-    def _preview(self, cid: str, target: Path, work: Path) -> dict:
+    def _preview(self, cid: str, target: Path, work: Path, *, mode: str = "delta") -> dict:
         return delivery.handle(self.project, self.tools, "export.preview", {
             "candidate_ids": [cid],
             "target": str(target),
             "work_root": str(work),
             "kind": "managed",
-            "mode": "delta",
+            "mode": mode,
         })
 
-    def _start(self, cid: str, target: Path, work: Path, phash: str) -> dict:
+    def _start(self, cid: str, target: Path, work: Path, phash: str,
+               *, mode: str = "delta") -> dict:
         return delivery.handle(self.project, self.tools, "export.start", {
             "candidate_ids": [cid],
             "target": str(target),
             "work_root": str(work),
             "kind": "managed",
-            "mode": "delta",
+            "mode": mode,
             "preview_hash": phash,
             "mutation_token": "exp-" + uuid.uuid4().hex,
         })
@@ -111,6 +112,23 @@ class TestManagedExport(_Base):
         self.assertEqual(res2["status"], "no_changes")
         self.assertEqual(sha256_file(live_audio), item["audio_sha256"])
         self.assertEqual(sha256_file(live_side), item["sidecar_sha256"])
+
+    def test_full_without_changes_is_allowed(self) -> None:
+        dto = self._accepted()
+        cid = dto["candidate_id"]
+        target, work = self._roots("full-nochanges")
+        pv = self._preview(cid, target, work, mode="full")
+        self.assertEqual(pv["count"], 1, pv)
+        first = self._start(cid, target, work, pv["preview_hash"], mode="full")
+        self.assertTrue(first["verified"], first)
+        # Ein erneuter bewusst vollstaendiger Managed-Export darf ohne
+        # Aenderungen nicht als Fehler enden; der Bestand bleibt unveraendert.
+        pv2 = self._preview(cid, target, work, mode="full")
+        self.assertEqual(pv2["count"], 0, pv2)
+        self.assertEqual(pv2["unchanged_count"], 1, pv2)
+        again = self._start(cid, target, work, pv2["preview_hash"], mode="full")
+        self.assertTrue(again["verified"], again)
+        self.assertEqual(again["status"], "no_changes", again)
 
     def test_foreign_bytes_block_preview(self) -> None:
         dto = self._accepted()

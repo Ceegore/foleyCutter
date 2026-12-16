@@ -201,6 +201,42 @@ class TestExportPipeline(_Base):
         self.assertIsNone(out["run_id"])
         self.assertEqual(out["entries"], 0)
 
+    def test_full_export_after_baseline_is_complete(self) -> None:
+        """Ein Voll-Export darf trotz Baseline alle Auswahl erneut liefern."""
+        first, first_dir, _run = self._export_folder(mode="full")
+        self.assertTrue(first["verified"])
+        self.assertTrue(first_dir.is_dir())
+        again = self._preview(kind="folder", mode="full")
+        self.assertEqual(again["count"], 1, again)
+        self.assertEqual(again["unchanged_count"], 0, again)
+        self.assertEqual(again["items"][0]["action"], "new", again)
+        second = self._start(again, kind="folder", mode="full")
+        self.assertTrue(second["verified"], second)
+        self.assertEqual(second["count"], 1)
+        self.assertNotEqual(second["name"], first["name"])
+        second_dir = self._target_dir / second["name"]
+        self.assertTrue(second_dir.is_dir())
+        self.assertTrue(first_dir.is_dir())
+        # Delta gegen die aktuelle Baseline bleibt ein No-op.
+        delta = self._preview(kind="folder", mode="delta")
+        self.assertEqual(delta["count"], 0, delta)
+        self.assertEqual(self._start(delta, kind="folder", mode="delta")["status"],
+                         "no_changes")
+
+    def test_full_zip_after_baseline_is_complete(self) -> None:
+        first, first_zip = self._export_zip(mode="full")
+        self.assertTrue(first["verified"])
+        self.assertTrue(first_zip.is_file())
+        again = self._preview(kind="zip", mode="full")
+        self.assertEqual(again["count"], 1, again)
+        self.assertEqual(again["unchanged_count"], 0, again)
+        self.assertEqual(again["items"][0]["action"], "new", again)
+        second = self._start(again, kind="zip", mode="full")
+        self.assertTrue(second["verified"], second)
+        self.assertEqual(second["count"], 1)
+        self.assertNotEqual(second["name"], first["name"])
+        self.assertTrue((self._target_dir / second["name"]).is_file())
+
     # -- tamper detection ---------------------------------------------------
 
     def test_tamper_audio_digest_detected(self) -> None:

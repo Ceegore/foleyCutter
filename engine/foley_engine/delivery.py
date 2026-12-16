@@ -708,12 +708,19 @@ def preview(p: Project, tools: dict, q: dict) -> dict:
     kind = args["kind"]
     mode = args["mode"]
 
-    if not ledger.schema_ready(p):
-        # First-ever preview: no ledger rows yet. This is allowed and yields
-        # an empty baseline. ``export.start`` will create the tables.
+    if mode == "full":
+        # Ein bewusst angefordeter Voll-Export erzeugt einen vollstaendigen
+        # neuen Lauf. Eine bestehende Baseline darf ihn weder auf "unchanged"
+        # reduzieren noch mit NOTHING_TO_EXPORT blockieren (Masterplan 12.4).
         baseline: dict[str, dict] = {}
         actual: dict[str, str] = {}
         target_id: str | None = None
+    elif not ledger.schema_ready(p):
+        # First-ever preview: no ledger rows yet. This is allowed and yields
+        # an empty baseline. ``export.start`` will create the tables.
+        baseline = {}
+        actual = {}
+        target_id = None
     else:
         token = _target_token(target)
         row = p.db.execute(
