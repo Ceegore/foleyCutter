@@ -1,0 +1,38 @@
+[e2e 2026-12-16T06:00:30.888Z] run {"root":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T06-00-30-692Z-07a7bec7","fixture":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T06-00-30-692Z-07a7bec7\\input\\Geräusche\\Unterordner\\foley-noise.mkv","folderMode":true,"multiMode":true}
+TAP version 13
+[e2e 2026-12-16T06:00:51.600Z] audio {"before":0,"after":0.103351,"duration":1,"playCalls":1}
+[e2e 2026-12-16T06:00:51.861Z] failure-body {"length":2147,"text":"Foley Sound Studio\nPROJEKT\nPROJEKT FD966A01\nAufträge\nStapel\nLoop\nProjekt schließen\nIMPORT\nDateien wählen…\nOrdner wählen…\nMedien hierher ziehen\noder „Dateien wählen…\" / „Ordner wählen…\" verwenden\nNur referenzieren statt kopieren\nStandard: Datei wird in das Projekt kopiert und verifiziert.\nVor dem Import Vorschau anzeigen\nZeigt Anzahl, Größe, Duplikate und Fehler je Quelle.\n17 Quellen importiert\nQUELLEN\n17\nfoley-noise-01.mkv\n2ch · 1.00s\nfoley-noise-02.mkv\n2ch · 1.00s\nfoley-noise-03.mkv\n2ch · 1.00s\nfoley-noise-04.mkv\n2ch · 1.00s\nfoley-noise-05.mkv\n2ch · 1.00s\nfoley-noise-06.mkv\n2ch · 1.00s\nfoley-noise-07.mkv\n2ch · 1.00s\nfoley-noise-08.mkv\n2ch · 1.00s\nfoley-noise-09.mkv\n2ch · 1.00s\nfoley-noise-10.mkv\n2ch · 1.00s\nfoley-noise-11.mkv\n2ch · 1.00s\nfoley-noise-12.mkv\n2ch · 1.00s\nfoley-noise-13.mkv\n2ch · 1.00s\nfoley-noise-14.mkv\n2ch · 1.00s\nfoley-noise-15.mkv\n2ch · 1.00s\nfoley-noise-16.mkv\n2ch · 1.00s\nfoley-noise.mkv\n2ch · 1.00s\nFOLEY-NOISE-01.MKV\n48000 HZ\nPOSITION\n00:00:00.168\nSTART\n00:00:00.000\nENDE\n00:00:01.000\nLÄNGE\n00:00:01.000\n−\n+\nGesamt\nAuswahl aufheben\nAuf letzte Variante\nZiehen = Bereich wählen · Kante = Start/Ende · Doppelklick = Marker\nSTART (FRAME)\nENDE (EXKLUSIV)\nPRÄFIX\nBASISNAME\nVariante rendern\n▸\nFormat & Render\nWAV24 · 48 kHz · native Kanäle\nVorschläge\nQuelle hören\nVariante "}
+[e2e 2026-12-16T06:00:51.863Z] failure-pageerrors {"list":[]}
+[e2e 2026-12-16T06:00:51.863Z] failure-steps {"steps":[{"name":"splash","outcome":"ok","at":"2026-12-16T06:00:43.340Z"},{"name":"project-create","outcome":"ok","at":"2026-12-16T06:00:43.421Z"},{"name":"01-start","outcome":"ok","at":"2026-12-16T06:00:43.653Z"},{"name":"multi-sources","outcome":"17","at":"2026-12-16T06:00:49.072Z"},{"name":"import-files","outcome":"ok","at":"2026-12-16T06:00:49.072Z"},{"name":"peaks","outcome":"ok","at":"2026-12-16T06:00:49.081Z"},{"name":"render-click","outcome":"ok","at":"2026-12-16T06:00:49.208Z"},{"name":"render","outcome":"ok","at":"2026-12-16T06:00:51.126Z"},{"name":"ack-count","outcome":"1","at":"2026-12-16T06:00:51.602Z"},{"name":"accept","outcome":"ok","at":"2026-12-16T06:00:51.707Z"}]}
+[e2e 2026-12-16T06:00:53.131Z] artefakte {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T06-00-30-692Z-07a7bec7","shots":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T06-00-30-692Z-07a7bec7\\shots","logs":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T06-00-30-692Z-07a7bec7\\logs","failure":"Export blockiert: keine akzeptierte Variante?\n\nfalse !== true\n","failureShot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T06-00-30-692Z-07a7bec7\\shots\\99-failure.png","steps":10,"pageErrorCount":0}
+# Subtest: produkt: UI-Kernpfad mit echter Wiedergabe und Export
+not ok 1 - produkt: UI-Kernpfad mit echter Wiedergabe und Export
+  ---
+  duration_ms: 22443.9979
+  type: 'test'
+  location: 'D:\\Projects\\FoleyCutter\\foley-sound-studio\\apps\\desktop\\tests\\product.e2e.mjs:140:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Export blockiert: keine akzeptierte Variante?
+    
+    false !== true
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: true
+  actual: false
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/tests/product.e2e.mjs:382:12)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 22454.5515

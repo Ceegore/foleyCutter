@@ -1,21 +1,21 @@
 {
  "schema_version": 1,
- "commit": "f1760fab90960f247933c9314e6f5d7b493b9d75",
+ "commit": "85da898ffecc04d83632b4ada52f28cfeec0c325",
  "package": {
-  "path": "out/Studio-Windows-x64-20261216-063542/manifest.json",
-  "sha256": "d7934d7f3c68f150ace075caa1041dd474de31fdec463d13973b6c49b5d38eef"
+  "path": "out/Studio-Windows-x64-20261216-065921/manifest.json",
+  "sha256": "068ba35b050d948ab6c92c66de8f56fe6c0776a6cfb7ef71938f97f73fb6cdfa"
  },
  "mode": "review_first",
  "tests": {
   "T01": {
    "status": "pass",
-   "commit": "f1760fab90960f247933c9314e6f5d7b493b9d75",
-   "package_sha256": "d7934d7f3c68f150ace075caa1041dd474de31fdec463d13973b6c49b5d38eef",
+   "commit": "85da898ffecc04d83632b4ada52f28cfeec0c325",
+   "package_sha256": "068ba35b050d948ab6c92c66de8f56fe6c0776a6cfb7ef71938f97f73fb6cdfa",
    "scope": "product",
    "evidence": [
     {
-     "path": "docs/evidence/target-f1760fa.txt",
-     "sha256": "b200040d923ef0d242e08e0d52cbeda275976c70cba52f285bc9a660b47024e9"
+     "path": "docs/evidence/target-85da898.txt",
+     "sha256": "0f7d75e99d74780eb7fd059a58640d6ceabefa744b3439b564f3fbec06c053fa"
     }
    ],
    "reason": "Nur 101 identische Kopien als Import- und Dedupefall. Reimport geprüft."
@@ -166,13 +166,13 @@
   },
   "T13": {
    "status": "pass",
-   "commit": "f1760fab90960f247933c9314e6f5d7b493b9d75",
-   "package_sha256": "d7934d7f3c68f150ace075caa1041dd474de31fdec463d13973b6c49b5d38eef",
+   "commit": "85da898ffecc04d83632b4ada52f28cfeec0c325",
+   "package_sha256": "068ba35b050d948ab6c92c66de8f56fe6c0776a6cfb7ef71938f97f73fb6cdfa",
    "scope": "product",
    "evidence": [
     {
-     "path": "docs/evidence/target-f1760fa.txt",
-     "sha256": "b200040d923ef0d242e08e0d52cbeda275976c70cba52f285bc9a660b47024e9"
+     "path": "docs/evidence/target-85da898.txt",
+     "sha256": "0f7d75e99d74780eb7fd059a58640d6ceabefa744b3439b564f3fbec06c053fa"
     }
    ],
    "reason": "Nur synthetische Signale. Reale Medien nicht geprüft."
@@ -475,24 +475,24 @@
   },
   "T51": {
    "status": "pass",
-   "commit": "f1760fab90960f247933c9314e6f5d7b493b9d75",
-   "package_sha256": "d7934d7f3c68f150ace075caa1041dd474de31fdec463d13973b6c49b5d38eef",
+   "commit": "85da898ffecc04d83632b4ada52f28cfeec0c325",
+   "package_sha256": "068ba35b050d948ab6c92c66de8f56fe6c0776a6cfb7ef71938f97f73fb6cdfa",
    "scope": "product",
    "evidence": [
     {
-     "path": "docs/evidence/studio-f1760fa-verify.json",
-     "sha256": "f661b88a87ca5bd4b54b40914b33e7fe2c33d58cd415a42d2f222c63f8379471"
+     "path": "docs/evidence/studio-85da898-verify.json",
+     "sha256": "df135fed44fef907197df3a88bfdd4cead12c417c88843752ae8047fffdaf691"
     },
     {
-     "path": "docs/evidence/reject-f1760fa-verify.json",
+     "path": "docs/evidence/reject-85da898-verify.json",
      "sha256": "e38ca47bfa6096b9870e8006f18163a1cb428415d5d5b05d0a7cd7bee02d8cb7"
     },
     {
-     "path": "docs/evidence/wal-f1760fa.txt",
-     "sha256": "6c6a7f4d8cdd113b06093b374a58dcc565c27b8af4415bdb88d53855144c378a"
+     "path": "docs/evidence/wal-85da898.txt",
+     "sha256": "87396f2d44b6081c54ab403159d86ccf45e135d864a798e34b228315001ca449"
     }
    ],
-   "reason": "Lokale Prüfung der installierten SQLite 3.53.1 auf Windows 11 Pro x64 Build 26200 vom 2026-12-16 mit Quell-ID c88b22011a54b4f6fbd149e9f8e4de77658ce58143a1af0e3785e4e6475127e9, passend zu https://sqlite.org/releaselog/3_53_1.html, und WAL-Reset-Fix ab 3.51.3 laut https://sqlite.org/wal.html. Private Installation unter D:\\Projects\\FoleyCutter\\Studio-Test-20261216-063542 gemäß out/Studio-Windows-x64-20261216-063542/manifest.json. Gegenprobe reject-f1760fa mit älterem lokalem Python und echtem Digest endet mit Exitcode 2 und Problem SQLITE_WAL_FIX_NOT_EVIDENCED (version=3.49.1), alle anderen Binaries identisch. Keine Verteilung und keine Gates freigegeben."
+   "reason": "Lokale Prüfung der installierten SQLite 3.53.1 auf Windows 11 Pro x64 Build 26200 vom 2026-12-16 mit Quell-ID c88b22011a54b4f6fbd149e9f8e4de77658ce58143a1af0e3785e4e6475127e9, passend zu https://sqlite.org/releaselog/3_53_1.html, und WAL-Reset-Fix ab 3.51.3 laut https://sqlite.org/wal.html. Private Installation unter D:\\Projects\\FoleyCutter\\Studio-Test-20261216-065921 gemäß out/Studio-Windows-x64-20261216-065921/manifest.json. Gegenprobe reject-85da898 mit älterem lokalem Python und echtem Digest endet mit Exitcode 2 und Problem SQLITE_WAL_FIX_NOT_EVIDENCED (version=3.49.1), alle anderen Binaries identisch. Keine Verteilung und keine Gates freigegeben."
   },
   "T52": {
    "status": "not_run",
@@ -544,13 +544,13 @@
   },
   "T58": {
    "status": "pass",
-   "commit": "f1760fab90960f247933c9314e6f5d7b493b9d75",
-   "package_sha256": "d7934d7f3c68f150ace075caa1041dd474de31fdec463d13973b6c49b5d38eef",
+   "commit": "85da898ffecc04d83632b4ada52f28cfeec0c325",
+   "package_sha256": "068ba35b050d948ab6c92c66de8f56fe6c0776a6cfb7ef71938f97f73fb6cdfa",
    "scope": "product",
    "evidence": [
     {
-     "path": "docs/evidence/target-f1760fa.txt",
-     "sha256": "b200040d923ef0d242e08e0d52cbeda275976c70cba52f285bc9a660b47024e9"
+     "path": "docs/evidence/target-85da898.txt",
+     "sha256": "0f7d75e99d74780eb7fd059a58640d6ceabefa744b3439b564f3fbec06c053fa"
     }
    ],
    "reason": "Nur synthetische Ein-, Zwei- und wenige Framefälle. Reale Medien nicht geprüft."
@@ -919,24 +919,24 @@
   },
   "sqlite_runtime_fix": {
    "status": "pass",
-   "commit": "f1760fab90960f247933c9314e6f5d7b493b9d75",
-   "package_sha256": "d7934d7f3c68f150ace075caa1041dd474de31fdec463d13973b6c49b5d38eef",
+   "commit": "85da898ffecc04d83632b4ada52f28cfeec0c325",
+   "package_sha256": "068ba35b050d948ab6c92c66de8f56fe6c0776a6cfb7ef71938f97f73fb6cdfa",
    "scope": "product",
    "evidence": [
     {
-     "path": "docs/evidence/studio-f1760fa-verify.json",
-     "sha256": "f661b88a87ca5bd4b54b40914b33e7fe2c33d58cd415a42d2f222c63f8379471"
+     "path": "docs/evidence/studio-85da898-verify.json",
+     "sha256": "df135fed44fef907197df3a88bfdd4cead12c417c88843752ae8047fffdaf691"
     },
     {
-     "path": "docs/evidence/reject-f1760fa-verify.json",
+     "path": "docs/evidence/reject-85da898-verify.json",
      "sha256": "e38ca47bfa6096b9870e8006f18163a1cb428415d5d5b05d0a7cd7bee02d8cb7"
     },
     {
-     "path": "docs/evidence/wal-f1760fa.txt",
-     "sha256": "6c6a7f4d8cdd113b06093b374a58dcc565c27b8af4415bdb88d53855144c378a"
+     "path": "docs/evidence/wal-85da898.txt",
+     "sha256": "87396f2d44b6081c54ab403159d86ccf45e135d864a798e34b228315001ca449"
     }
    ],
-   "reason": "Lokale Prüfung der installierten SQLite 3.53.1 auf Windows 11 Pro x64 Build 26200 vom 2026-12-16 mit Quell-ID c88b22011a54b4f6fbd149e9f8e4de77658ce58143a1af0e3785e4e6475127e9, passend zu https://sqlite.org/releaselog/3_53_1.html, und WAL-Reset-Fix ab 3.51.3 laut https://sqlite.org/wal.html. Private Installation unter D:\\Projects\\FoleyCutter\\Studio-Test-20261216-063542 gemäß out/Studio-Windows-x64-20261216-063542/manifest.json. Gegenprobe reject-f1760fa mit älterem lokalem Python und echtem Digest endet mit Exitcode 2 und Problem SQLITE_WAL_FIX_NOT_EVIDENCED (version=3.49.1), alle anderen Binaries identisch. Keine Verteilung und keine Gates freigegeben."
+   "reason": "Lokale Prüfung der installierten SQLite 3.53.1 auf Windows 11 Pro x64 Build 26200 vom 2026-12-16 mit Quell-ID c88b22011a54b4f6fbd149e9f8e4de77658ce58143a1af0e3785e4e6475127e9, passend zu https://sqlite.org/releaselog/3_53_1.html, und WAL-Reset-Fix ab 3.51.3 laut https://sqlite.org/wal.html. Private Installation unter D:\\Projects\\FoleyCutter\\Studio-Test-20261216-065921 gemäß out/Studio-Windows-x64-20261216-065921/manifest.json. Gegenprobe reject-85da898 mit älterem lokalem Python und echtem Digest endet mit Exitcode 2 und Problem SQLITE_WAL_FIX_NOT_EVIDENCED (version=3.49.1), alle anderen Binaries identisch. Keine Verteilung und keine Gates freigegeben."
   },
   "user_guide": {
    "status": "not_run",
