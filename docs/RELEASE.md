@@ -1,6 +1,6 @@
 # Release-Status – Foley Sound Studio
 
-**Kein Release.** Kein Gate bestanden, keine Karte done, keine Freigabe. Stand 2026-12-16, Laufzeit-Commit `1ddc5398dea1f85b91e730402f6178f2afe1fb92`, Windows 11 Pro x64 Build 26200, Einzelmaschine, keine frische VM.
+**Kein Release.** Kein Gate bestanden, keine Karte done, keine Freigabe. Stand 2026-12-16, Laufzeit-Commit `9d08883b2e4f5c9b74c4fca4cfe13a14a088d1d1`, Windows 11 Pro x64 Build 26200, Einzelmaschine, keine frische VM.
 **P0a in_progress**; alle übrigen Karten sind durch das P0a-Gate blocked. Implementierter Code ist kein Kartenabschluss.
 
 ## Gate-Matrix (nicht bestanden)
@@ -14,27 +14,27 @@
 | G5 | Paket, Security, Windows, Lizenzen, Performance, Regression | braucht G0, G1, G3 plus Performance- und Lizenznachweise |
 
 ## Fortschritt
-- **4 bestandene Kriterien:** T01 (101 identische Kopien, verschachtelter Ordner, Reimport), T13 und T58 (synthetisch, Frame-Ebene), T51 (installiertes SQLite 3.53.1, offizielle Source-ID bestätigt) ([target-1ddc539.txt](evidence/target-1ddc539.txt), [studio-1ddc539-verify.json](evidence/studio-1ddc539-verify.json), [wal-1ddc539.txt](evidence/wal-1ddc539.txt)).
-- **Doctor-Ablehnungen:** SQLite 3.49.1 ([reject-1ddc539-verify.json](evidence/reject-1ddc539-verify.json)); Runtime lehnt 3.51.1 und 3.51.2 in beiden Pfaden ab ([wal-1ddc539.txt](evidence/wal-1ddc539.txt)).
+- **4 bestandene Kriterien:** T01 (101 identische Kopien, verschachtelter Ordner, Reimport), T13 und T58 (synthetisch, Frame-Ebene), T51 (installiertes SQLite 3.53.1, offizielle Source-ID bestätigt) ([target-9d08883.txt](evidence/target-9d08883.txt), [studio-9d08883-verify.json](evidence/studio-9d08883-verify.json), [wal-9d08883.txt](evidence/wal-9d08883.txt)).
+- **Doctor-Ablehnungen:** SQLite 3.49.1 ([reject-9d08883-verify.json](evidence/reject-9d08883-verify.json)); Runtime lehnt 3.51.1 und 3.51.2 in beiden Pfaden ab ([wal-9d08883.txt](evidence/wal-9d08883.txt)).
 - **5 blocked:** T19, T46, T47, T49, T74. **97 not_run** ohne vollständigen Nachweis ([acceptance.json](acceptance.json)).
-- **Fehlerkorrekturen:** B01–B64 am Quellstand behoben, mit Regressionstests; Details im [Projektstand](../../PROJEKTSTAND.md). Neu in dieser Runde: B64, Request-Vorschau blieb nach erfolgreichem Commit mit altem Kataloghash aktiv.
-- **Desktop:** 32/32 Node-Tests, Typprüfung und Build grün ([desktop-1ddc539.txt](evidence/desktop-1ddc539.txt)).
-- **Python gesamt:** 240 bestanden, 4 übersprungen; 244 gesammelt ([full-1ddc539.txt](evidence/full-1ddc539.txt)).
-- **Quell- und Skalen-E2E:** technisch bestanden; der Produkt-E2E umfasst 35 Schritte und prüft zusätzlich die Request-Vorschau-Invalidierung nach einem Commit; 500er-UI-Lauf p50 283 ms/p95 506 ms unter erhöhter Last ([e2e-source-1ddc539.txt](evidence/e2e-source-1ddc539.txt), [scale500-1ddc539.txt](evidence/scale500-1ddc539.txt)).
-- **UI-Zusatzproben:** 201er-Review-/Requests-Probe und Request-Commit-Probe bestanden; vor dem Fix blieb die Vorschau nach Commit aktiv, nach dem Fix ist sie leer und der Button deaktiviert ([ui-review-requests-1ddc539.json](evidence/ui-review-requests-1ddc539.json), [Fehlerprobe](evidence/ui-request-commit-stale-before-1ddc539.txt), [Nachprobe](evidence/ui-request-commit-stale-after-1ddc539.txt)).
+- **Fehlerkorrekturen:** B01–B65 am Quellstand behoben, mit Regressionstests; Details im [Projektstand](../../PROJEKTSTAND.md). Neu in dieser Runde: B65, fehlgeschlagenes Projekt-Schließen wurde als Erfolg gemeldet.
+- **Desktop:** 32/32 Node-Tests, Typprüfung und Build grün ([desktop-9d08883.txt](evidence/desktop-9d08883.txt)).
+- **Python gesamt:** 240 bestanden, 4 übersprungen; 244 gesammelt ([full-9d08883.txt](evidence/full-9d08883.txt)).
+- **Quell- und Skalen-E2E:** technisch bestanden; der Produkt-E2E umfasst 35 Schritte; 500er-UI-Lauf p50 114 ms/p95 291 ms ([e2e-source-9d08883.txt](evidence/e2e-source-9d08883.txt), [scale500-9d08883.txt](evidence/scale500-9d08883.txt)).
+- **UI-Zusatzproben:** 201er-Review-/Requests-Probe und Close-Failure-Probe bestanden; vor dem Fix Fehler- und Erfolgsmeldung samt Startbildschirm, nach dem Fix bleibt die Projektansicht geöffnet ([ui-review-requests-9d08883.json](evidence/ui-review-requests-9d08883.json), [Fehlerprobe](evidence/ui-close-failure-before-9d08883.txt), [Nachprobe](evidence/ui-close-failure-after-9d08883.txt)).
 
 ## Nachweise (Entwicklung, kein Release)
-- Ziel-Suite Exit 0, 28 passed ([target-1ddc539.txt](evidence/target-1ddc539.txt)); vollständige Suite nur in [QA.md](QA.md), nicht als Releasebeleg.
-- Paket `out/Studio-Windows-x64-20261216-103311`: Manifest-SHA256 `52cd3d49cf0c6ba873e794f1860e3128e85456635393c2e85452da5c65182f70`, 5480 Dateien inkl. Manifest und Installer, 1169125730 Bytes, 5 Tool-Hashes geprüft ([package-1ddc539.txt](evidence/package-1ddc539.txt)).
-- Neue private Testinstallation `../Studio-Test-20261216-103311` ([install-1ddc539.txt](evidence/install-1ddc539.txt)); die r2-Installation `../Foley Sound Studio` und die früheren Entwicklungsbuilds bleiben unverändert.
-- Verifikation des installierten Exports Exit 0, `status ok` ([verify-1ddc539.txt](evidence/verify-1ddc539.txt)); Doctor Exit 0, `approved false`; Negativfall Exit 2.
-- Installierter E2E Exit 0, 1 Test, 35 Schritte ([installed-1ddc539.txt](evidence/installed-1ddc539.txt)). Kein Hörtest.
-- Installierter 201-Varianten-Export Exit 0, Vorschau 118,17 s, Export 234,57 s, 201 WAVs rekursiv ([Bericht](evidence/ui-export201-installed-1ddc539.json)). Das belegt die 15-Minuten-Grenze aus B28 auf diesem Build; es bleibt ein synchroner Aufruf ohne Fortschrittskanal.
+- Ziel-Suite Exit 0, 28 passed ([target-9d08883.txt](evidence/target-9d08883.txt)); vollständige Suite nur in [QA.md](QA.md), nicht als Releasebeleg.
+- Paket `out/Studio-Windows-x64-20261216-110549`: Manifest-SHA256 `8002ce97f863bdacf64f7ffe4d34a534f8a8f3b1d86b40245cfd949d04d3fd0b`, 5480 Dateien inkl. Manifest und Installer, 1169125759 Bytes, 5 Tool-Hashes geprüft ([package-9d08883.txt](evidence/package-9d08883.txt)).
+- Neue private Testinstallation `../Studio-Test-20261216-110549` ([install-9d08883.txt](evidence/install-9d08883.txt)); die r2-Installation `../Foley Sound Studio` und die früheren Entwicklungsbuilds bleiben unverändert.
+- Verifikation des installierten Exports Exit 0, `status ok` ([verify-9d08883.txt](evidence/verify-9d08883.txt)); Doctor Exit 0, `approved false`; Negativfall Exit 2.
+- Installierter E2E Exit 0, 1 Test, 35 Schritte ([installed-9d08883.txt](evidence/installed-9d08883.txt)). Kein Hörtest.
+- Installierter 201-Varianten-Export Exit 0, Vorschau 180,68 s, Export 240,66 s, 201 WAVs rekursiv ([Bericht](evidence/ui-export201-installed-9d08883.json)). Das belegt die 15-Minuten-Grenze aus B28 auf diesem Build; es bleibt ein synchroner Aufruf ohne Fortschrittskanal.
 - Benchmark: keine vollständige 100/500-Gesamtmessung; nur der UI-Skalenlauf und frühere kleine synthetische Messungen.
-- Release-Check des Kits: Exit 2 erwartet, 109 offene Nachweise (99 Tests und 10 zusätzliche Prüfungen), zurückgestellt T19, T46, T47 ([release-check-1ddc539.json](evidence/release-check-1ddc539.json)).
+- Release-Check des Kits: Exit 2 erwartet, 109 offene Nachweise (99 Tests und 10 zusätzliche Prüfungen), zurückgestellt T19, T46, T47 ([release-check-9d08883.json](evidence/release-check-9d08883.json)).
 
 ## Offene Lücken
-1. P0a offen: Lizenzinventar und Paketentscheidung `approved false` ([inventory-1ddc539.txt](evidence/inventory-1ddc539.txt)), Abschluss in [decisions.md](decisions.md).
+1. P0a offen: Lizenzinventar und Paketentscheidung `approved false` ([inventory-9d08883.txt](evidence/inventory-9d08883.txt)), Abschluss in [decisions.md](decisions.md).
 2. Formale P0/P1-Abnahme für G0 fehlt; G1 und G3 offen.
 3. Vom Nutzer zurückgestellt: Hörtest, G2-Korpus, G4-Modell.
 4. 97 not_run, 5 blocked; keine Clean-Windows- und Offline-Prüfung.

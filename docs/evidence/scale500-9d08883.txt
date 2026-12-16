@@ -1,0 +1,37 @@
+TAP version 13
+[scale 2026-12-16T10:13:36.122Z] page-latency {"iter":1,"ms":208,"page":2}
+[scale 2026-12-16T10:13:36.488Z] page-latency {"iter":2,"ms":327,"page":3}
+[scale 2026-12-16T10:13:36.719Z] page-latency {"iter":3,"ms":190,"page":4}
+[scale 2026-12-16T10:13:36.836Z] page-latency {"iter":4,"ms":75,"page":5}
+[scale 2026-12-16T10:13:36.997Z] page-latency {"iter":5,"ms":141,"page":6}
+[scale 2026-12-16T10:13:37.096Z] page-latency {"iter":6,"ms":78,"page":7}
+[scale 2026-12-16T10:13:37.252Z] page-latency {"iter":7,"ms":127,"page":8}
+[scale 2026-12-16T10:13:37.371Z] page-latency {"iter":8,"ms":91,"page":9}
+[scale 2026-12-16T10:13:37.502Z] page-latency {"iter":9,"ms":112,"page":10}
+[scale 2026-12-16T10:13:37.670Z] page-latency {"iter":10,"ms":133,"page":11}
+[scale 2026-12-16T10:13:37.787Z] page-latency {"iter":11,"ms":89,"page":12}
+[scale 2026-12-16T10:13:37.931Z] page-latency {"iter":12,"ms":107,"page":13}
+[scale 2026-12-16T10:13:38.069Z] page-latency {"iter":13,"ms":114,"page":14}
+[scale 2026-12-16T10:13:38.181Z] page-latency {"iter":14,"ms":95,"page":15}
+[scale 2026-12-16T10:13:38.314Z] page-latency {"iter":15,"ms":109,"page":16}
+[scale 2026-12-16T10:13:38.410Z] page-latency {"iter":16,"ms":79,"page":17}
+[scale 2026-12-16T10:13:38.725Z] page-latency {"iter":17,"ms":288,"page":18}
+[scale 2026-12-16T10:13:38.864Z] page-latency {"iter":18,"ms":119,"page":19}
+[scale 2026-12-16T10:13:39.028Z] page-latency {"iter":19,"ms":125,"page":20}
+[scale 2026-12-16T10:13:39.345Z] page-latency {"iter":20,"ms":291,"page":21}
+[scale 2026-12-16T10:13:52.798Z] summary {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\scale-load-dc393023dfb6-2026-12-16T10-13-13-650Z-b0ed0518","count":500,"p50":114,"p95":291,"failure":null}
+# Subtest: skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+ok 1 - skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+  ---
+  duration_ms: 39167.7
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 39183.7362

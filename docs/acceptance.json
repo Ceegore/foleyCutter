@@ -5,8 +5,8 @@
    "status": "pass",
    "phase": "P2a",
    "command": "$env:PYTHONPATH=\"$pwd/engine\"; .venv/Scripts/python -B -m pytest -p no:cacheprovider -o addopts=\"\" -q --tb=short engine/tests/test_scale.py engine/tests/test_pcm.py engine/tests/test_formats.py",
-   "report": "docs/evidence/target-1ddc539.txt",
-   "commit": "1ddc5398dea1f85b91e730402f6178f2afe1fb92",
+   "report": "docs/evidence/target-9d08883.txt",
+   "commit": "9d08883b2e4f5c9b74c4fca4cfe13a14a088d1d1",
    "environment": {
     "os": "Windows 11 Pro x64 Build 26200",
     "date": "2026-12-16"
@@ -14,8 +14,8 @@
    "reason": "Nur 101 identische Kopien als Import- und Dedupefall. Reimport geprüft.",
    "evidence": [
     {
-     "path": "docs/evidence/target-1ddc539.txt",
-     "sha256": "00d36d6a3377ccde29f20a43cc2dc99f0d4724b923970d9fee647147dcf7315c"
+     "path": "docs/evidence/target-9d08883.txt",
+     "sha256": "6d6285d4f1f1f5297a200694e88cce1629a7275e2a1cbc82d97a14a2d8ef7d11"
     }
    ]
   },
@@ -133,8 +133,8 @@
    "status": "pass",
    "phase": "P3c",
    "command": "$env:PYTHONPATH=\"$pwd/engine\"; .venv/Scripts/python -B -m pytest -p no:cacheprovider -o addopts=\"\" -q --tb=short engine/tests/test_scale.py engine/tests/test_pcm.py engine/tests/test_formats.py",
-   "report": "docs/evidence/target-1ddc539.txt",
-   "commit": "1ddc5398dea1f85b91e730402f6178f2afe1fb92",
+   "report": "docs/evidence/target-9d08883.txt",
+   "commit": "9d08883b2e4f5c9b74c4fca4cfe13a14a088d1d1",
    "environment": {
     "os": "Windows 11 Pro x64 Build 26200",
     "date": "2026-12-16"
@@ -142,8 +142,8 @@
    "reason": "Nur synthetische Signale. Reale Medien nicht geprüft.",
    "evidence": [
     {
-     "path": "docs/evidence/target-1ddc539.txt",
-     "sha256": "00d36d6a3377ccde29f20a43cc2dc99f0d4724b923970d9fee647147dcf7315c"
+     "path": "docs/evidence/target-9d08883.txt",
+     "sha256": "6d6285d4f1f1f5297a200694e88cce1629a7275e2a1cbc82d97a14a2d8ef7d11"
     }
    ]
   },
@@ -520,26 +520,26 @@
   "T51": {
    "status": "pass",
    "phase": "P0a",
-   "command": "pwsh -NoProfile -File scripts/doctor.ps1 -Config (Resolve-Path \"../Studio-Test-20261216-103311/.local/tools.json\").Path -Label studio-1ddc539 -NpmLock (Resolve-Path \"../Studio-Test-20261216-103311/package-lock.json\").Path ; pwsh -NoProfile -File scripts/doctor.ps1 -Config \"$pwd/.local/negative35.json\" -Label reject-1ddc539",
-   "report": "docs/evidence/studio-1ddc539-verify.json",
-   "commit": "1ddc5398dea1f85b91e730402f6178f2afe1fb92",
+   "command": "pwsh -NoProfile -File scripts/doctor.ps1 -Config (Resolve-Path \"../Studio-Test-20261216-110549/.local/tools.json\").Path -Label studio-9d08883 -NpmLock (Resolve-Path \"../Studio-Test-20261216-110549/package-lock.json\").Path ; pwsh -NoProfile -File scripts/doctor.ps1 -Config \"$pwd/.local/negative35.json\" -Label reject-9d08883",
+   "report": "docs/evidence/studio-9d08883-verify.json",
+   "commit": "9d08883b2e4f5c9b74c4fca4cfe13a14a088d1d1",
    "environment": {
     "os": "Windows 11 Pro x64 Build 26200",
     "date": "2026-12-16"
    },
-   "reason": "Lokale Prüfung der installierten SQLite 3.53.1 auf Windows 11 Pro x64 Build 26200 vom 2026-12-16 mit Quell-ID c88b22011a54b4f6fbd149e9f8e4de77658ce58143a1af0e3785e4e6475127e9, passend zu https://sqlite.org/releaselog/3_53_1.html, und WAL-Reset-Fix ab 3.51.3 laut https://sqlite.org/wal.html. Private Installation unter D:\\Projects\\FoleyCutter\\Studio-Test-20261216-103311 gemäß out/Studio-Windows-x64-20261216-103311/manifest.json. Gegenprobe reject-1ddc539 mit älterem lokalem Python und echtem Digest endet mit Exitcode 2 und Problem SQLITE_WAL_FIX_NOT_EVIDENCED (version=3.49.1), alle anderen Binaries identisch. Keine Verteilung und keine Gates freigegeben.",
+   "reason": "Lokale Prüfung der installierten SQLite 3.53.1 auf Windows 11 Pro x64 Build 26200 vom 2026-12-16 mit Quell-ID c88b22011a54b4f6fbd149e9f8e4de77658ce58143a1af0e3785e4e6475127e9, passend zu https://sqlite.org/releaselog/3_53_1.html, und WAL-Reset-Fix ab 3.51.3 laut https://sqlite.org/wal.html. Private Installation unter D:\\Projects\\FoleyCutter\\Studio-Test-20261216-110549 gemäß out/Studio-Windows-x64-20261216-110549/manifest.json. Gegenprobe reject-9d08883 mit älterem lokalem Python und echtem Digest endet mit Exitcode 2 und Problem SQLITE_WAL_FIX_NOT_EVIDENCED (version=3.49.1), alle anderen Binaries identisch. Keine Verteilung und keine Gates freigegeben.",
    "evidence": [
     {
-     "path": "docs/evidence/studio-1ddc539-verify.json",
-     "sha256": "7cbdf7fc9358f322dadb6132cb9095823078243297cc3a6d9560211338381327"
+     "path": "docs/evidence/studio-9d08883-verify.json",
+     "sha256": "a453768106d48f705d36d7f90c583a41bc222536d5cd3bc1a7da8438f3a92f6c"
     },
     {
-     "path": "docs/evidence/reject-1ddc539-verify.json",
+     "path": "docs/evidence/reject-9d08883-verify.json",
      "sha256": "e38ca47bfa6096b9870e8006f18163a1cb428415d5d5b05d0a7cd7bee02d8cb7"
     },
     {
-     "path": "docs/evidence/wal-1ddc539.txt",
-     "sha256": "d6677f79898461d39ead2a1582159e455cacdb8118a114c86eaabd73c1d17a50"
+     "path": "docs/evidence/wal-9d08883.txt",
+     "sha256": "2e0483b6fb83c1f758000f69517025ca67ea1d17011db894b45d481b9b230042"
     }
    ]
   },
@@ -607,8 +607,8 @@
    "status": "pass",
    "phase": "P3c",
    "command": "$env:PYTHONPATH=\"$pwd/engine\"; .venv/Scripts/python -B -m pytest -p no:cacheprovider -o addopts=\"\" -q --tb=short engine/tests/test_scale.py engine/tests/test_pcm.py engine/tests/test_formats.py",
-   "report": "docs/evidence/target-1ddc539.txt",
-   "commit": "1ddc5398dea1f85b91e730402f6178f2afe1fb92",
+   "report": "docs/evidence/target-9d08883.txt",
+   "commit": "9d08883b2e4f5c9b74c4fca4cfe13a14a088d1d1",
    "environment": {
     "os": "Windows 11 Pro x64 Build 26200",
     "date": "2026-12-16"
@@ -616,8 +616,8 @@
    "reason": "Nur synthetische Ein-, Zwei- und wenige Framefälle. Reale Medien nicht geprüft.",
    "evidence": [
     {
-     "path": "docs/evidence/target-1ddc539.txt",
-     "sha256": "00d36d6a3377ccde29f20a43cc2dc99f0d4724b923970d9fee647147dcf7315c"
+     "path": "docs/evidence/target-9d08883.txt",
+     "sha256": "6d6285d4f1f1f5297a200694e88cce1629a7275e2a1cbc82d97a14a2d8ef7d11"
     }
    ]
   },
