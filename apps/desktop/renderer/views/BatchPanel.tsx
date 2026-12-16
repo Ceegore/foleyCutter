@@ -529,11 +529,12 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
       status.state === 'queued' ||
       status.state === 'paused' ||
       status.state === 'pausing');
+  // Abgebrochene Stapel sind endgueltig; die Engine verweigert dafuer
+  // batch.retry (BATCH_STATE) und der Plan verbietet Retry von cancelled.
   const canRetry =
     status != null &&
     (status.state === 'interrupted' ||
       status.state === 'completed_with_issues' ||
-      status.state === 'cancelled' ||
       status.state === 'paused');
 
   const renderSourceLabel = (it: BatchStatusItem): string => {

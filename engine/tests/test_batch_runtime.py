@@ -495,6 +495,14 @@ def test_pause_and_cancel_transitions(project, tools, media, schemas) -> None:
     _assert_schema(schemas, "batch.list", listing)
     ids_present = {b["batch_id"] for b in listing["batches"]}
     assert created["batch_id"] in ids_present
+    # Ein abgebrochener Stapel ist endgueltig; ein Retry waere kein Wiederholen
+    # fehlgeschlagener Quellen, sondern ein Neustart eines stornierten Laufs.
+    with pytest.raises((ValueError, StoreError)) as retry_err:
+        batch.handle(project, tools, "batch.retry", {
+            "batch_id": created["batch_id"],
+            "mutation_token": "xr-" + uuid.uuid4().hex,
+        })
+    assert "BATCH_STATE" in str(retry_err.value)
 
 
 # ---------------------------------------------------------------------------

@@ -871,6 +871,38 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog per Escape geschlossen',
       });
       recordStep('escape-closes-dialog', 'ok');
+
+      // B54: Ein abgebrochener Stapel darf nicht ueber "Wiederholen" neu
+      // gestartet werden; die Engine verweigert batch.retry mit BATCH_STATE.
+      await page.getByTestId('batch-trigger').click();
+      await bt.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      const cancelRows = bt.locator('.bt-tracks .bt-row:not(.bt-row--head) input[type="checkbox"]');
+      await waitFor(async () => await cancelRows.count() >= 6, {
+        timeoutMs: INTERACTION_MS, label: 'Quellen fuer Abbruchtest sichtbar',
+      });
+      for (let i = 0; i < 6; i += 1) await cancelRows.nth(i).check();
+      await waitFor(async () => await bt.getByTestId('batch-start').isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Abbruchtest startbar',
+      });
+      await bt.getByTestId('batch-start').click();
+      await bt.locator('.bt-status').waitFor({state: 'visible', timeout: IMPORT_MS});
+      const cancelButton = bt.locator('.bt-controls').getByRole('button', {name: 'Abbrechen', exact: true});
+      await waitFor(async () => await cancelButton.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Abbrechen aktiv',
+      });
+      await cancelButton.click();
+      await waitFor(async () => {
+        const t = (await bt.locator('.bt-status .bt-state').innerText().catch(() => '')).trim().toLowerCase();
+        return t === 'abgebrochen';
+      }, {timeoutMs: 120000, intervalMs: 300, label: 'Batch-Endzustand abgebrochen'});
+      const retryButton = bt.locator('.bt-controls').getByRole('button', {name: 'Wiederholen', exact: true});
+      assert.equal(await retryButton.isEnabled(), false,
+        'Wiederholen bei abgebrochenem Stapel aktiv');
+      await page.keyboard.press('Escape');
+      await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Abbruchtest-Dialog geschlossen',
+      });
+      recordStep('batch-cancel-no-retry', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
