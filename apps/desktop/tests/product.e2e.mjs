@@ -641,6 +641,15 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       await waitFor(async () => (await activeSourceLabel()) === sourceBeforeBatch, {
         timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle nach Batch-Start erhalten',
       });
+      // B53: Schliessen und Wiederoeffnen muss den laufenden Stapel wieder
+      // mit dem Polling verbinden; sonst bleibt die Anzeige auf "Laeuft".
+      await page.keyboard.press('Escape');
+      await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Batch-Dialog vor Wiederoeffnen geschlossen',
+      });
+      await page.getByTestId('batch-trigger').click();
+      await bt.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await bt.locator('.bt-status').waitFor({state: 'visible', timeout: INTERACTION_MS});
       const batchOutcome = await waitFor(async () => {
         const state = (await bt.locator('.bt-status .bt-state').innerText().catch(() => '')).trim();
         const lower = state.toLowerCase();

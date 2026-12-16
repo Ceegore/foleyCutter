@@ -48,6 +48,8 @@ So legst du einen Stapel an.
 2. Die gewünschten Quellen ankreuzen. Es können maximal 500 Quellen in einem Stapel liegen.
    Alle Quellen der aktuellen Seite lassen sich mit dem Kästchen im Spaltenkopf auswählen.
 3. **Stapel starten** drücken. Der Stapel läuft im Hintergrund. Die Oberfläche bleibt bedienbar.
+   Schließen beendet den Stapel nicht; beim erneuten Öffnen des Dialogs wird sein Fortschritt
+   aktualisiert und die Abschlussmeldung angezeigt, sofern der Stapel inzwischen fertig wurde.
 
 Der Abschnitt **Aktiver Stapel** zeigt den Fortschritt, die Zahl der erfolgreichen und
 fehlgeschlagenen Quellen und pro Quelle den Status. Ein Balken fasst den Fortschritt zusammen.

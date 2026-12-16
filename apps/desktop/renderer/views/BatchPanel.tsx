@@ -188,6 +188,10 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
   const mountedRef = useRef(true);
   const summarizedRef = useRef<Set<string>>(new Set());
   const [summary, setSummary] = useState<BatchStatusResult | null>(null);
+  const activeBatchIdRef = useRef<string | null>(activeBatchId);
+  const statusRef = useRef<BatchStatusResult | null>(status);
+  activeBatchIdRef.current = activeBatchId;
+  statusRef.current = status;
   const tracksById = useMemo(() => {
     const map = new Map<string, ImportedItem>();
     for (const t of tracks) map.set(t.assignment_id, t);
@@ -356,6 +360,14 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
         setStatus(res);
         if (isTerminal(res.state)) {
           cancelPoll();
+          if (res.state === 'completed' || res.state === 'completed_with_issues') {
+            // Abschlussmeldung bleibt ueber das Dashboard abrufbar, auch wenn
+            // der Stapel fertig wurde, waehrend der Dialog geschlossen war.
+            summarizedRef.current.add(res.batch_id);
+            setSummary(res);
+          } else {
+            setSummary(null);
+          }
         } else {
           startPolling(batchId);
         }
@@ -372,8 +384,16 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
     if (!open) return undefined;
     void loadTracks();
     void loadBatchList(0);
+    // Beim Schliessen wird das Polling beendet. Beim Wiederoeffnen muss ein
+    // noch nicht terminaler aktiver Stapel wieder verbunden werden, sonst
+    // bleibt die Anzeige auf dem Stand vor dem Schliessen stehen.
+    const active = activeBatchIdRef.current;
+    const current = statusRef.current;
+    if (active && (!current || !isTerminal(current.state))) {
+      void selectBatch(active);
+    }
     return undefined;
-  }, [open, loadTracks, loadBatchList]);
+  }, [open, loadTracks, loadBatchList, selectBatch]);
 
   useEffect(() => {
     return () => {
