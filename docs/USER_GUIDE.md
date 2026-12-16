@@ -342,3 +342,5 @@ Die Tastenkürzel gelten im Editor, wenn kein Eingabefeld fokussiert und kein Di
 
 In Buttons lösen Leertaste und Enter die Schaltfläche aus, nicht die Wiedergabe. Die Kürzel
 A, D und S greifen auch dann, wenn ein Button den Fokus hat; ein geöffneter Dialog sperrt sie jedoch.
+Gedrückt gehaltene Leertaste, A, D und S lösen nur einmal aus; die Pfeilnavigation darf sich
+wiederholen.

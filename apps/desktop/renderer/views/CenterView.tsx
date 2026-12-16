@@ -250,6 +250,9 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
     const key = e.key;
     if (key === ' ' || key === 'Spacebar') {
       e.preventDefault();
+      // Masterplan: Tastenwiederholung nur fuer Navigation/Seek. Eine
+      // gehaltene Leertaste darf Play/Pause nicht mehrfach umschalten.
+      if (e.repeat) return;
       if (player.isActive()) player.pause();
       else void player.resume();
       return;

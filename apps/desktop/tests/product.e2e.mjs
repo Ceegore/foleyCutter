@@ -1056,6 +1056,44 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, label: 'Filteransicht nach B60 wieder sichtbar',
       });
       recordStep('sequence-uses-marks-with-empty-filter', 'ok');
+
+      // B61: Tastenwiederholung ist nur fuer Navigation/Seek erlaubt. Eine
+      // gehaltene Leertaste darf Play/Pause nicht mehrfach umschalten.
+      const repeatRow = page.locator('.rr-row').filter({
+        has: page.locator('.candidate-row:not(.is-rejected)'),
+      }).first();
+      await repeatRow.locator('.candidate-row__name').click();
+      await waitFor(async () => await page.locator('.candidate-row.is-active').count() === 1, {
+        timeoutMs: INTERACTION_MS, label: 'aktive Variante fuer Wiederholungstest',
+      });
+      const repeatCallsBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      await page.getByRole('button', {name: 'Variante in Schleife hören', exact: true}).click();
+      await waitFor(async () => page.evaluate((n) => {
+        const el = globalThis.__e2eAudio;
+        return (globalThis.__e2ePlayCalls || 0) > n && !!el && !el.paused;
+      }, repeatCallsBefore), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Schleifenwiedergabe gestartet'});
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+      const repeatResult = await page.evaluate(() => {
+        const before = globalThis.__e2ePlayCalls || 0;
+        const pausedBefore = !!globalThis.__e2eAudio?.paused;
+        for (let i = 0; i < 2; i += 1) {
+          window.dispatchEvent(new KeyboardEvent('keydown', {
+            key: ' ', code: 'Space', bubbles: true, cancelable: true, repeat: true,
+          }));
+        }
+        return {
+          before, after: globalThis.__e2ePlayCalls || 0,
+          pausedBefore, pausedAfter: !!globalThis.__e2eAudio?.paused,
+        };
+      });
+      assert.equal(repeatResult.after, repeatResult.before,
+        'Wiederholende Leertaste schaltete die Wiedergabe um');
+      assert.equal(repeatResult.pausedBefore, false, 'Schleifenwiedergabe vor Wiederholung pausiert');
+      assert.equal(repeatResult.pausedAfter, false, 'Wiederholende Leertaste pausierte die Wiedergabe');
+      await page.getByRole('button', {name: 'Stopp', exact: true}).click();
+      recordStep('space-repeat-does-not-toggle-playback', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
