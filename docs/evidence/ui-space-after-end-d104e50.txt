@@ -1,0 +1,1 @@
+{"ok":true,"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-space-after-end-run-2026-12-16T05-06-02-826Z-009bea5c","checks":{"afterEnd":{"calls":1,"ended":true,"paused":true,"currentTime":0.121333,"duration":0.121333},"afterSpace":{"calls":1,"ended":true,"paused":true,"currentTime":0.121333,"duration":0.121333}}}
