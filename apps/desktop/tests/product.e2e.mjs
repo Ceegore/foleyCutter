@@ -1000,6 +1000,28 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, label: 'Auftrags-Dialog nach Zuordnung geschlossen',
       });
       recordStep('ambiguous-mapping-manual-assign', 'ok');
+
+      // B59: Zoom-Schaltflaechen in der Wellenform duerfen keinen Auswahl-Drag
+      // starten; Zoom muss wirken und Start/Ende unveraendert lassen.
+      await page.locator('.wave').waitFor({state: 'visible', timeout: INTERACTION_MS});
+      const zoomWave = page.locator('.wave');
+      const zoomStart = await page.getByLabel('Start (Frame)').inputValue();
+      const zoomEnd = await page.getByLabel('Ende (exklusiv)').inputValue();
+      assert.ok((await zoomWave.getAttribute('aria-label') || '').includes('Gesamtansicht'),
+        'Wellenform vor Zoom nicht in Gesamtansicht');
+      await zoomWave.getByRole('button', {name: 'Vergrößern'}).click();
+      await waitFor(async () => (await zoomWave.getAttribute('aria-label') || '').includes('gezoomt'), {
+        timeoutMs: INTERACTION_MS, label: 'Wellenform gezoomt',
+      });
+      assert.equal(await page.getByLabel('Start (Frame)').inputValue(), zoomStart, 'Zoom aenderte Start');
+      assert.equal(await page.getByLabel('Ende (exklusiv)').inputValue(), zoomEnd, 'Zoom aenderte Ende');
+      await zoomWave.getByRole('button', {name: 'Gesamtansicht anzeigen'}).click();
+      await waitFor(async () => (await zoomWave.getAttribute('aria-label') || '').includes('Gesamtansicht'), {
+        timeoutMs: INTERACTION_MS, label: 'Wellenform Gesamtansicht',
+      });
+      assert.equal(await page.getByLabel('Start (Frame)').inputValue(), zoomStart, 'Gesamtansicht aenderte Start');
+      assert.equal(await page.getByLabel('Ende (exklusiv)').inputValue(), zoomEnd, 'Gesamtansicht aenderte Ende');
+      recordStep('wave-zoom-preserves-selection', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).

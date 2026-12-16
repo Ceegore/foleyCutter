@@ -468,7 +468,15 @@ export function Wave({
           <span>{formatFrameLabel(overlay.frame, rate)}</span>
         </div>
       ) : null}
-      <div className="wave__zoom" role="group" aria-label="Zoomsteuerung">
+      <div
+        className="wave__zoom"
+        role="group"
+        aria-label="Zoomsteuerung"
+        // Buttons im Overlay duerfen keinen Auswahl-Drag der Wellenform starten;
+        // sonst wird der Klick per Pointer-Capture verschluckt und zoomt nicht.
+        onPointerDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
         <button
           type="button"
           className="wave__zoombtn"

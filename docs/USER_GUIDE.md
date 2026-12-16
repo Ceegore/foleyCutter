@@ -149,6 +149,8 @@ Im mittleren Bereich steht die Wellenform der ausgewählten Quelle.
 
 1. Start- und Ende im Feld **Start (Frame)** und **Ende (exklusiv)** eintragen. Alternativ in
    der Wellenform ziehen. Die Kanten des Bereichs lassen sich mit der Maus bewegen.
+   Die Schaltflächen **−**, **+** und **Gesamt** am oberen Rand der Wellenform zoomen die
+   Ansicht, ohne die Auswahl zu verändern.
 2. Optional **Präfix** und **Basisname** setzen. Der Name entsteht aus diesen Angaben.
 3. Unter **Format & Render** Container (**WAV** oder **FLAC**), Bit-Tiefe (**PCM16** oder
    **PCM24**), Sample-Rate (**Native** oder **48 kHz**), Kanäle (**Native** oder **Mono**)
