@@ -924,6 +924,31 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       assert.equal(spaceCallsAfterKey, spaceCallsAfterEnd,
         'Leertaste startete nach dem Ende die Wiedergabe erneut');
       recordStep('space-after-ended-no-restart', 'ok');
+
+      // B56: Textaenderung invalidiert die Request-Vorschau.
+      await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
+      const rq = page.locator('.rq-modal');
+      await rq.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      const importSec = rq.locator('.rq-section').first();
+      await importSec.getByRole('tab', {name: 'Markdown', exact: true}).click();
+      const rqText = importSec.locator('.rq-text');
+      await rqText.fill('| id | filename |\n| --- | --- |\n| EDIT-PROBE | edit_probe.wav |');
+      await importSec.getByRole('button', {name: 'Vorschau', exact: true}).click();
+      await waitFor(async () => (await importSec.locator('tbody').innerText().catch(() => '')).includes('EDIT-PROBE'), {
+        timeoutMs: INTERACTION_MS, label: 'Request-Vorschau',
+      });
+      const rqApply = importSec.getByRole('button', {name: 'Übernehmen', exact: true});
+      assert.equal(await rqApply.isEnabled(), true, 'Übernehmen nach Vorschau nicht aktiv');
+      await rqText.fill('| id | filename |\n| --- | --- |\n| EDIT-PROBE | edit_probe.wav |\n| EDIT-PROBE-2 | edit_probe2.wav |');
+      await waitFor(async () => await rqApply.isDisabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Übernehmen nach Textänderung deaktiviert',
+      });
+      assert.equal(await importSec.locator('tbody').count(), 0, 'Alte Vorschau nach Textänderung sichtbar');
+      await page.keyboard.press('Escape');
+      await waitFor(async () => await rq.count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Auftrags-Dialog geschlossen',
+      });
+      recordStep('request-preview-invalidated-on-edit', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).

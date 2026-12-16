@@ -402,7 +402,16 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                 <textarea
                   className="rq-text"
                   value={text}
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={(e) => {
+                    // Jede Textaenderung macht Vorschau und Warnungsbestaetigung
+                    // ungueltig; sonst wuerde "Uebernehmen" auf veralteten
+                    // geparsten Daten bzw. in STALE_REQUEST_CATALOG laufen.
+                    setText(e.target.value);
+                    setParsed(null);
+                    setWarnAck(false);
+                    setCommitInfo(null);
+                    setError(null);
+                  }}
                   spellCheck={false}
                   placeholder={
                     mode === 'markdown'

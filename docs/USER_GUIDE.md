@@ -266,7 +266,8 @@ Quelle kann JSON, TXT oder Markdown sein. Jede Zeile hat eine Kennung und einen 
 Optional kommen eine Sollzahl und ein Geltungsbereich hinzu.
 
 **Vorschau** prüft den Text und zeigt die erkannten Zeilen. **Übernehmen** speichert den
-Katalog. Gibt es Warnungen, müssen diese zuerst bestätigt werden.
+Katalog. Gibt es Warnungen, müssen diese zuerst bestätigt werden. Änderst du den Text nach
+einer Vorschau, wird diese ungültig; prüfe den geänderten Text erneut, bevor du übernimmst.
 
 Unter **Aufträge** stehen die Sollzahlen neben den bisherigen Entscheidungen. Fehlt etwas,
 steht die Zahl der fehlenden Varianten daneben und macht auf eine Lücke aufmerksam.
