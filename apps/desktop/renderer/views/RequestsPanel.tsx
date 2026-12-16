@@ -227,6 +227,11 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
       if (parsed.warnings.length > 0) params.confirmed_warnings = true;
       const raw = await studio.call('request.commit', params);
       setCommitInfo(raw as CommitResult);
+      // Der Katalog hat sich geaendert; die Vorschau samt Kataloghash und
+      // Warnungsbestaetigung ist nicht mehr gueltig. Ein erneutes Uebernehmen
+      // wuerde sonst mit STALE_REQUEST_CATALOG scheitern.
+      setParsed(null);
+      setWarnAck(false);
       await loadList(0);
     } catch (err) {
       setError(errCode(err));

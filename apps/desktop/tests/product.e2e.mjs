@@ -137,7 +137,7 @@ async function waitOrError(page, locator, {timeoutMs = INTERACTION_MS, label = '
   }
 }
 
-test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000}, async (t) => {
+test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 480000}, async (t) => {
   const ffmpeg = toolPath('ffmpeg');
   const electronExe = INSTALLED_ROOT
     ? resolve(INSTALLED_ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')
@@ -227,7 +227,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
     const shot = async (name) => {
       try {
         await page.screenshot({
-          path: join(dirs.shots, name), fullPage: true, timeout: 15000, animations: 'disabled',
+          path: join(dirs.shots, name), fullPage: true, timeout: 8000, animations: 'disabled',
         });
       } catch (err) {
         log('screenshot-fehler', {name, message: String(err?.message || err)});
@@ -1125,6 +1125,33 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       assert.equal(repeatResult.pausedAfter, false, 'Wiederholende Leertaste pausierte die Wiedergabe');
       await page.getByRole('button', {name: 'Stopp', exact: true}).click();
       recordStep('space-repeat-does-not-toggle-playback', 'ok');
+
+      // B64: Nach erfolgreichem Uebernehmen im Auftragsdialog darf die alte
+      // Vorschau mit ihrem Kataloghash nicht aktiv bleiben.
+      await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
+      await rq.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      const b64Import = rq.locator('.rq-section').nth(0);
+      await b64Import.getByRole('tab', {name: 'Markdown', exact: true}).click();
+      await b64Import.locator('.rq-text').fill('| id | filename |\n| --- | --- |\n| E2E-B64 | e2e_b64.wav |');
+      await b64Import.getByRole('button', {name: 'Vorschau', exact: true}).click();
+      await waitFor(async () => (await b64Import.locator('tbody tr').innerText().catch(() => '')).includes('E2E-B64'), {
+        timeoutMs: INTERACTION_MS, label: 'Request-Vorschau E2E-B64',
+      });
+      const b64Apply = b64Import.getByRole('button', {name: 'Übernehmen', exact: true});
+      assert.equal(await b64Apply.isEnabled(), true, 'Übernehmen nach Vorschau nicht aktiv');
+      await b64Apply.click();
+      await waitFor(async () => (await rq.locator('.inline-success').innerText().catch(() => '')).includes('Katalog übernommen'), {
+        timeoutMs: INTERACTION_MS, label: 'Request-Commit E2E-B64',
+      });
+      await waitFor(async () => await b64Import.locator('tbody tr').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Request-Vorschau nach Commit entfernt',
+      });
+      assert.equal(await b64Apply.isDisabled(), true, 'Übernehmen nach Commit weiter aktiv');
+      await page.keyboard.press('Escape');
+      await waitFor(async () => await rq.count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Auftrags-Dialog nach Commit geschlossen',
+      });
+      recordStep('request-commit-invalidates-preview', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
@@ -1141,7 +1168,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
     if (page) {
       try {
         failureShot = join(dirs.shots, '99-failure.png');
-        await page.screenshot({path: failureShot, fullPage: true});
+        await page.screenshot({path: failureShot, fullPage: true, timeout: 10000, animations: 'disabled'});
       } catch (shotErr) {
         log('failure-shot-fehler', {message: String(shotErr?.message || shotErr)});
       }
