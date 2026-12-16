@@ -1,0 +1,42 @@
+{
+  "first_export": {
+    "run_id": "59318db4-d205-4762-ad98-ebdcb17239b3",
+    "count": 1,
+    "verified": true,
+    "name": "event_batch_aba303a4_v095.wav",
+    "status": "ok"
+  },
+  "second_preview_count": 1,
+  "second_preview_unchanged": 1,
+  "old_files": [
+    "event_batch_aba303a4_v095.wav",
+    "event_batch_aba303a4_v095.wav.provenance.json",
+    "manifest.json"
+  ],
+  "old_manifest_sha256": "4eae40d79a1f7bfc88b1996f8573dda9cbd43dc68b3fd2a4bb327da4a8c2b91b",
+  "after_publish_manifest_sha256": "51a8d5ad6550c66173d077e5c0c309b76f8a3a364c7a902f9f0e2695af6c8bdc",
+  "pending_state": "publishing",
+  "status_while_pending": {
+    "kind": "managed",
+    "pending": true,
+    "run_id": "bf9b4769-868b-46af-8d1b-ee70f6cc2586",
+    "state": "publishing"
+  },
+  "rollback": {
+    "run_id": "bf9b4769-868b-46af-8d1b-ee70f6cc2586",
+    "kind": "managed",
+    "target": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-managed-rollback-probe\\target",
+    "action": "rollback",
+    "recovered": true,
+    "entries": 0,
+    "status": "ok"
+  },
+  "final_files": [
+    "event_batch_aba303a4_v095.wav",
+    "event_batch_aba303a4_v095.wav.provenance.json",
+    "manifest.json"
+  ],
+  "final_manifest_exists": true,
+  "final_manifest_sha256": "4eae40d79a1f7bfc88b1996f8573dda9cbd43dc68b3fd2a4bb327da4a8c2b91b",
+  "old_manifest_restored": true
+}

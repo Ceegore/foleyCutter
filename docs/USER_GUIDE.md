@@ -273,7 +273,9 @@ Bei einem verwalteten Ziel gibt es zwei Entscheidungen:
 
 - **Unterbrochenen Export abschließen** übernimmt einen gültigen veröffentlichten Stand.
   Unvollständige oder abweichende Dateien werden nicht überschrieben.
-- **Unterbrochenen Export zurückrollen** verwirft den unterbrochenen Lauf.
+- **Unterbrochenen Export zurückrollen** verwirft den unterbrochenen Lauf. Sofern zuvor ein
+  vollständiger Bestand veröffentlicht war, werden dessen Paare und Manifest wiederhergestellt;
+  neue Teilbytes bleiben privat gesichert.
 
 Bei Ordnern und ZIP heißt die Aktion **Unterbrochenen Export auflösen**. Die Anwendung prüft
 den tatsächlichen Zustand: Sie übernimmt einen gültigen veröffentlichten Stand, veröffentlicht
@@ -370,7 +372,8 @@ Die Anwendung meldet Fehler sofort und verständlich. Häufige Fälle.
   verwalteten Zielen zusätzlich das Arbeitsverzeichnis), klicke **Unterbrochenen Export prüfen**
   und löse den angezeigten Lauf auf. Bei einem verwalteten Ziel wähle
   **Unterbrochenen Export abschließen** (übernimmt einen gültigen veröffentlichten Stand) oder
-  **Unterbrochenen Export zurückrollen** (verwirft den unterbrochenen Lauf); Ziel und
+  **Unterbrochenen Export zurückrollen** (verwirft den unterbrochenen Lauf und stellt den
+  zuvor veröffentlichten Bestand samt Manifest wieder her); Ziel und
   Arbeitsverzeichnis müssen mit dem unterbrochenen Lauf übereinstimmen. Danach die Vorschau
   erneut erneuern.
 

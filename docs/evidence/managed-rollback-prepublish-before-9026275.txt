@@ -1,0 +1,20 @@
+F                                                                        [100%]
+================================== FAILURES ===================================
+_ TestManagedExport.test_rollback_before_visible_publish_keeps_changed_old_pair _
+engine\tests\test_export_managed.py:279: in test_rollback_before_visible_publish_keeps_changed_old_pair
+    rolled = delivery.handle(self.project, self.tools, "export.recover", {
+engine\foley_engine\delivery.py:721: in handle
+    return export_managed.handle(p, tools, method, q)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:1349: in handle
+    return recover(p, tools, q)
+           ^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:942: in recover
+    return _recover_rollback(p, tools, q, intent, layout, args["target"])
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+engine\foley_engine\export_managed.py:1113: in _recover_rollback
+    raise ExportError("TARGET_EXISTS", name=src_name)
+E   foley_engine.delivery.ExportError: TARGET_EXISTS
+=========================== short test summary info ===========================
+FAILED engine\tests\test_export_managed.py::TestManagedExport::test_rollback_before_visible_publish_keeps_changed_old_pair
+1 failed, 6 deselected in 14.61s
