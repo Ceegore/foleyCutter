@@ -1,35 +1,35 @@
 # Foley Sound Studio – QA-Bericht (Stand 2026-12-16)
 
 **Umgebung:** Windows 11 Pro x64 Build 26200, Einzelmaschine, keine frische VM. Kein Release, kein Gate bestanden, keine Abnahme.
-**Laufzeit-Commit:** `eee8df72a0413d1b9133ef80a3fbb0e8cb24213a`
-**Paket:** `out/Studio-Windows-x64-20261216-032327/manifest.json`, SHA256 `1d006ecc7dd0a36e4f69cc0c72aba390ef013f390dfabf538f98b2dba2b6dad0`; 5480 Dateien inkl. Manifest und Installer, 1169122923 Bytes ([package-eee8df7.txt](evidence/package-eee8df7.txt), [Paketinfo](evidence/package-eee8df7-info.json)).
-**Privates Testziel:** `../Studio-Test-20261216-032327` ([install-eee8df7.txt](evidence/install-eee8df7.txt)). Die bestehenden Installationen (r2 und frühere Entwicklungsbuilds) bleiben unverändert.
+**Laufzeit-Commit:** `8470cf90e0678b7b58bef15d4db9024e2c34b755`
+**Paket:** `out/Studio-Windows-x64-20261216-034405/manifest.json`, SHA256 `0c7d1ebb27a661c60da1c24010e6fd86e2003d60d945d3b567e2b021ae294c25`; 5480 Dateien inkl. Manifest und Installer, 1169122925 Bytes ([package-8470cf9.txt](evidence/package-8470cf9.txt), [Paketinfo](evidence/package-8470cf9-info.json)).
+**Privates Testziel:** `../Studio-Test-20261216-034405` ([install-8470cf9.txt](evidence/install-8470cf9.txt)). Die bestehenden Installationen (r2 und frühere Entwicklungsbuilds) bleiben unverändert.
 
 ## Ergebnisübersicht
-- **4 bestandene Kriterien:** T01 (101 identische Kopien in verschachteltem Ordner, Reimport dedupliziert), T13 und T58 (synthetisch, Frame-Ebene), T51 (installiertes SQLite 3.53.1, offizielle Source-ID bestätigt) ([target-eee8df7.txt](evidence/target-eee8df7.txt), [studio-eee8df7-verify.json](evidence/studio-eee8df7-verify.json), [wal-eee8df7.txt](evidence/wal-eee8df7.txt)).
+- **4 bestandene Kriterien:** T01 (101 identische Kopien in verschachteltem Ordner, Reimport dedupliziert), T13 und T58 (synthetisch, Frame-Ebene), T51 (installiertes SQLite 3.53.1, offizielle Source-ID bestätigt) ([target-8470cf9.txt](evidence/target-8470cf9.txt), [studio-8470cf9-verify.json](evidence/studio-8470cf9-verify.json), [wal-8470cf9.txt](evidence/wal-8470cf9.txt)).
 - **5 blocked:** T19, T46, T47, T49, T74.
 - **97 not_run:** kein vollständiger Nachweis.
-- **P0a:** `in_progress`; Inventory erneuert, Lizenz-/Paketprüfung aber weiter `approved false` ([inventory-eee8df7.txt](evidence/inventory-eee8df7.txt)); übrige Karten blocked durch das P0a-Gate. Kein Gate-Approval.
-- **Release-Check (Kit):** Exit 2 erwartet; 109 offene Nachweise (99 Tests + 10 Zusatzprüfungen), zurückgestellt T19, T46, T47 ([release-check-eee8df7.json](evidence/release-check-eee8df7.json)).
+- **P0a:** `in_progress`; Inventory erneuert, Lizenz-/Paketprüfung aber weiter `approved false` ([inventory-8470cf9.txt](evidence/inventory-8470cf9.txt)); übrige Karten blocked durch das P0a-Gate. Kein Gate-Approval.
+- **Release-Check (Kit):** Exit 2 erwartet; 109 offene Nachweise (99 Tests + 10 Zusatzprüfungen), zurückgestellt T19, T46, T47 ([release-check-8470cf9.json](evidence/release-check-8470cf9.json)).
 - **Zurückgestellt vom Nutzer:** Hörtest, G2, nicht geprüftes ML-Modell.
-- **Performance 100/500 Videos:** keine vollständige Gesamtmessung; der 500er-UI-Lauf misst Bedienung und Seitenwechsel, nicht Import/Stapel/Gesamtsystem ([scale500-eee8df7.txt](evidence/scale500-eee8df7.txt)).
+- **Performance 100/500 Videos:** keine vollständige Gesamtmessung; der 500er-UI-Lauf misst Bedienung und Seitenwechsel, nicht Import/Stapel/Gesamtsystem ([scale500-8470cf9.txt](evidence/scale500-8470cf9.txt)).
 
 ## Behebung der Prüfbefunde
-Die Befunde B01–B45 aus den vorangehenden Runden wurden bestätigt und behoben. In dieser Runde kam B46 hinzu: Sequenz/Endlos starteten immer bei der ersten sichtbaren Variante. Der Plan verlangt als Start die aktuell ausgewählte oder erste gefilterte Variante. Reproduziert mit ausgewähltem `uibench_v002.wav` (0,5 s): Die Sequenz spielte zuerst die erste Variante mit 0,121 s. Behoben durch Rotation der Spielliste auf die aktive Variante, sofern sie enthalten ist; die relative Reihenfolge bleibt stabil und `sequence_once` spielt alle Einträge einmal. Die Nachprobe bestätigt 0,5 s als ersten Clip ([Sequenzprobe](evidence/ui-sequence-start-eee8df7.txt)). Die Bedienungsanleitung beschreibt den Start.
+Die Befunde B01–B46 aus den vorangehenden Runden wurden bestätigt und behoben. In dieser Runde kam B47 hinzu: Die nicht-modale Bulk-Bestätigung (`role="dialog"`, `aria-modal="false"`) übernahm keinen Fokus; die B44-Sperre prüfte nur `aria-modal="true"`. Bei offener Bestätigung und Fokus auf dem Bulk-Button lehnte `D` die aktive Variante ab, während die Bestätigung offenblieb. Behoben durch Erweiterung der CenterView-Sperre auf jeden `role="dialog"` bzw. jedes `aria-modal="true"`-Element. Die Nachprobe bestätigt die unveränderte Bewertung ([Bulk-Probe](evidence/ui-bulk-confirm-8470cf9.txt)). Die Bedienungsanleitung nennt bereits jeden geöffneten Dialog als Sperre.
 
 ## Test- und Laufzeitprotokolle
-- **Python gesamt:** 242 gesammelt, 238 bestanden, 4 übersprungen, Exit 0, 273,12 s ([full-eee8df7.txt](evidence/full-eee8df7.txt)); die 4 Skips sind POSIX-/Symlink-Portabilitätsfälle in `scripts/test_toolchain.py`.
-- **Ziel-Suite:** 28 passed, Exit 0, 24,94 s ([target-eee8df7.txt](evidence/target-eee8df7.txt)).
-- **SQLite-/WAL-Gate:** 19 passed, 50 deselected, Exit 0 ([wal-eee8df7.txt](evidence/wal-eee8df7.txt)).
-- **Desktop:** Typprüfung, Renderer-Build und 32/32 Node-Tests, Exit 0 ([desktop-eee8df7.txt](evidence/desktop-eee8df7.txt)).
-- **Quell-E2E:** Exit 0; 21 Schritte, echte Wiedergabe, WAV-Export, 0 Renderer-Fehler; Wiedergabefortschritt 0 → 0,115434 s; Dauer 86,20 s ([e2e-source-eee8df7.txt](evidence/e2e-source-eee8df7.txt)). Enthält `sequence-start-active`, `playback-revision-stop` und `playback-reject-stop`.
-- **Skalen-E2E:** Exit 0; 500 Quellen, 20 Seitenwechsel, p50 71 ms/p95 127 ms ([scale500-eee8df7.txt](evidence/scale500-eee8df7.txt)). Die Werte sind lokale Stichproben, kein 16-GB-Garantiewert.
-- **Installierter E2E:** Exit 0; 21 Schritte, Wiedergabe 0 → 0,105919 s, 1 Export, 0 Page-Errors; Dauer 92,14 s ([installed-eee8df7.txt](evidence/installed-eee8df7.txt)).
-- **Installierter Export:** `foley_engine verify --export` Exit 0, `status ok`, 1 Eintrag, keine Issues ([verify-eee8df7.txt](evidence/verify-eee8df7.txt)).
-- **Doctor:** positive Installation Exit 0, `verified true`, `approved false`; Negativfall mit älterem Python Exit 2, `SQLITE_WAL_FIX_NOT_EVIDENCED (version=3.49.1)` ([studio-eee8df7-verify.json](evidence/studio-eee8df7-verify.json), [studio-eee8df7.txt](evidence/studio-eee8df7.txt), [reject-eee8df7-verify.json](evidence/reject-eee8df7-verify.json), [reject-eee8df7.txt](evidence/reject-eee8df7.txt)).
-- **UI-Zusatzprobe 201 Kandidaten (Quell-App):** Deferred-Filter, Tastatur A/D/S mit Warnbestätigung, 201er-Bulk und Undo (201/201), Auftragstabelle über 202 Einträge, Markdown-Übernahme, manuelle Zuordnung, Namensvorschau über 201 Einträge mit Sperrstatus ([ui-review-requests-eee8df7.json](evidence/ui-review-requests-eee8df7.json), [Log](evidence/ui-review-requests-eee8df7.txt)).
-- **Sequenzstart-Probe (Quell-App):** Gewählt `uibench_v002.wav` (0,5 s), Sequenz gestartet; erster Clip hat 0,5 s, nicht 0,121 s des ersten sichtbaren Kandidaten ([Log](evidence/ui-sequence-start-eee8df7.txt)).
-- **Installierter 201-Varianten-Export:** Exit 0; Vorschau 84,00 s, Export 164,25 s, Erfolg „… 201 Datei(en) · verifiziert“, 201 WAVs rekursiv, 403 Dateien; auf Paket `20261216-032327` ([Bericht](evidence/ui-export201-installed-eee8df7.json)).
+- **Python gesamt:** 242 gesammelt, 238 bestanden, 4 übersprungen, Exit 0, 268,37 s ([full-8470cf9.txt](evidence/full-8470cf9.txt)); die 4 Skips sind POSIX-/Symlink-Portabilitätsfälle in `scripts/test_toolchain.py`.
+- **Ziel-Suite:** 28 passed, Exit 0, 24,02 s ([target-8470cf9.txt](evidence/target-8470cf9.txt)).
+- **SQLite-/WAL-Gate:** 19 passed, 50 deselected, Exit 0 ([wal-8470cf9.txt](evidence/wal-8470cf9.txt)).
+- **Desktop:** Typprüfung, Renderer-Build und 32/32 Node-Tests, Exit 0 ([desktop-8470cf9.txt](evidence/desktop-8470cf9.txt)).
+- **Quell-E2E:** Exit 0; 22 Schritte, echte Wiedergabe, WAV-Export, 0 Renderer-Fehler; Wiedergabefortschritt 0 → 0,114675 s; Dauer 95,94 s ([e2e-source-8470cf9.txt](evidence/e2e-source-8470cf9.txt)). Enthält `modal-shortcut-guard`, `bulk-confirm-shortcut-guard`, `playback-revision-stop`, `playback-reject-stop` und `sequence-start-active`.
+- **Skalen-E2E:** Exit 0; 500 Quellen, 20 Seitenwechsel, p50 73 ms/p95 106 ms ([scale500-8470cf9.txt](evidence/scale500-8470cf9.txt)). Die Werte sind lokale Stichproben, kein 16-GB-Garantiewert.
+- **Installierter E2E:** Exit 0; 22 Schritte, Wiedergabe 0 → 0,122271 s, 1 Export, 0 Page-Errors; Dauer 94,77 s ([installed-8470cf9.txt](evidence/installed-8470cf9.txt)).
+- **Installierter Export:** `foley_engine verify --export` Exit 0, `status ok`, 1 Eintrag, keine Issues ([verify-8470cf9.txt](evidence/verify-8470cf9.txt)).
+- **Doctor:** positive Installation Exit 0, `verified true`, `approved false`; Negativfall mit älterem Python Exit 2, `SQLITE_WAL_FIX_NOT_EVIDENCED (version=3.49.1)` ([studio-8470cf9-verify.json](evidence/studio-8470cf9-verify.json), [studio-8470cf9.txt](evidence/studio-8470cf9.txt), [reject-8470cf9-verify.json](evidence/reject-8470cf9-verify.json), [reject-8470cf9.txt](evidence/reject-8470cf9.txt)).
+- **UI-Zusatzprobe 201 Kandidaten (Quell-App):** Deferred-Filter, Tastatur A/D/S mit Warnbestätigung, 201er-Bulk und Undo (201/201), Auftragstabelle über 202 Einträge, Markdown-Übernahme, manuelle Zuordnung, Namensvorschau über 201 Einträge mit Sperrstatus ([ui-review-requests-8470cf9.json](evidence/ui-review-requests-8470cf9.json), [Log](evidence/ui-review-requests-8470cf9.txt)).
+- **Bulk-Bestätigungs-Probe (Quell-App):** Aktive Variante markiert, „Ablehnen (1)“ geöffnet, Fokus außerhalb der Bestätigung; `D` änderte die Bewertung nicht, die Bestätigung blieb offen ([Log](evidence/ui-bulk-confirm-8470cf9.txt)).
+- **Installierter 201-Varianten-Export:** Exit 0; Vorschau 84,39 s, Export 159,99 s, Erfolg „… 201 Datei(en) · verifiziert“, 201 WAVs rekursiv, 403 Dateien; auf Paket `20261216-034405` ([Bericht](evidence/ui-export201-installed-8470cf9.json)).
 
 ## Reproduktion
 
@@ -53,7 +53,7 @@ $env:PYTHONPATH="$pwd/engine"; $env:PYTHONUTF8='1'
 $env:Path = "$(Split-Path $node);$env:Path"
 pwsh -NoProfile -File scripts/test.ps1 -Suite desktop
 
-# Quell-E2E (Exit 0, Mehrquellen-Modus mit 21 Schritten)
+# Quell-E2E (Exit 0, Mehrquellen-Modus mit 22 Schritten)
 $env:FOLEY_E2E_MULTI = '1'
 & $node apps/desktop/tests/product.e2e.mjs
 Remove-Item Env:FOLEY_E2E_MULTI -ErrorAction Ignore
@@ -66,7 +66,7 @@ Remove-Item Env:FOLEY_LOAD_ID -ErrorAction Ignore
 
 ```powershell
 # Paket und Testinstallation (Zielordner müssen neu sein; r2 bleibt unangetastet)
-$tag = '20261216-032327'
+$tag = '20261216-034405'
 $paket = "out/Studio-Windows-x64-$tag"
 $ziel = "D:\Projects\FoleyCutter\Studio-Test-$tag"
 npm run renderer:build
@@ -75,7 +75,7 @@ npm run renderer:build
 $hash = (Get-FileHash "$paket/manifest.json" -Algorithm SHA256).Hash.ToLower()
 pwsh -NoProfile -File "$paket/Install.ps1" -ManifestSha256 $hash -Destination $ziel
 
-# Installierter E2E (Exit 0, 21 Schritte)
+# Installierter E2E (Exit 0, 22 Schritte)
 $env:FOLEY_E2E_INSTALLED = $ziel
 $env:FOLEY_E2E_MULTI = '1'
 & $node apps/desktop/tests/product.e2e.mjs
@@ -84,15 +84,15 @@ Remove-Item Env:FOLEY_E2E_INSTALLED,Env:FOLEY_E2E_MULTI -ErrorAction Ignore
 
 ```powershell
 # Export-Verifikation mit der installierten Engine (Exit 0)
-Push-Location 'D:\Projects\FoleyCutter\Studio-Test-20261216-032327\engine'
-..\python.exe -B -m foley_engine verify --export 'D:\Projects\FoleyCutter\foley-sound-studio\.local\e2e-2026-12-16T02-24-27-955Z-a2a443f9\export\foley-export-20261216T022448Z-598ed674'
+Push-Location 'D:\Projects\FoleyCutter\Studio-Test-20261216-034405\engine'
+..\python.exe -B -m foley_engine verify --export 'D:\Projects\FoleyCutter\foley-sound-studio\.local\e2e-2026-12-16T02-45-08-460Z-33affcdf\export\foley-export-20261216T024529Z-98cc52e6'
 Pop-Location
 
 # Doctor positive Installation (Exit 0, approved false)
-pwsh -NoProfile -File scripts/doctor.ps1 -Config (Resolve-Path '../Studio-Test-20261216-032327/.local/tools.json').Path -Label studio-eee8df7 -NpmLock (Resolve-Path '../Studio-Test-20261216-032327/package-lock.json').Path
+pwsh -NoProfile -File scripts/doctor.ps1 -Config (Resolve-Path '../Studio-Test-20261216-034405/.local/tools.json').Path -Label studio-8470cf9 -NpmLock (Resolve-Path '../Studio-Test-20261216-034405/package-lock.json').Path
 
 # Doctor Negativfall (Exit 2 erwartet)
-pwsh -NoProfile -File scripts/doctor.ps1 -Config "$pwd/.local/negative35.json" -Label reject-eee8df7
+pwsh -NoProfile -File scripts/doctor.ps1 -Config "$pwd/.local/negative35.json" -Label reject-8470cf9
 
 # Release-/Evidenzprüfung im Kit (Exit 2 erwartet, 109 offene Nachweise)
 cd 'D:\Projects\FoleyCutter\Foley_Sound_Studio_Starter_Kit_V3_2'
@@ -102,8 +102,8 @@ python3.12 -B agent/release_evidence.py --root ../foley-sound-studio --record ..
 ## Hinweise und nächste Schritte
 - Der `ELECTRON_RUN_AS_NODE=1`-Wert des Harness-Prozesses ist kein Produktfehler; ohne Rücknahme startet Electron als Node. Die gepinnte Node-Version 22.23.4 und die lokale `.venv` sind zu verwenden.
 - 4 Kriterien bestanden, 5 blocked, 97 not_run. Die 109 offenen Pflichtbelege und die zurückgestellten T19/T46/T47 bleiben bestehen; es gibt keine Freigabe.
-- Die bisherigen Belege unter den Suffixen `35`, `2a4cdb5`, `98d0766`, `6ebde74`, `7199e5d`, `40b60ed`, `0e718cc`, `48a017c` und `ae1a7ec` bleiben unverändert; neue Belege tragen Suffix `eee8df7` und den Laufzeit-Commit `eee8df7…`.
-- Weitere UI-Pfade wurden auf vorangehenden Laufzeitständen ohne Befund geprüft: ZIP-/verwalteter Export und Loop-Vorschlag ([Exportlog](evidence/ui-export-formats-40b60ed.txt), [Looplog](evidence/ui-loop-propose-40b60ed.txt)), Pfeiltasten-/Modal-/Vorschlagsproben ([Pfeilprobe](evidence/ui-arrow-source-0e718cc.txt), [Modalprobe](evidence/ui-modal-shortcut-48a017c.txt), [Vorschlagsprobe](evidence/ui-revision-probe-0e718cc.txt)) sowie Wiedergabestopp-Proben ([Ablehnungsprobe](evidence/ui-playback-reject-ae1a7ec.txt), [Revisionsprobe](evidence/ui-playback-revision-ae1a7ec.txt)). Der aktuelle 21-Schritt-E2E enthält deren Regressionen.
+- Die bisherigen Belege unter den Suffixen `35`, `2a4cdb5`, `98d0766`, `6ebde74`, `7199e5d`, `40b60ed`, `0e718cc`, `48a017c`, `ae1a7ec` und `eee8df7` bleiben unverändert; neue Belege tragen Suffix `8470cf9` und den Laufzeit-Commit `8470cf9…`.
+- Weitere UI-Pfade wurden auf vorangehenden Laufzeitständen ohne Befund geprüft: ZIP-/verwalteter Export und Loop-Vorschlag ([Exportlog](evidence/ui-export-formats-40b60ed.txt), [Looplog](evidence/ui-loop-propose-40b60ed.txt)), Pfeiltasten-/Modal-/Vorschlags-/Wiedergabestopp-/Sequenzproben ([Pfeilprobe](evidence/ui-arrow-source-0e718cc.txt), [Modalprobe](evidence/ui-modal-shortcut-48a017c.txt), [Vorschlagsprobe](evidence/ui-revision-probe-0e718cc.txt), [Ablehnungsprobe](evidence/ui-playback-reject-ae1a7ec.txt), [Revisionsprobe](evidence/ui-playback-revision-ae1a7ec.txt), [Sequenzprobe](evidence/ui-sequence-start-eee8df7.txt)). Der aktuelle 22-Schritt-E2E enthält deren Regressionen.
 - P0a bleibt offen: Lizenzinventar und Paketentscheidung sind nicht freigegeben. G0 bleibt ohne Hörtest, G1 ohne vollständige Crash-Matrix, G3/G2/G4 bleiben zurückgestellt.
-- Der 201er-Export, die UI-Zusatzproben und die 21-Schritt-E2E-Abdeckung ersetzen keine vollständigen Abnahmetests der jeweiligen T-IDs.
-- Das Paket wurde vor dieser Dokumentationsänderung aus Laufzeit-Commit `eee8df7…` gebaut; spätere reine Dokumentations- und Evidenzänderungen sind nicht rückwirkend im Paket.
+- Der 201er-Export, die UI-Zusatzproben und die 22-Schritt-E2E-Abdeckung ersetzen keine vollständigen Abnahmetests der jeweiligen T-IDs.
+- Das Paket wurde vor dieser Dokumentationsänderung aus Laufzeit-Commit `8470cf9…` gebaut; spätere reine Dokumentations- und Evidenzänderungen sind nicht rückwirkend im Paket.
