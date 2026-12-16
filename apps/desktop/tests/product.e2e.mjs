@@ -375,6 +375,11 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
     await waitOrError(page, page.getByTestId('accept'), {timeoutMs: INTERACTION_MS, label: 'accept'});
     assert.equal(await page.getByTestId('accept').isEnabled(), true, 'Accept blockiert: Warnungen fehlen?');
     await page.getByTestId('accept').click();
+    // accept ist asynchron (review.set + Store-Update); nicht sofort den
+    // Export-Button pruefen, sonst ist der Test timingabhaengig.
+    await waitFor(async () => await page.getByTestId('export').isEnabled(), {
+      timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Export nach Annahme aktiv',
+    });
     recordStep('accept', 'ok');
 
     // Export: Dialog liefert Zielordner, Vorschau, dann Bestaetigung.
