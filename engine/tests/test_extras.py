@@ -413,6 +413,26 @@ class LoopRenderTests(unittest.TestCase):
             finally:
                 p.close()
 
+    def test_propose_large_crossfade_gets_valid_window(self) -> None:
+        """UI-Default 25 ms (1200 Frames bei 48 kHz) muss einen Vorschlag liefern."""
+        with TemporaryDirectory() as td:
+            p = _make_project(Path(td))
+            try:
+                rate = 48000
+                x = _stationary_signal(rate, 1.0)
+                ids = _seed_track(p, rate, x)
+                propose = loops.handle(p, {}, "loop.propose", {
+                    "artifact_id": ids["artifact_id"],
+                    "crossfade_frames": 1200,
+                })
+                self.assertEqual(propose["crossfade"]["crossfade_frames"], 1200)
+                self.assertGreater(propose["crossfade"]["input_frames"], 2 * 1200)
+                self.assertEqual(propose["crossfade"]["output_frames"],
+                                 propose["crossfade"]["input_frames"] - 1200)
+                self.assertIn("LOOP_SEAM_REVIEW", propose["warnings"])
+            finally:
+                p.close()
+
     def test_render_rejects_crossfade_too_large(self) -> None:
         with TemporaryDirectory() as td:
             p = _make_project(Path(td))

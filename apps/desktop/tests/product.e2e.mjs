@@ -596,6 +596,15 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       const loopDialog = page.locator('.lp-dialog');
       await page.locator('.app-header').getByRole('button', {name: 'Loop', exact: true}).click();
       await loopDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      // B62: Der Vorschlag muss mit dem UI-Default-Crossfade (25 ms, bei
+      // 48 kHz 1200 Frames) ein gueltiges Fenster N > 2*L liefern.
+      await loopDialog.getByTestId('loop-propose').click();
+      await waitOrError(page, loopDialog.locator('.lp-result'), {
+        timeoutMs: HEAVY_MS, label: 'Loop-Vorschlag mit Default-Crossfade',
+      });
+      assert.equal(await loopDialog.getByLabel('Crossfade-Frames für Vorschlag', {exact: true}).inputValue(), '1200',
+        'UI-Default-Crossfade bei 48 kHz nicht 1200');
+      recordStep('loop-propose-default-crossfade', 'ok');
       await loopDialog.getByLabel('Basisname', {exact: true}).fill('loop-e2e');
       await loopDialog.getByLabel('Start-Frame', {exact: true}).fill('1000');
       await loopDialog.getByLabel('End-Frame (exklusiv)', {exact: true}).fill('5000');
@@ -980,6 +989,11 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, label: 'Mapping fuer Ambiguitaetstest',
       });
       const ambRow = ambMapping.locator('tbody tr').filter({hasText: 'foley-noise-01.mkv'}).first();
+      // Der Dialog behaelt beim Wiedereroeffnen kurz die alte Listing-Anzeige,
+      // bis request.list neu geladen ist; auf den neuen Status warten.
+      await waitFor(async () => (await ambRow.innerText()).includes('ambiguous'), {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'mehrdeutige Zuordnung sichtbar',
+      });
       const ambRowText = await ambRow.innerText();
       assert.ok(ambRowText.includes('ambiguous'), 'Quelle nicht mehrdeutig: ' + ambRowText);
       await ambRow.click();

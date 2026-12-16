@@ -136,7 +136,10 @@ def _stationary_windows(x: np.ndarray, rate: int, window: int) -> list[dict[str,
 
 def _pick_candidate(x: np.ndarray, rate: int, crossfade: int) -> dict[str, Any]:
     n = x.shape[0]
-    need = max(_MIN_LOOP_FRAMES, 2 * crossfade if crossfade > 0 else _MIN_LOOP_FRAMES)
+    # Der Vorschlag muss die Crossfade-Schranke 2*L < N selbst erfuellen:
+    # mit need=2*L waere N exakt 2*L und loop.propose wuerde immer
+    # BAD_CROSSFADE melden (z. B. beim UI-Default 25 ms = 1200 Frames).
+    need = max(_MIN_LOOP_FRAMES, 2 * crossfade + 1 if crossfade > 0 else _MIN_LOOP_FRAMES)
     if n < need:
         raise ValueError("LOOP_TOO_SHORT")
     stats = _stationary_windows(x, rate, max(_STAT_WINDOW, need // 4))
@@ -167,7 +170,9 @@ def _crossfade(x: np.ndarray, L: int) -> tuple[np.ndarray, dict[str, Any]]:
     n = x.shape[0]
     if L == 0:
         return x.copy(), {"crossfade_frames": 0, "input_frames": n, "output_frames": n}
-    if L < 2 or L >= n // 2 or n < 4:
+    # Vertrag (wie dsp.loop und loop.render): 2 <= L und 2*L < N. Die fruehere
+    # Pruefung L >= N//2 lehnte ungerade N = 2L+1 faelschlich ab.
+    if L < 2 or 2 * L >= n or n < 4:
         raise ValueError("BAD_CROSSFADE")
     w = np.linspace(0.0, 1.0, L, dtype=np.float64)
     if x.ndim == 1:
