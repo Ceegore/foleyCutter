@@ -51,6 +51,21 @@ async function newMutationToken(): Promise<string> {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Spiegelt die Engine-Regel _ZIP_NAME_RE plus die Ablehnung fuehrender Punkte.
+// So kann die UI ungueltige Namen bereits vor dem Preview-Aufruf sperren.
+function zipNameIssueFor(raw: string): string | null {
+  if (!raw) return 'ZIP-Dateiname fehlt.';
+  if (!/\.zip$/i.test(raw)) return 'ZIP-Dateiname muss auf .zip enden.';
+  if (raw.startsWith('.')) return 'ZIP-Dateiname darf nicht mit einem Punkt beginnen.';
+  const stem = raw.slice(0, -4);
+  if (stem.length < 1) return 'ZIP-Dateiname braucht mindestens ein Zeichen vor .zip.';
+  if (stem.length > 251) return 'ZIP-Dateiname darf vor .zip höchstens 251 Zeichen lang sein.';
+  if (/[\\/:*?"<>|\x00-\x1f]/.test(stem)) {
+    return 'ZIP-Dateiname enthält verbotene Zeichen (\\ / : * ? " < > | oder Steuerzeichen).';
+  }
+  return null;
+}
+
 export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
   const { studio, notify } = useStudio();
   const { state } = useStudioStore();
@@ -112,8 +127,8 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
     }
   }, [studio, invalidatePreview]);
 
-  const zipNameValid = zipName.length > 0 && zipName.length < 512 && /\.zip$/i.test(zipName)
-    && !/[\\/:\x00-\x1f]/.test(zipName);
+  const zipNameIssue = zipNameIssueFor(zipName);
+  const zipNameValid = zipNameIssue === null;
 
   const managedReady = kind !== 'managed' || (target !== null && workTarget !== null);
 
@@ -316,6 +331,11 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
                   aria-label="ZIP-Dateiname"
                 />
               </div>
+              {zipName.length > 0 && zipNameIssue ? (
+                <div className="inline-warn" role="note">
+                  <Icon name="alert" size={12} /> <span>{zipNameIssue}</span>
+                </div>
+              ) : null}
             </div>
           ) : null}
 

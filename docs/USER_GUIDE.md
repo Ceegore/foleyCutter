@@ -225,8 +225,9 @@ exportbereiten Varianten. Ohne angenommene Variante bleibt sie gesperrt.
 Im Exportfenster legst du Zieltyp und Modus fest.
 
 - **Ordner** schreibt die Dateien in einen gewählten Ordner.
-- **ZIP** schreibt alles in eine ZIP-Datei. Der Name muss auf `.zip` enden und darf keine
-  verbotenen Zeichen enthalten.
+- **ZIP** schreibt alles in eine ZIP-Datei. Der Name muss auf `.zip` enden, vor `.zip`
+  1 bis 251 Zeichen lang sein und darf nicht mit einem Punkt beginnen. Verboten sind
+  `\ / : * ? " < > |` und Steuerzeichen.
 - **Verwaltet** schreibt nur freigegebene Paare aus Sound und zugehöriger Beschreibungsdatei
   in ein Ziel und führt ein Manifest. Ein getrenntes Arbeitsverzeichnis nimmt frühere Fassungen
   auf. Das Arbeitsverzeichnis muss auf demselben Laufwerk liegen und darf nicht mit dem Ziel
