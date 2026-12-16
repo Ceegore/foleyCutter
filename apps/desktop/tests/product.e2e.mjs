@@ -768,6 +768,30 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         `Sequenz startete nicht bei aktiver Variante: ${seqFirstDuration}s statt ${seqActive.clipDur}s (erste spielbare ${seqFirst.clipDur}s)`);
       await page.getByRole('button', {name: 'Stopp', exact: true}).click();
       recordStep('sequence-start-active', 'ok');
+
+      // B47: Auch eine nicht-modale Bestaetigung sperrt globale Review-Tasten.
+      const bulkDetailBefore = await page.locator('.candidate-detail').innerText();
+      await page.getByRole('checkbox', {name: `Variante ${seqActive.name} markieren`, exact: true}).check();
+      const bulkButtons = page.locator('.rr-bulk__buttons');
+      const bulkReject = bulkButtons.getByRole('button', {name: /Ablehnen \(\d+\)/});
+      await waitFor(async () => await bulkReject.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Sammelablehnung aktiv',
+      });
+      await bulkReject.click();
+      await page.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+      assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')), false,
+        'Fokus liegt unerwartet im Bulk-Bestaetigungsdialog');
+      await page.keyboard.press('d');
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator('.candidate-detail').innerText(), bulkDetailBefore,
+        'Tastaturkuerzel aenderte Bewertung bei offener Bulk-Bestaetigung');
+      assert.equal(await page.locator('.rr-confirm').count(), 1,
+        'Bulk-Bestaetigung wurde durch Tastendruck veraendert');
+      await page.locator('.rr-confirm').getByRole('button', {name: 'Abbrechen', exact: true}).click();
+      await waitFor(async () => await page.locator('.rr-confirm').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Bulk-Bestaetigung abgebrochen',
+      });
+      recordStep('bulk-confirm-shortcut-guard', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
