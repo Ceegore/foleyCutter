@@ -1,0 +1,222 @@
+>>> npm run renderer:typecheck
+
+> foley-sound-studio@0.0.0 renderer:typecheck
+> tsc --noEmit -p apps/desktop/tsconfig.json
+
+>>> npm run renderer:build
+
+> foley-sound-studio@0.0.0 renderer:build
+> vite build --config apps/desktop/vite.config.ts
+
+vite v7.1.12 building for production...
+transforming...
+✓ 61 modules transformed.
+rendering chunks...
+computing gzip size...
+../dist/index.html                   0.69 kB │ gzip:   0.39 kB
+../dist/assets/index-BK0xFHlq.css   52.87 kB │ gzip:   8.54 kB
+../dist/assets/index-Cr2AAcgr.js   346.76 kB │ gzip: 101.69 kB
+✓ built in 2.06s
+>>> node --test apps/desktop/tests/bridge.test.mjs apps/desktop/tests/import_windows.test.mjs
+TAP version 13
+# Subtest: channel name is stable
+ok 1 - channel name is stable
+  ---
+  duration_ms: 2.2053
+  type: 'test'
+  ...
+# Subtest: unknown method rejected
+ok 2 - unknown method rejected
+  ---
+  duration_ms: 22.1164
+  type: 'test'
+  ...
+# Subtest: choose create only succeeds on empty directory
+ok 3 - choose create only succeeds on empty directory
+  ---
+  duration_ms: 12.6999
+  type: 'test'
+  ...
+# Subtest: create rejects non-empty directory
+ok 4 - create rejects non-empty directory
+  ---
+  duration_ms: 15.6011
+  type: 'test'
+  ...
+# Subtest: project.create resolves token to absolute root and clears tokens on open
+ok 5 - project.create resolves token to absolute root and clears tokens on open
+  ---
+  duration_ms: 12.4006
+  type: 'test'
+  ...
+# Subtest: preview/start reuse: same target token, project switch revokes it
+ok 6 - preview/start reuse: same target token, project switch revokes it
+  ---
+  duration_ms: 16.4004
+  type: 'test'
+  ...
+# Subtest: long-running export calls use the extended bounded timeout
+ok 7 - long-running export calls use the extended bounded timeout
+  ---
+  duration_ms: 16.9709
+  type: 'test'
+  ...
+# Subtest: zip export sends target directory and zip_name separately
+ok 8 - zip export sends target directory and zip_name separately
+  ---
+  duration_ms: 18.6826
+  type: 'test'
+  ...
+# Subtest: markdown is converted to the AST input for parse and commit
+ok 9 - markdown is converted to the AST input for parse and commit
+  ---
+  duration_ms: 32.894
+  type: 'test'
+  ...
+# Subtest: import.preview substitutes paths from token, refuses arbitrary path
+ok 10 - import.preview substitutes paths from token, refuses arbitrary path
+  ---
+  duration_ms: 18.0121
+  type: 'test'
+  ...
+# Subtest: drop resolves trusted absolute paths only
+ok 11 - drop resolves trusted absolute paths only
+  ---
+  duration_ms: 10.6724
+  type: 'test'
+  ...
+# Subtest: media URL: single flight, revoked on switch, rejects unknown fields
+ok 12 - media URL: single flight, revoked on switch, rejects unknown fields
+  ---
+  duration_ms: 22.1809
+  type: 'test'
+  ...
+# Subtest: media info mismatch (wrong artifact_id) rejected
+ok 13 - media info mismatch (wrong artifact_id) rejected
+  ---
+  duration_ms: 12.2957
+  type: 'test'
+  ...
+# Subtest: media info invalid descriptor (bad sha256) rejected
+ok 14 - media info invalid descriptor (bad sha256) rejected
+  ---
+  duration_ms: 8.7989
+  type: 'test'
+  ...
+# Subtest: media path outside opened project root rejected
+ok 15 - media path outside opened project root rejected
+  ---
+  duration_ms: 10.965
+  type: 'test'
+  ...
+# Subtest: raw root rejected by schema gate (no path passthrough)
+ok 16 - raw root rejected by schema gate (no path passthrough)
+  ---
+  duration_ms: 11.2096
+  type: 'test'
+  ...
+# Subtest: schema failure is surfaced, not silently accepted
+ok 17 - schema failure is surfaced, not silently accepted
+  ---
+  duration_ms: 12.5233
+  type: 'test'
+  ...
+# Subtest: no project: methods that need one are denied
+ok 18 - no project: methods that need one are denied
+  ---
+  duration_ms: 6.3024
+  type: 'test'
+  ...
+# Subtest: freeze blocks subsequent calls including media
+ok 19 - freeze blocks subsequent calls including media
+  ---
+  duration_ms: 9.5283
+  type: 'test'
+  ...
+# Subtest: real registry: media.url + handleMedia 206 partial content and revoke on project.close
+ok 20 - real registry: media.url + handleMedia 206 partial content and revoke on project.close
+  ---
+  duration_ms: 83.7551
+  type: 'test'
+  ...
+# Subtest: files import.commit chunked by 16 with stable deterministic tokens
+ok 21 - files import.commit chunked by 16 with stable deterministic tokens
+  ---
+  duration_ms: 6.984
+  type: 'test'
+  ...
+# Subtest: files import.preview chunked by 16 and returns aggregate
+ok 22 - files import.preview chunked by 16 and returns aggregate
+  ---
+  duration_ms: 1.0365
+  type: 'test'
+  ...
+# Subtest: too many file paths rejected with TOO_MANY_PATHS
+ok 23 - too many file paths rejected with TOO_MANY_PATHS
+  ---
+  duration_ms: 2.065
+  type: 'test'
+  ...
+# Subtest: folder paging: first call carries file_limit/file_offset, later carries listing_id
+ok 24 - folder paging: first call carries file_limit/file_offset, later carries listing_id
+  ---
+  duration_ms: 1.7537
+  type: 'test'
+  ...
+# Subtest: folder empty enumeration (file_total 0) returns immediately
+ok 25 - folder empty enumeration (file_total 0) returns immediately
+  ---
+  duration_ms: 0.5796
+  type: 'test'
+  ...
+# Subtest: folder missing listing_id => BAD_RESULT on first page
+ok 26 - folder missing listing_id => BAD_RESULT on first page
+  ---
+  duration_ms: 0.5025
+  type: 'test'
+  ...
+# Subtest: folder changed listing_id => IMPORT_PARTIAL
+ok 27 - folder changed listing_id => IMPORT_PARTIAL
+  ---
+  duration_ms: 0.8887
+  type: 'test'
+  ...
+# Subtest: missing mutation_token on files => BAD_PARAMS from validator
+ok 28 - missing mutation_token on files => BAD_PARAMS from validator
+  ---
+  duration_ms: 0.5364
+  type: 'test'
+  ...
+# Subtest: late RPC failure => IMPORT_PARTIAL
+ok 29 - late RPC failure => IMPORT_PARTIAL
+  ---
+  duration_ms: 2.8745
+  type: 'test'
+  ...
+# Subtest: first page timeout => STATUS_UNKNOWN
+ok 30 - first page timeout => STATUS_UNKNOWN
+  ---
+  duration_ms: 1.3935
+  type: 'test'
+  ...
+# Subtest: guard is called before and after each RPC and its error propagates
+ok 31 - guard is called before and after each RPC and its error propagates
+  ---
+  duration_ms: 0.9106
+  type: 'test'
+  ...
+# Subtest: results are aggregated and no internal fields leak into params
+ok 32 - results are aggregated and no internal fields leak into params
+  ---
+  duration_ms: 0.5255
+  type: 'test'
+  ...
+1..32
+# tests 32
+# suites 0
+# pass 32
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 799.8002

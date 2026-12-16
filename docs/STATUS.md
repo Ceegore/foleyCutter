@@ -1,28 +1,28 @@
 # Foley Sound Studio – Status
 
-Stand 2026-12-16, Laufzeit-Commit `7855e6919baf954bd72f51f38664142db0810c60`, Windows 11 Pro x64 Build 26200, Einzelmaschine, keine frische VM.
-**Kein Release, kein Gate bestanden, keine Karte done, keine Abnahme.** Zahlen sind lokale Läufe mit Exit-Code und Log unter `docs/evidence/` (Suffix `7855e69`) und im Projektstand außerhalb des Repos.
+Stand 2026-12-16, Laufzeit-Commit `dceafcc1dc170f16c681394432a002351f70463b`, Windows 11 Pro x64 Build 26200, Einzelmaschine, keine frische VM.
+**Kein Release, kein Gate bestanden, keine Karte done, keine Abnahme.** Zahlen sind lokale Läufe mit Exit-Code und Log unter `docs/evidence/` (Suffix `dceafcc`) und im Projektstand außerhalb des Repos.
 Referenz-Kit nur Referenz, nicht zur Laufzeit; Kit-Läufe zählen nicht als Produktabnahme.
 
 ## Aktuelle Karte
-- **P0a: in_progress.** Inventar erneuert, doch Lizenz- und Paketentscheidung bleiben offen (`approved false`, [inventory-7855e69.txt](evidence/inventory-7855e69.txt)).
+- **P0a: in_progress.** Inventar erneuert, doch Lizenz- und Paketentscheidung bleiben offen (`approved false`, [inventory-dceafcc.txt](evidence/inventory-dceafcc.txt)).
 - Übrige Karten blocked durch das P0a-Gate; vorhandener Code ist kein Kartenabschluss.
 
 ## Fortschritt dieser Runde
-- **Fehlerkorrekturen:** 53 protokollierte Befunde (B01–B53) am Quellstand geprüft und behoben. Neu in dieser Runde: Ein laufender Stapel wurde nach Schließen und Wiederöffnen des Dialogs nicht weiterverfolgt; die Anzeige blieb auf dem Stand vor dem Schließen, die Abschlussmeldung fehlte (B53). Beim Öffnen wird der aktive, noch nicht terminale Stapel wieder verbunden; terminale Abschlussmeldungen sind über das Dashboard wieder abrufbar.
-- **T01:** 101 identische Kopien mit verschachteltem Ordner, Reimport dedupliziert ([target-7855e69.txt](evidence/target-7855e69.txt)).
-- **T13, T58:** synthetisch auf Frame-Ebene belegt ([target-7855e69.txt](evidence/target-7855e69.txt)).
-- **T51:** installiertes SQLite 3.53.1, offizielle Source-ID bestätigt; positive und negative Doctor-Prüfung ([studio-7855e69-verify.json](evidence/studio-7855e69-verify.json), [reject-7855e69-verify.json](evidence/reject-7855e69-verify.json), [wal-7855e69.txt](evidence/wal-7855e69.txt)).
-- **Python gesamt:** 243 gesammelt, 239 bestanden, 4 übersprungen, Exit 0 ([full-7855e69.txt](evidence/full-7855e69.txt)); Ziel-Suite 28/28 ([target-7855e69.txt](evidence/target-7855e69.txt)); SQLite-/WAL-Gate 19/19 ([wal-7855e69.txt](evidence/wal-7855e69.txt)).
-- **Desktop:** Typprüfung, Renderer-Build und 32/32 Node-Tests bestanden ([desktop-7855e69.txt](evidence/desktop-7855e69.txt)).
-- **E2E:** Quell- und installierter Mehrfachimport mit 25 Schritten, Wiedergabe und Export bestanden; inklusive Stapel-Schließen und Wiederöffnen während des Laufs, Quellenwechsel, Variantenkopplung, Vorschlagsübernahme, Entwurfswiederherstellung, Loop-Render, Pfeiltasten-Quellenwechsel, Modal-/Bestätigungs-Tastensperre, Escape-Schließen, Wiedergabestopp bei neuer Revision/Ablehnen, Sequenzstart bei aktiver Variante, Endlos-Runden-Neuberechnung und Suche mit Unterstrich/Quellenangabe; 500er-Skalenlauf mit p50 76 ms/p95 123 ms ([e2e-source-7855e69.txt](evidence/e2e-source-7855e69.txt), [installed-7855e69.txt](evidence/installed-7855e69.txt), [scale500-7855e69.txt](evidence/scale500-7855e69.txt)).
-- **UI-Zusatzproben:** 201 Varianten mit Tastatur A/D/S, Bulk/Undo, Auftrags-/Namenspagination, Markdown-Übernahme und manueller Zuordnung ([ui-review-requests-7855e69.json](evidence/ui-review-requests-7855e69.json)); Stapel-Reopen-Probe: Engine `completed` 2/2, UI nach Wiederöffnen „ABGESCHLOSSEN“ mit Abschlussmeldung ([Log](evidence/ui-batch-reopen-7855e69.txt)); installierter 201-Varianten-Export mit Vorschau 88,00 s, Export 161,06 s und 201 WAVs rekursiv ([Bericht](evidence/ui-export201-installed-7855e69.json)).
+- **Fehlerkorrekturen:** 54 protokollierte Befunde (B01–B54) am Quellstand geprüft und behoben. Neu in dieser Runde: „Wiederholen“ war für endgültig abgebrochene Stapel aktiv; ein Klick lief in `BATCH_STATE` (B54). `cancelled` ist aus den Retry-Bedingungen entfernt.
+- **T01:** 101 identische Kopien mit verschachteltem Ordner, Reimport dedupliziert ([target-dceafcc.txt](evidence/target-dceafcc.txt)).
+- **T13, T58:** synthetisch auf Frame-Ebene belegt ([target-dceafcc.txt](evidence/target-dceafcc.txt)).
+- **T51:** installiertes SQLite 3.53.1, offizielle Source-ID bestätigt; positive und negative Doctor-Prüfung ([studio-dceafcc-verify.json](evidence/studio-dceafcc-verify.json), [reject-dceafcc-verify.json](evidence/reject-dceafcc-verify.json), [wal-dceafcc.txt](evidence/wal-dceafcc.txt)).
+- **Python gesamt:** 243 gesammelt, 239 bestanden, 4 übersprungen, Exit 0 ([full-dceafcc.txt](evidence/full-dceafcc.txt)); Ziel-Suite 28/28 ([target-dceafcc.txt](evidence/target-dceafcc.txt)); SQLite-/WAL-Gate 19/19 ([wal-dceafcc.txt](evidence/wal-dceafcc.txt)).
+- **Desktop:** Typprüfung, Renderer-Build und 32/32 Node-Tests bestanden ([desktop-dceafcc.txt](evidence/desktop-dceafcc.txt)).
+- **E2E:** Quell- und installierter Mehrfachimport mit 26 Schritten, Wiedergabe und Export bestanden; inklusive Stapel-Schließen/Wiederöffnen, Abbrechen mit deaktiviertem Wiederholen, Quellenwechsel, Variantenkopplung, Vorschlagsübernahme, Entwurfswiederherstellung, Loop-Render, Pfeiltasten-Quellenwechsel, Modal-/Bestätigungs-Tastensperre, Escape-Schließen, Wiedergabestopp bei neuer Revision/Ablehnen, Sequenzstart bei aktiver Variante, Endlos-Runden-Neuberechnung und Suche mit Unterstrich/Quellenangabe; 500er-Skalenlauf mit p50 79 ms/p95 126 ms ([e2e-source-dceafcc.txt](evidence/e2e-source-dceafcc.txt), [installed-dceafcc.txt](evidence/installed-dceafcc.txt), [scale500-dceafcc.txt](evidence/scale500-dceafcc.txt)).
+- **UI-Zusatzproben:** 201 Varianten mit Tastatur A/D/S, Bulk/Undo, Auftrags-/Namenspagination, Markdown-Übernahme und manueller Zuordnung ([ui-review-requests-dceafcc.json](evidence/ui-review-requests-dceafcc.json)); Abbruch-Probe: „Wiederholen“ bei `ABGEBROCHEN` deaktiviert ([Log](evidence/ui-batch-cancel-retry-dceafcc.txt)); installierter 201-Varianten-Export mit Vorschau 89,96 s, Export 177,52 s und 201 WAVs rekursiv ([Bericht](evidence/ui-export201-installed-dceafcc.json)).
 
 ## Reste
 - **4 bestandene Kriterien:** T01, T13, T58, T51 (Details in [acceptance.json](acceptance.json)).
 - **5 blocked:** T19, T46, T47, T49, T74.
 - **97 not_run:** kein vollständiger Nachweis.
-- Release-Check des Kits: Exit 2 erwartet, 109 offene Nachweise (99 Tests und 10 zusätzliche Prüfungen), zurückgestellt T19, T46, T47 ([release-check-7855e69.json](evidence/release-check-7855e69.json)).
+- Release-Check des Kits: Exit 2 erwartet, 109 offene Nachweise (99 Tests und 10 zusätzliche Prüfungen), zurückgestellt T19, T46, T47 ([release-check-dceafcc.json](evidence/release-check-dceafcc.json)).
 
 ## Gates
 - **G0:** integrierte Kette gelaufen, Audio-Timeline nur technisch; kein Hörtest, formale P0/P1-Abnahme offen.
@@ -30,15 +30,15 @@ Referenz-Kit nur Referenz, nicht zur Laufzeit; Kit-Läufe zählen nicht als Prod
 - **G3:** realer Hörtest fehlt, vom Nutzer zurückgestellt.
 - **G2/G4:** optional, vom Nutzer zurückgestellt; ML-Modell nicht geprüft.
 - **G5:** braucht G0, G1, G3, Performance- und Lizenznachweise.
-- Keine 100/500-Video-Performance; der 500er-UI-Lauf belegt Bedienung und Latenzen, keine Gesamtbenchmark ([performance](evidence/scale500-7855e69.txt)).
+- Keine 100/500-Video-Performance; der 500er-UI-Lauf belegt Bedienung und Latenzen, keine Gesamtbenchmark ([performance](evidence/scale500-dceafcc.txt)).
 
 ## Paket / Installation
-- `out/Studio-Windows-x64-20261216-052720`: Manifest-SHA256 `d8b60308b2e2fb9de70dfe8e009292d719a1670ea4c23a7d0618577a3f926fbf`, 5480 Dateien inkl. Manifest und Installer, 1169125187 Bytes, 5 Tool-Hashes geprüft ([package-7855e69.txt](evidence/package-7855e69.txt), [Paketinfo](evidence/package-7855e69-info.json)).
-- Neue private Testinstallation `../Studio-Test-20261216-052720` ([install-7855e69.txt](evidence/install-7855e69.txt)); die bisherigen Installationen (r2 und frühere Entwicklungsbuilds) bleiben unverändert.
-- Verifikation des installierten Exports Exit 0, `status ok`, 1 Eintrag ([verify-7855e69.txt](evidence/verify-7855e69.txt)); Doctor Exit 0, `approved false`, Negativfall Exit 2 ([studio-7855e69-verify.json](evidence/studio-7855e69-verify.json), [reject-7855e69-verify.json](evidence/reject-7855e69-verify.json)).
-- Installierter E2E Exit 0, 25 Schritte; technische Wiedergabe 0 → 0,119849 s, 1 Export `foley-noise-01_v001.wav`, 0 Page-Errors ([installed-7855e69.txt](evidence/installed-7855e69.txt)). Kein Hörtest.
-- Desktop 32/32 Node-Tests; TypeScript und Renderer-Build grün ([desktop-7855e69.txt](evidence/desktop-7855e69.txt)).
-- Das Paket wurde aus Laufzeit-Commit `7855e6919baf954bd72f51f38664142db0810c60` gebaut. Nachfolgende reine Dokumentations- und Evidenzänderungen ändern die Laufzeit nicht.
+- `out/Studio-Windows-x64-20261216-055000`: Manifest-SHA256 `053a8ac43c0937935381468c0f6cbb35f2db13642cc85c2d57dc43a2a08ab734`, 5480 Dateien inkl. Manifest und Installer, 1169125163 Bytes, 5 Tool-Hashes geprüft ([package-dceafcc.txt](evidence/package-dceafcc.txt), [Paketinfo](evidence/package-dceafcc-info.json)).
+- Neue private Testinstallation `../Studio-Test-20261216-055000` ([install-dceafcc.txt](evidence/install-dceafcc.txt)); die bisherigen Installationen (r2 und frühere Entwicklungsbuilds) bleiben unverändert.
+- Verifikation des installierten Exports Exit 0, `status ok`, 1 Eintrag ([verify-dceafcc.txt](evidence/verify-dceafcc.txt)); Doctor Exit 0, `approved false`, Negativfall Exit 2 ([studio-dceafcc-verify.json](evidence/studio-dceafcc-verify.json), [reject-dceafcc-verify.json](evidence/reject-dceafcc-verify.json)).
+- Installierter E2E Exit 0, 26 Schritte; technische Wiedergabe 0 → 0,109488 s, 1 Export `foley-noise-01_v001.wav`, 0 Page-Errors ([installed-dceafcc.txt](evidence/installed-dceafcc.txt)). Kein Hörtest.
+- Desktop 32/32 Node-Tests; TypeScript und Renderer-Build grün ([desktop-dceafcc.txt](evidence/desktop-dceafcc.txt)).
+- Das Paket wurde aus Laufzeit-Commit `dceafcc1dc170f16c681394432a002351f70463b` gebaut. Nachfolgende reine Dokumentations- und Evidenzänderungen ändern die Laufzeit nicht.
 
 ## Reproduktion
 Befehle stehen in [QA.md](QA.md). Exit-Codes: Python 0, Ziel-Suite 0, WAL-Gate 0, Desktop 0, Quell-E2E 0, Skalen-E2E 0, Paket 0, Installation 0, installierter E2E 0, Export-Verifikation 0, Doctor 0; negative Doctor-Prüfung 2 erwartet; Release-Check 2 erwartet.
