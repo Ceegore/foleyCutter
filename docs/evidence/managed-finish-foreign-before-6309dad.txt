@@ -1,0 +1,10 @@
+F                                                                        [100%]
+================================== FAILURES ===================================
+________ TestManagedExport.test_finish_rejects_foreign_target_manifest ________
+engine\tests\test_export_managed.py:296: in test_finish_rejects_foreign_target_manifest
+    with self.assertRaises(delivery.ExportError) as ctx:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   AssertionError: ExportError not raised
+=========================== short test summary info ===========================
+FAILED engine\tests\test_export_managed.py::TestManagedExport::test_finish_rejects_foreign_target_manifest
+1 failed, 14 deselected in 28.28s
