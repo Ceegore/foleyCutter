@@ -1,0 +1,7 @@
+{"verified": true, "problems": [], "report": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\reports\\verify-20261216-012752-studio-40b60ed\\verify.json"}
+{"report": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\reports\\doctor-20261216-012752-studio-40b60ed\\doctor.json", "python_inventory": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\reports\\doctor-20261216-012752-studio-40b60ed\\python_inventory.json", "npm_inventory": "collected", "approved": false}
+{"reference_prerequisites_observed": true, "production_approved": false, "report": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\reports\\doctor-20261216-012752-studio-40b60ed\\reference\\doctor.json"}
+{"python_candidates": 14, "npm_candidates": 206, "approved": false}
+P0a-Belege: D:\Projects\FoleyCutter\foley-sound-studio\.local\reports\verify-20261216-012752-studio-40b60ed ; D:\Projects\FoleyCutter\foley-sound-studio\.local\reports\doctor-20261216-012752-studio-40b60ed
+Zusammenfassung: D:\Projects\FoleyCutter\foley-sound-studio\.local\reports\summary-20261216-012752-studio-40b60ed.json
+Hinweis: Beobachtung, KEINE Produkt-/Lizenzfreigabe.
