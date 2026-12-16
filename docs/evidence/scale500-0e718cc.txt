@@ -1,0 +1,37 @@
+TAP version 13
+[scale 2026-12-16T01:07:42.260Z] page-latency {"iter":1,"ms":130,"page":2}
+[scale 2026-12-16T01:07:42.370Z] page-latency {"iter":2,"ms":98,"page":3}
+[scale 2026-12-16T01:07:42.486Z] page-latency {"iter":3,"ms":104,"page":4}
+[scale 2026-12-16T01:07:42.596Z] page-latency {"iter":4,"ms":100,"page":5}
+[scale 2026-12-16T01:07:42.652Z] page-latency {"iter":5,"ms":45,"page":6}
+[scale 2026-12-16T01:07:42.765Z] page-latency {"iter":6,"ms":101,"page":7}
+[scale 2026-12-16T01:07:42.874Z] page-latency {"iter":7,"ms":99,"page":8}
+[scale 2026-12-16T01:07:42.971Z] page-latency {"iter":8,"ms":83,"page":9}
+[scale 2026-12-16T01:07:43.067Z] page-latency {"iter":9,"ms":82,"page":10}
+[scale 2026-12-16T01:07:43.144Z] page-latency {"iter":10,"ms":67,"page":11}
+[scale 2026-12-16T01:07:43.234Z] page-latency {"iter":11,"ms":76,"page":12}
+[scale 2026-12-16T01:07:43.316Z] page-latency {"iter":12,"ms":69,"page":13}
+[scale 2026-12-16T01:07:43.402Z] page-latency {"iter":13,"ms":70,"page":14}
+[scale 2026-12-16T01:07:43.492Z] page-latency {"iter":14,"ms":78,"page":15}
+[scale 2026-12-16T01:07:43.585Z] page-latency {"iter":15,"ms":79,"page":16}
+[scale 2026-12-16T01:07:43.662Z] page-latency {"iter":16,"ms":62,"page":17}
+[scale 2026-12-16T01:07:43.743Z] page-latency {"iter":17,"ms":63,"page":18}
+[scale 2026-12-16T01:07:43.827Z] page-latency {"iter":18,"ms":68,"page":19}
+[scale 2026-12-16T01:07:43.909Z] page-latency {"iter":19,"ms":69,"page":20}
+[scale 2026-12-16T01:07:43.996Z] page-latency {"iter":20,"ms":69,"page":21}
+[scale 2026-12-16T01:07:52.171Z] summary {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\scale-load-dc393023dfb6-2026-12-16T01-07-32-269Z-158bd0df","count":500,"p50":76,"p95":104,"failure":null}
+# Subtest: skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+ok 1 - skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+  ---
+  duration_ms: 19906.7474
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19914.9845
