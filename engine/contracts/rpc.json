@@ -538,7 +538,8 @@
                   "end_frame_exclusive": {"type": "integer", "minimum": 1},
                   "current": {"type": "boolean"},
                   "decision": {"type": "string",
-                                "enum": ["accepted", "rejected", "unreviewed", "undone"]}
+                                "enum": ["accepted", "rejected", "deferred",
+                                         "unreviewed", "undone"]}
                 }
               }
             }

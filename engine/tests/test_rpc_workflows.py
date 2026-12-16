@@ -428,6 +428,22 @@ def test_bulk_review_on_two_rendered_candidates_and_undo(workdir: dict) -> None:
     })
     assert unknown["error"]["code"] in ("ACTION_NOT_FOR_CANDIDATE", "UNKNOWN_CANDIDATE")
 
+    # B42: "deferred" ist ein gueltiger Revisionsstatus. candidates.detail
+    # validiert revisions[].decision gegen das RPC-Enum und muss auch nach
+    # einem Zurueckstellen erfolgreich antworten (die UI nutzt den Aufruf u. a.
+    # vor review.undo).
+    det_b_now = ctl.ok("candidates.detail", {"candidate_id": b["candidate_id"]})
+    deferred = ctl.ok("review.set", {
+        "candidate_id": b["candidate_id"], "revision_id": b["revision_id"],
+        "expected_state_version": det_b_now["state_version"],
+        "decision": "deferred", "ack": sorted(det_b_now["warnings"]),
+        "mutation_token": "defer-" + uuid.uuid4().hex,
+    })
+    assert deferred["decision"] == "deferred"
+    det_b_deferred = ctl.ok("candidates.detail", {"candidate_id": b["candidate_id"]})
+    assert det_b_deferred["decision"] == "deferred"
+    assert any(r["decision"] == "deferred" for r in det_b_deferred["revisions"])
+
 
 def test_editor_commit_rejects_invalid_bounds(workdir: dict) -> None:
     ctl: ControllerProcess = workdir["ctl"]
