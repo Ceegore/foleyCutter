@@ -1,0 +1,22 @@
+[e2e 2026-12-16T03:58:01.900Z] run {"root":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T03-58-01-769Z-da33dcbc","fixture":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T03-58-01-769Z-da33dcbc\\input\\Geräusche\\Unterordner\\foley-noise.mkv","folderMode":true,"multiMode":true}
+TAP version 13
+[e2e 2026-12-16T03:58:16.841Z] audio {"before":0,"after":0.123489,"duration":1,"playCalls":1}
+[e2e 2026-12-16T03:58:19.886Z] export {"count":1,"base":["foley-noise-01_v001.wav"]}
+[e2e 2026-12-16T03:59:34.532Z] screenshots {"dir":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T03-58-01-769Z-da33dcbc\\shots"}
+[e2e 2026-12-16T03:59:34.532Z] pageerrors {"dir":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T03-58-01-769Z-da33dcbc\\logs","list":[]}
+[e2e 2026-12-16T03:59:37.765Z] artefakte {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T03-58-01-769Z-da33dcbc","shots":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T03-58-01-769Z-da33dcbc\\shots","logs":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T03-58-01-769Z-da33dcbc\\logs","failure":null,"failureShot":null,"steps":25,"pageErrorCount":0}
+# Subtest: produkt: UI-Kernpfad mit echter Wiedergabe und Export
+ok 1 - produkt: UI-Kernpfad mit echter Wiedergabe und Export
+  ---
+  duration_ms: 96000.3659
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 96007.827

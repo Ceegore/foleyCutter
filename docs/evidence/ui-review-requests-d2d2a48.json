@@ -1,0 +1,41 @@
+{
+  "project": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-review-201\\project",
+  "run_root": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-review-2026-12-16T04-08-10-722Z-658b3e58",
+  "started_at": "2026-12-16T04:08:10.727Z",
+  "checks": {
+    "initial_candidates": "201 gesamt · Seite 1/2 200 offen 0 akzeptiert 0 abgelehnt 1 zurückgestellt 201 mit Warnung",
+    "deferred_filter": "1 gesamt 0 offen 0 akzeptiert 0 abgelehnt 1 zurückgestellt 1 mit Warnung",
+    "keyboard": {
+      "d": "Abgelehnt",
+      "s": "Zurückgestellt",
+      "a": "Akzeptiert",
+      "warning_checks": 1
+    },
+    "marked": "201 markiert · aktiv: event_batch_aba303a4_v095.wav Alle gefilterten Leeren",
+    "bulk_summary": "Zuletzt: 201 übernommen · 0 übersprungen · 0 Konflikt(e) · 201 gesamt",
+    "undo": {
+      "ok": 201,
+      "failed": 0
+    },
+    "stats_after_undo": "201 gesamt · Seite 1/2 201 offen 0 akzeptiert 0 abgelehnt 201 mit Warnung",
+    "request_pager_1": "Seite 1 von 2",
+    "request_pager_2": "Seite 2 von 2",
+    "markdown": "MD-UI committed",
+    "mapping": "000.mkv manual matched UI-001",
+    "naming": {
+      "total": 201,
+      "page1_items": 200,
+      "first": [
+        "pk_event_batch_aba303a4_v001.wav",
+        "pk_event_batch_aba303a4_v002.wav",
+        "pk_event_batch_aba303a4_v003.wav"
+      ],
+      "locked_rows": 200,
+      "apply_disabled": true
+    },
+    "finished": true
+  },
+  "page_errors": [],
+  "failure": null,
+  "finished_at": "2026-12-16T04:09:12.301Z"
+}

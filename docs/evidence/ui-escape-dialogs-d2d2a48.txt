@@ -1,0 +1,1 @@
+{"ok":true,"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-escape-dialogs-run-2026-12-16T03-57-27-900Z-a03012f2","checks":{"proposals":"closed","loop":"closed","batch":"closed","requests":"closed","bulkConfirm":"closed"}}
