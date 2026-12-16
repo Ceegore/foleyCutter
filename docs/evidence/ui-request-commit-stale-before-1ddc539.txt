@@ -1,0 +1,2 @@
+REQUEST COMMIT STALE UI FAILED: Error: Vorschau blieb nach erfolgreichem Commit aktiv: {"applyBefore":true,"previewRowsAfterCommit":1,"applyAfterCommit":true,"commitMessage":"Katalog übernommen · 1 neu / 0 unverändert","errorAfterSecondClick":"STALE_REQUEST_CATALOG"}
+    at file:///D:/Projects/FoleyCutter/.flow/resume-20261215/ui_request_commit_stale_probe.mjs:78:11

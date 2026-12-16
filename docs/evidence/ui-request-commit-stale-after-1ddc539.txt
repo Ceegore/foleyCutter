@@ -1,0 +1,1 @@
+{"ok":true,"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-request-commit-stale-run-2026-12-16T09-13-42-223Z-f8defae9","checks":{"applyBefore":true,"previewRowsAfterCommit":0,"applyAfterCommit":false,"commitMessage":"Katalog übernommen · 1 neu / 0 unverändert"}}
