@@ -40,7 +40,7 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Werkzeug-Pins werden vor jedem Kopieren geprüft. Symlinks und Reparse-Points werden beim Kopieren übersprungen. Das Manifest enthält sortierte relative Pfade mit SHA-256.
   - Die gebündelte Python-Startprüfung läuft mit `-I -B` und prüft Kernimporte sowie `sys.prefix`.
   - `Install.ps1` prüft die übergebene Manifest-Prüfsumme und installiert in einen neuen Zielordner ohne Registry-Einträge, ohne Verknüpfungen und ohne Administratorrechte. Die Startroutine ist `Start-Foley.cmd`.
-- Auswirkung: Die bestehende private Installation `../Foley Sound Studio` (r2, Commit `f07c5d388131647984a6935f54d892a72d903959`, Paket `out/Studio-Windows-x64-r2`) bleibt unverändert erhalten. Der aktuelle geprüfte Entwicklungsbuild liegt unter `../Studio-Test-20261216-034405`, Laufzeit-Commit `8470cf90e0678b7b58bef15d4db9024e2c34b755`; das Paket `out/Studio-Windows-x64-20261216-034405` hat die Manifest-Prüfsumme `0c7d1ebb27a661c60da1c24010e6fd86e2003d60d945d3b567e2b021ae294c25` (SHA-256). Die früheren Entwicklungsbuilds `../Studio-Test-20261215-221717`, `../Studio-Test-20261215-234820`, `../Studio-Test-20261216-003111`, `../Studio-Test-20261216-010346`, `../Studio-Test-20261216-012509`, `../Studio-Test-20261216-015802`, `../Studio-Test-20261216-022157`, `../Studio-Test-20261216-025855` und `../Studio-Test-20261216-032327` mit ihren Paketen bleiben ebenfalls erhalten. Es gibt keinen MSI- oder Store-Weg und keine automatische Aktualisierung. Ein Code-Signatur-Schritt, Deinstallation und Rollback über mehrere Versionen fehlen. Lizenz- und Drittanbieterprüfung stehen aus, das Paket ist keine Freigabe.
+- Auswirkung: Die bestehende private Installation `../Foley Sound Studio` (r2, Commit `f07c5d388131647984a6935f54d892a72d903959`, Paket `out/Studio-Windows-x64-r2`) bleibt unverändert erhalten. Der aktuelle geprüfte Entwicklungsbuild liegt unter `../Studio-Test-20261216-041750`, Laufzeit-Commit `b2917a81053f4f7d2ef7f3b40bf5316762d496cf`; das Paket `out/Studio-Windows-x64-20261216-041750` hat die Manifest-Prüfsumme `00ab4c569b8e017f3941b1084ceeeaf18f4f1c21d32e06c05ecc608cdff7d513` (SHA-256). Die früheren Entwicklungsbuilds `../Studio-Test-20261215-221717`, `../Studio-Test-20261215-234820`, `../Studio-Test-20261216-003111`, `../Studio-Test-20261216-010346`, `../Studio-Test-20261216-012509`, `../Studio-Test-20261216-015802`, `../Studio-Test-20261216-022157`, `../Studio-Test-20261216-025855`, `../Studio-Test-20261216-032327` und `../Studio-Test-20261216-034405` mit ihren Paketen bleiben ebenfalls erhalten. Es gibt keinen MSI- oder Store-Weg und keine automatische Aktualisierung. Ein Code-Signatur-Schritt, Deinstallation und Rollback über mehrere Versionen fehlen. Lizenz- und Drittanbieterprüfung stehen aus, das Paket ist keine Freigabe.
 
 ## ADR-005 Eigene Canvas-Wellenform statt wavesurfer.js
 
@@ -72,7 +72,7 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Beim Auswählen einer Variante wird ihre Quelle aktiv; ein Quellenwechsel über die Quellenliste lädt den projektweiten Kandidatenbestand neu.
   - Die Vorschlagsübernahme lässt Quellenauswahl und Editorbereich unangetastet.
   - Das Laden eines gespeicherten Editor-Entwurfs übernimmt dessen Start/Ende in den Editor.
-- Auswirkung: Editor, Vorschläge, Draft und Exportvorbereitung verwenden denselben Assignment-Kontext. Der Mehrquellen-Produkt-E2E prüft Quellenwechsel, Variantenkopplung, Vorschlagsübernahme mit Entscheidung, Entwurfswiederherstellung und Pfeiltasten-Quellenwechsel dauerhaft. Der Testumfang stieg zunächst auf 14 Schritte, durch Loop-/Batch-Regressionen (ADR-008) auf 16 Schritte, durch die Pfeiltasten-Regression (B43) auf 17 Schritte, durch die Modal-Sperre (ADR-009) auf 18 Schritte, durch die Wiedergaberegeln (ADR-010) auf 20 Schritte und durch den Sequenzstart (ADR-011) auf 22 Schritte.
+- Auswirkung: Editor, Vorschläge, Draft und Exportvorbereitung verwenden denselben Assignment-Kontext. Der Mehrquellen-Produkt-E2E prüft Quellenwechsel, Variantenkopplung, Vorschlagsübernahme mit Entscheidung, Entwurfswiederherstellung und Pfeiltasten-Quellenwechsel dauerhaft. Der Testumfang stieg zunächst auf 14 Schritte, durch Loop-/Batch-Regressionen (ADR-008) auf 16 Schritte, durch die Pfeiltasten-Regression (B43) auf 17 Schritte, durch die Modal-Sperre (ADR-009) auf 18 Schritte, durch die Wiedergaberegeln (ADR-010) auf 20 Schritte und durch den Sequenzstart (ADR-011) auf 23 Schritte.
 
 ## ADR-008 Zustandserhalt bei Kandidatenaktualisierungen aus Loop und Batch
 
@@ -82,7 +82,7 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Batch-Rückmeldungen laden ausschließlich den Kandidatenbestand neu.
   - Nach einem Loop-Render wird ebenfalls nur der Kandidatenbestand geladen; die neue Variante wird aktiv und ihr Start/Ende im Editor abgebildet.
   - Vollständige Quellen-/Item-Refreshes bleiben Projektöffnung, Import und Quellenwechsel vorbehalten.
-- Auswirkung: Die aktive Quelle und der Editorbereich bleiben bei Batch- und Loop-Aktionen erhalten; bei Batch bleibt zusätzlich die gewählte Variante bestehen. Quellenpeaks werden nicht unnötig neu geladen. Der Produkt-E2E prüft Loop-Render und Batch-Start im Mehrquellenprojekt; der Testumfang beträgt nun 22 Schritte. Die Batch-Anzeige selbst bleibt unberührt.
+- Auswirkung: Die aktive Quelle und der Editorbereich bleiben bei Batch- und Loop-Aktionen erhalten; bei Batch bleibt zusätzlich die gewählte Variante bestehen. Quellenpeaks werden nicht unnötig neu geladen. Der Produkt-E2E prüft Loop-Render und Batch-Start im Mehrquellenprojekt; der Testumfang beträgt nun 23 Schritte. Die Batch-Anzeige selbst bleibt unberührt.
 
 ## ADR-009 Globale Tastenkürzel bei geöffneten Dialogen sperren
 
@@ -92,7 +92,7 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Bei jedem geöffneten Dialog (`role="dialog"`, auch nicht-modale Bestätigungen) sowie bei jedem `aria-modal="true"`-Element werden alle globalen Review-/Wiedergabetasten im CenterView verworfen, unabhängig vom Fokus.
   - Die Dialoge behalten ihre eigenen Fokus- und Escape-Handler.
   - Eingabefeld-Fokus blockiert die Kürzel weiterhin zusätzlich; die Dialog-Sperre ersetzt diese Prüfung nicht.
-- Auswirkung: Space, Pfeiltasten, Escape, A, D und S wirken nicht auf den Hintergrund eines offenen Dialogs oder einer offenen Bestätigung. Die Bedienungsanleitung stellt die Sperre klar. Der Produkt-E2E prüft mit `modal-shortcut-guard`, dass D bei offenem Vorschlagsdialog und Fokus auf dem Auslöser keine Bewertung ändert, und mit `bulk-confirm-shortcut-guard`, dass D bei offener Bulk-Bestätigung keine Bewertung ändert; der Testumfang beträgt nun 22 Schritte. Eine vollständige Fokusfalle oder automatische Fokussierung aller Dialoge ist nicht Teil dieser Entscheidung.
+- Auswirkung: Space, Pfeiltasten, Escape, A, D und S wirken nicht auf den Hintergrund eines offenen Dialogs oder einer offenen Bestätigung. Die Bedienungsanleitung stellt die Sperre klar. Der Produkt-E2E prüft mit `modal-shortcut-guard`, dass D bei offenem Vorschlagsdialog und Fokus auf dem Auslöser keine Bewertung ändert, und mit `bulk-confirm-shortcut-guard`, dass D bei offener Bulk-Bestätigung keine Bewertung ändert; der Testumfang beträgt nun 23 Schritte. Eine vollständige Fokusfalle oder automatische Fokussierung aller Dialoge ist nicht Teil dieser Entscheidung.
 
 ## ADR-010 Wiedergabe-Lebensdauer bei Ablehnung und neuer Revision
 
@@ -102,14 +102,25 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Die Wiedergabe-Schutzabhängigkeit enthält Assignment-ID, Kandidaten-ID, Revisions-ID und einen normalisierten Ablehnungsstatus.
   - Ändert sich einer dieser Werte, beendet der Effekt den Player. Quellen-/Kandidatenwechsel waren bereits enthalten; Revisionswechsel und Ablehnung kommen hinzu.
   - Akzeptieren oder Zurückstellen ohne Revisionswechsel beendet die Wiedergabe nicht.
-- Auswirkung: Das Aktivieren einer neuen Fassung (z. B. per Vorschlagsübernahme) und das Ablehnen der aktiven Variante stoppen die laufende Wiedergabe. Der Produkt-E2E prüft Loop-Wiedergabe vor der Vorschlagsübernahme (`playback-revision-stop`) und Ablehnen während laufender Wiedergabe (`playback-reject-stop`); der Testumfang beträgt nun 22 Schritte. Die Bedienungsanleitung beschreibt das Ende der Wiedergabe bei Quellen-/Variantenwechsel, Ablehnen und neuer Revision.
+- Auswirkung: Das Aktivieren einer neuen Fassung (z. B. per Vorschlagsübernahme) und das Ablehnen der aktiven Variante stoppen die laufende Wiedergabe. Der Produkt-E2E prüft Loop-Wiedergabe vor der Vorschlagsübernahme (`playback-revision-stop`) und Ablehnen während laufender Wiedergabe (`playback-reject-stop`); der Testumfang beträgt nun 23 Schritte. Die Bedienungsanleitung beschreibt das Ende der Wiedergabe bei Quellen-/Variantenwechsel, Ablehnen und neuer Revision.
 
 ## ADR-011 Sequenzstart bei der ausgewählten Variante
 
 - Status: akzeptiert (Privatentwicklung, keine Freigabe)
 - Kontext: Der Plan verlangt für Sequenz/Endlos den Start bei der aktuell ausgewählten Variante oder, wenn sie nicht zur Spielliste gehört, bei der ersten gefilterten Variante (§8). Die UI begann immer bei der ersten sichtbaren Variante (B46).
 - Entscheidung:
-  - Die Spielliste besteht aus den markierten nicht abgelehnten Varianten der aktuellen Ansicht; sind keine markiert, aus allen nicht abgelehnten Varianten der aktuellen Ansicht.
-  - Gehört die ausgewählte Variante zur Spielliste, wird diese Liste für die Runde so rotiert, dass die ausgewählte Variante zuerst spielt. Die relative Reihenfolge bleibt stabil; `sequence_once` spielt alle Einträge der Runde einmal.
+  - Die Spielliste wird in ADR-012 vollständig über alle Seiten und Markierungen definiert.
+  - Gehört die ausgewählte Variante zur Spielliste, wird diese für die Runde so rotiert, dass die ausgewählte Variante zuerst spielt. Die relative Reihenfolge bleibt stabil; `sequence_once` spielt alle Einträge der Runde einmal.
   - Gehört die ausgewählte Variante nicht zur Spielliste, beginnt die Runde bei der ersten.
-- Auswirkung: Sequenz und Endlos starten bei der ausgewählten Variante, sofern sie Teil der Spielliste ist. Die Bedienungsanleitung beschreibt den Start; der Produkt-E2E prüft mit `sequence-start-active` die erste gehörte Clipdauer. Der Testumfang beträgt nun 22 Schritte.
+- Auswirkung: Sequenz und Endlos starten bei der ausgewählten Variante, sofern sie Teil der Spielliste ist. Die Bedienungsanleitung beschreibt den Start; der Produkt-E2E prüft mit `sequence-start-active` die erste gehörte Clipdauer. Der Testumfang beträgt nun 23 Schritte.
+
+## ADR-012 Vollständige Sequenz-/Endlos-Auswahl und Runden-Neuberechnung
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: Der Plan verlangt Sequenz und Endlos über alle nicht abgelehnten Varianten bzw. den Filter markiert/akzeptiert/offen, eine stabile Reihenfolge und eine pro Runde neu berechnete Playlist (§8.1). B46 korrigierte nur den Start; die Spielliste umfasste weiterhin nur die aktuell gerenderte Seite. Zwei über Seiten markierte Varianten wurden nicht beide gespielt (B48). Endlos wiederholte dauerhaft den einmaligen Snapshot.
+- Entscheidung:
+  - Die aktuelle Filterauswahl wird für die Wiedergabe über alle Seiten geladen (nicht nur die sichtbare Seite). „Alle gefilterten“ nutzt denselben Abruf.
+  - Sind Varianten markiert, besteht die Spielliste aus allen markierten nicht abgelehnten Varianten in stabiler Kandidatenreihenfolge, auch über Seiten und Filter hinweg. Sind keine Varianten markiert, gilt die gesamte aktuelle Filterauswahl über alle Seiten.
+  - Abgelehnte Varianten werden ausgelassen. Sind Markierungen vorhanden, aber keine davon abspielbar, wird nicht auf unmarkierte Varianten zurückgefallen; die Wiedergabe startet nicht. Die aktive Variante beginnt jede Runde, sofern sie zur Spielliste gehört.
+  - Endlos übergibt dem Player eine asynchrone Rundenquelle. Der Player bestimmt zu Beginn jeder Runde die Spielliste neu, überspringt inzwischen abgelehnte oder entfernte Varianten und stoppt bei leerer Liste. Fehler beim Nachladen stoppen die Wiedergabe mit Hinweis.
+- Auswirkung: Sequenz und Endlos verwenden die vollständige Auswahl über Seiten; Endlos bleibt bei Änderungen nicht auf einem veralteten Snapshot stehen. Die Bedienungsanleitung beschreibt beides. Die Proben belegen zwei markierte Varianten über zwei Seiten, 201 Varianten ohne Markierung, den unveränderten Start bei der aktiven Variante sowie das Stoppen von Endlos nach Wegfall der markierten Varianten. Der Produkt-E2E prüft mit `endless-round-recompute`; der Testumfang beträgt nun 23 Schritte.

@@ -1,0 +1,1 @@
+{"ok":true,"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-sequence-pages-run-2026-12-16T03-04-48-535Z-444371a6","checks":{"first":"event_batch_aba303a4_v095.wav","second":"event_batch_aba303a4_v058.wav","playback":{"playCalls":2,"paused":true,"ended":true},"pager":"Zurück 1–200 von 201 Weiter"}}

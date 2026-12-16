@@ -1,0 +1,1 @@
+{"ok":true,"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-sequence-rounds-run-2026-12-16T03-06-07-575Z-af900438","checks":{"activeName":"","chosen":["event_batch_aba303a4_v095.wav","event_batch_aba303a4_v073.wav"],"playCallsBeforeReject":2,"playCallsAfterSettle":12,"final":{"playCalls":12,"paused":true,"ended":true},"toast":""}}
