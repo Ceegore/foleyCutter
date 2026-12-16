@@ -1022,6 +1022,40 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       assert.equal(await page.getByLabel('Start (Frame)').inputValue(), zoomStart, 'Gesamtansicht aenderte Start');
       assert.equal(await page.getByLabel('Ende (exklusiv)').inputValue(), zoomEnd, 'Gesamtansicht aenderte Ende');
       recordStep('wave-zoom-preserves-selection', 'ok');
+
+      // B60: Markierte Varianten haben Vorrang; Sequenz/Endlos muessen auch
+      // bei leerer aktueller Filteransicht verfuegbar sein und diese spielen.
+      await page.locator('.rr-tabs').getByRole('tab', {name: 'Alle', exact: true}).click();
+      await waitOrError(page, page.locator('.rr-list .candidate-row').first(), {
+        timeoutMs: INTERACTION_MS, label: 'Variantenliste fuer Markierung',
+      });
+      const markRow = page.locator('.rr-row').filter({
+        has: page.locator('.candidate-row:not(.is-rejected)'),
+      }).first();
+      await markRow.locator('.rr-row__mark input[type=checkbox]').check();
+      await waitFor(async () => await page.locator('.rr-row__mark input:checked').count() >= 1, {
+        timeoutMs: INTERACTION_MS, label: 'markierte Variante',
+      });
+      const rrSearch = page.getByLabel('Varianten durchsuchen');
+      await rrSearch.fill('__kein_treffer_b60__');
+      await waitFor(async () => await page.locator('.rr-row').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'leere Filteransicht mit Markierung',
+      });
+      const seqMarks = page.getByRole('button', {name: 'Sequenz', exact: true});
+      const loopMarks = page.getByRole('button', {name: 'Endlos', exact: true});
+      assert.equal(await seqMarks.isEnabled(), true, 'Sequenz trotz markierter Variante gesperrt');
+      assert.equal(await loopMarks.isEnabled(), true, 'Endlos trotz markierter Variante gesperrt');
+      const seqMarksBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      await seqMarks.click();
+      await waitFor(async () => (await page.evaluate(() => globalThis.__e2ePlayCalls || 0)) > seqMarksBefore, {
+        timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Sequenz spielt markierte Variante bei leerem Filter',
+      });
+      await page.getByRole('button', {name: 'Stopp', exact: true}).click();
+      await rrSearch.fill('');
+      await waitFor(async () => await page.locator('.rr-list .candidate-row').count() >= 1, {
+        timeoutMs: INTERACTION_MS, label: 'Filteransicht nach B60 wieder sichtbar',
+      });
+      recordStep('sequence-uses-marks-with-empty-filter', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).

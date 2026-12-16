@@ -86,7 +86,9 @@ So hörst du Varianten an.
   der Variante oder Quelle.
 
 Markierte Varianten werden in **Sequenz** und **Endlos** bevorzugt. Sind keine Varianten
-markiert, spielt die aktuelle Ansicht.
+markiert, spielt die aktuelle Ansicht. Sind Varianten markiert, bleiben **Sequenz** und
+**Endlos** auch dann nutzbar, wenn der aktuelle Filter keine Treffer zeigt; gespielt werden
+die markierten Varianten.
 
 Im mittleren Bereich siehst du oben die Wellenform der ausgewählten Quelle. Wählst du eine
 Variante aus einer anderen Quelle, springt die Quellenauswahl auf deren Quelle, damit Editor

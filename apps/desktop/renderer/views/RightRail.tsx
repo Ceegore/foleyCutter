@@ -632,6 +632,9 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const markCount = markedCandidates.length;
+  // Markierte Varianten gelten filteruebergreifend; Sequenz/Endlos duerfen
+  // auch dann nicht gesperrt sein, wenn der aktuelle Filter keine Treffer hat.
+  const hasPlayableMarked = markedCandidates.some((c) => c.decision !== 'rejected');
 
   useEffect(() => {
     setUndoOutcome(null);
@@ -826,7 +829,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
             type="button"
             className="btn btn--sm rr-seqbtn"
             onClick={() => void playSequence(false)}
-            disabled={!onSequence || visibleItems.length === 0}
+            disabled={!onSequence || (visibleItems.length === 0 && !hasPlayableMarked)}
             title="Nicht abgelehnte Varianten der aktuellen Ansicht einmal abspielen"
           >
             <Icon name="play" size={12} />
@@ -836,7 +839,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
             type="button"
             className="btn btn--sm rr-seqbtn"
             onClick={() => void playSequence(true)}
-            disabled={!onSequence || visibleItems.length === 0}
+            disabled={!onSequence || (visibleItems.length === 0 && !hasPlayableMarked)}
             title="Nicht abgelehnte Varianten der aktuellen Ansicht in Schleife abspielen"
           >
             <Icon name="loop" size={12} />
