@@ -16,7 +16,7 @@ import jsonschema
 
 from test_vertical import _Base, RATE
 
-from foley_engine import cuts, delivery, export_managed  # noqa: E402
+from foley_engine import cuts, delivery, export_managed, review  # noqa: E402
 from foley_engine.manifest import MANIFEST_NAME, audio_sidecar_name  # noqa: E402
 from foley_engine.lib.contracts import sha256_file  # noqa: E402
 
@@ -68,6 +68,127 @@ class TestManagedExport(_Base):
             "preview_hash": phash,
             "mutation_token": "exp-" + uuid.uuid4().hex,
         })
+
+    def _managed_baseline_with_changed_revision(self, tag: str) -> tuple[str, Path, Path, dict]:
+        first = self._accepted()
+        cid = first["candidate_id"]
+        target, work = self._roots(tag)
+        first_pv = self._preview(cid, target, work, mode="full")
+        self._start(cid, target, work, first_pv["preview_hash"], mode="full")
+        prop = self._editor_commit(
+            base_name="Klang", start=int(RATE * 0.10), end=int(RATE * 0.40),
+            mode="existing", candidate_id=cid,
+            base_revision_id=first["revision_id"],
+            expected_state_version=first["state_version"],
+        )
+        listing = cuts.handle(self.project, self.tools, "proposal.list", {
+            "candidate_id": cid,
+        })
+        prop_row = next(p for p in listing["proposals"]
+                        if p["revision_id"] == prop["revision_id"])
+        cuts.handle(self.project, self.tools, "proposal.adopt", {
+            "proposal_id": prop_row["proposal_id"],
+            "expected_state_version": listing["state_version"],
+            "decision": "accepted",
+            "ack": sorted(prop_row.get("warnings") or []),
+            "mutation_token": "adopt-" + uuid.uuid4().hex,
+        })
+        second_pv = self._preview(cid, target, work, mode="delta")
+        self.assertEqual(second_pv["count"], 1, second_pv)
+        return cid, target, work, second_pv
+
+    def test_finish_after_full_publish_commits_changed_pair(self) -> None:
+        cid, target, work, pv = self._managed_baseline_with_changed_revision(
+            "finish-full-changed")
+        original = export_managed._publish
+
+        def publish_then_crash(*args, **kwargs):
+            original(*args, **kwargs)
+            raise RuntimeError("SIMULATED_CRASH_AFTER_PUBLISH")
+
+        with patch.object(export_managed, "_publish", side_effect=publish_then_crash):
+            with self.assertRaises(RuntimeError):
+                self._start(cid, target, work, pv["preview_hash"], mode="delta")
+        finished = delivery.handle(self.project, self.tools, "export.recover", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+            "action": "finish",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        _assert_rpc_result("export.recover", finished)
+        self.assertTrue(finished["recovered"], finished)
+        self.assertEqual(finished["action"], "finish", finished)
+        self.assertEqual(finished["status"], "ok", finished)
+        status = delivery.handle(self.project, self.tools, "export.status", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+        })
+        self.assertFalse(status["pending"], status)
+        manifest = json.loads((target / MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(len(manifest["entries"]), 1)
+
+    def test_finish_after_crash_before_publish_commits_changed_pair(self) -> None:
+        cid, target, work, pv = self._managed_baseline_with_changed_revision(
+            "finish-before-changed")
+        original_manifest = (target / MANIFEST_NAME).read_bytes()
+        with patch.object(export_managed, "_publish",
+                          side_effect=RuntimeError("SIMULATED_CRASH_BEFORE_PUBLISH")):
+            with self.assertRaises(RuntimeError):
+                self._start(cid, target, work, pv["preview_hash"], mode="delta")
+        self.assertEqual((target / MANIFEST_NAME).read_bytes(), original_manifest)
+        finished = delivery.handle(self.project, self.tools, "export.recover", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+            "action": "finish",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        _assert_rpc_result("export.recover", finished)
+        self.assertTrue(finished["recovered"], finished)
+        self.assertEqual(finished["action"], "finish", finished)
+        self.assertEqual(finished["status"], "ok", finished)
+        self.assertNotEqual((target / MANIFEST_NAME).read_bytes(), original_manifest)
+        manifest = json.loads((target / MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(len(manifest["entries"]), 1)
+
+    def test_finish_rejects_changed_managed_authorization(self) -> None:
+        first = self._accepted()
+        second = self._accepted()
+        target, work = self._roots("finish-auth-change")
+        ids = [first["candidate_id"], second["candidate_id"]]
+        pv = delivery.handle(self.project, self.tools, "export.preview", {
+            "candidate_ids": ids, "target": str(target), "work_root": str(work),
+            "kind": "managed", "mode": "full",
+        })
+        self.assertGreaterEqual(pv["count"], 1, pv)
+        with patch.object(export_managed, "_publish",
+                          side_effect=RuntimeError("SIMULATED_CRASH_BEFORE_PUBLISH")):
+            with self.assertRaises(RuntimeError):
+                delivery.handle(self.project, self.tools, "export.start", {
+                    "candidate_ids": ids, "target": str(target),
+                    "work_root": str(work), "kind": "managed", "mode": "full",
+                    "preview_hash": pv["preview_hash"],
+                    "mutation_token": "exp-" + uuid.uuid4().hex,
+                })
+        row = self.project.db.execute(
+            "SELECT current_revision_id, state_version FROM candidate WHERE id=?",
+            (second["candidate_id"],),
+        ).fetchone()
+        review.handle(self.project, self.tools, "review.set", {
+            "candidate_id": second["candidate_id"],
+            "revision_id": row["current_revision_id"],
+            "expected_state_version": int(row["state_version"]),
+            "decision": "rejected",
+            "ack": [],
+            "mutation_token": "rev-" + uuid.uuid4().hex,
+        })
+        with self.assertRaises(delivery.ExportError) as ctx:
+            delivery.handle(self.project, self.tools, "export.recover", {
+                "target": str(target), "work_root": str(work), "kind": "managed",
+                "action": "finish",
+                "mutation_token": "rec-" + uuid.uuid4().hex,
+            })
+        self.assertEqual(ctx.exception.code, "AUTHORIZATION_STALE")
+        status = delivery.handle(self.project, self.tools, "export.status", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+        })
+        self.assertTrue(status["pending"], status)
 
     def test_managed_initial_publish_then_unchanged_delta(self) -> None:
         dto = self._accepted()

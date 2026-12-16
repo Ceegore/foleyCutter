@@ -943,6 +943,7 @@
                    "unchanged_count", "eligible_count", "selected_count"],
       "properties": {
         "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "authorization_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "count": {"type": "integer", "minimum": 0},
         "items": {"type": "array", "maxItems": 500, "items": {"type": "object"}},
         "blocked": {"type": "array", "maxItems": 500, "items": {"type": "object"}},

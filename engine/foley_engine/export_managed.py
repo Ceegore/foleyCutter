@@ -309,7 +309,13 @@ def _is_own_managed(name: str, baseline: dict[str, dict]) -> bool:
 
 def preview(p: Project, tools: dict, q: dict) -> dict:
     args = _validate_args(p, q, need_work_root=False)
-    folder = _folder_preview(p, tools, args["preview_args"])
+    requested_mode = args["preview_args"]["mode"]
+    # Der Folder-Vollpreview liefert zustandsunabhaengig die Kandidaten-
+    # Autorisierung. Dieselbe Auflösung wird fuer den Managed-Preview
+    # wiederverwendet, statt sie fuer einen zweiten Snapshot zu wiederholen.
+    folder_args = dict(args["preview_args"])
+    folder_args["mode"] = "full"
+    folder = _folder_preview(p, tools, folder_args)
     token = _target_token(args["target"], args["work_root"])
     target_id = _target_row(p, token)
     baseline = ledger.baseline_map(p, target_id) if target_id else {}
@@ -402,7 +408,8 @@ def preview(p: Project, tools: dict, q: dict) -> dict:
         "items": items,
         "blocked": blocked,
         "kind": MANAGED_KIND,
-        "mode": folder["mode"],
+        "mode": requested_mode,
+        "authorization_hash": folder["preview_hash"],
         "target_token": token,
         "logical_target_id": _logical_id(token),
         "would_create": None,
@@ -483,6 +490,13 @@ def start(p: Project, tools: dict, q: dict) -> dict:
             if pending is not None:
                 raise ExportError("DELIVERY_PENDING", run_id=pending["run_id"])
 
+    # Zustandsunabhaengige Kandidaten-Autorisierung aus dem Managed-Preview;
+    # sie ignoriert Baselines/Zielbestand und bindet Auswahl, Revision, Review,
+    # QC und Namen. So bleibt die Freigabe im Recovery pruefbar, auch wenn der
+    # Managed-Lauf das Ziel bereits (teilweise) veraendert hat.
+    candidate_ids = list(args["preview_args"]["candidate_ids"])
+    authorization_hash = current["authorization_hash"]
+
     run_id = str(uuid.uuid4())
     layout = _work_layout(work_root, run_id)
     for key in ("base", "staged", "backup_audio", "backup_sidecar", "backup_new"):
@@ -523,6 +537,8 @@ def start(p: Project, tools: dict, q: dict) -> dict:
         "mode": mode,
         "state": "prepared",
         "preview_hash": fingerprint,
+        "candidate_ids": candidate_ids,
+        "authorization_hash": authorization_hash,
         "target_root_absolute": str(args["target"]),
         "work_root_absolute": str(work_root),
         "published_physical_ref": None,
@@ -952,37 +968,57 @@ def _recover_finish(p: Project, tools: dict, q: dict, intent: dict,
     expected_map = mf.expected_members(staged_manifest)
     # Ensure backup of all old pairs exists before any visible change.
     _backup_missing_check(layout, intent)
-    # Validate original authorization: preview over the original selection
-    # must still match. Managed preview is read-only; if changed / revoked,
-    # rollback is required.
-    try:
-        current = _folder_preview_from_intent(p, tools, intent)
-    except ExportError:
-        raise
-    if current.get("preview_hash") != intent["preview_hash"]:
-        raise ExportError("AUTHORIZATION_STALE", hint="rollback")
-    for b in current.get("blocked", []):
-        if b.get("candidate_id") is not None:
+    # Validate original authorization. New intents store a target-independent
+    # candidate snapshot (folder full preview); old intents use the previous
+    # target-state reconstruction.
+    candidate_ids = intent.get("candidate_ids")
+    authorization_hash = intent.get("authorization_hash")
+    if isinstance(candidate_ids, list) and isinstance(authorization_hash, str):
+        current = _folder_preview(p, tools, {
+            "candidate_ids": candidate_ids,
+            "target": str(target),
+            "kind": "folder",
+            "mode": "full",
+        })
+        if current.get("preview_hash") != authorization_hash:
             raise ExportError("AUTHORIZATION_STALE", hint="rollback")
+    else:
+        current = _folder_preview_from_intent(p, tools, intent)
+        if current.get("preview_hash") != intent["preview_hash"]:
+            raise ExportError("AUTHORIZATION_STALE", hint="rollback")
+        for b in current.get("blocked", []):
+            if b.get("candidate_id") is not None:
+                raise ExportError("AUTHORIZATION_STALE", hint="rollback")
     if not _staged_intact(layout):
         raise ExportError("STAGE_CORRUPT")
     # Publish remaining members; skip bytes already equal to intended.
     entries = intent["entries_new"]
     items = intent.get("entries_before") or []
     by_id = {row["candidate_id"]: row for row in items}
-    # Verify currently published actual bytes on partial publication.
-    for audio in (e["name"] for e in entries):
-        if audio not in expected_map:
-            raise ExportError("STAGE_CORRUPT", name=audio)
-        live = target / audio
-        if live.exists() and _sha256_file(live) != expected_map[audio]["sha256"]:
-            raise ExportError("FOREIGN_BYTES", name=audio)
+    # Verify currently published actual bytes on partial publication. Old
+    # bytes may still be live after a crash before their retirement.
+    for entry in entries:
+        before = by_id.get(entry["candidate_id"], {}).get("before")
+        audio = entry["name"]
         sidecar = mf.audio_sidecar_name(audio)
-        if sidecar not in expected_map:
-            raise ExportError("STAGE_CORRUPT", name=sidecar)
-        live_side = target / sidecar
-        if live_side.exists() and _sha256_file(live_side) != expected_map[sidecar]["sha256"]:
-            raise ExportError("FOREIGN_BYTES", name=sidecar)
+        for src_name, old_hash in (
+            (audio, before["audio_sha256"]
+             if before and audio == before["audio_path"] else None),
+            (sidecar, before["sidecar_sha256"]
+             if before and sidecar == mf.audio_sidecar_name(before["audio_path"]) else None),
+        ):
+            if src_name not in expected_map:
+                raise ExportError("STAGE_CORRUPT", name=src_name)
+            live = target / src_name
+            if not live.exists():
+                continue
+            _ensure_regular(live)
+            digest = _sha256_file(live)
+            allowed = {expected_map[src_name]["sha256"]}
+            if old_hash:
+                allowed.add(old_hash)
+            if digest not in allowed:
+                raise ExportError("FOREIGN_BYTES", name=src_name)
     if state == "prepared":
         p.mutate("export.managed.finish.publishing",
                  q["mutation_token"] + ".publishing",
@@ -1261,14 +1297,22 @@ def _publish_resume(manifest_doc: dict, entries: list[dict], by_id: dict[str, di
         before = base["before"]
         for src_name in (before["audio_path"], mf.audio_sidecar_name(before["audio_path"])):
             live = target / src_name
-            if live.exists():
-                _ensure_regular(live)
-                if _sha256_file(live) not in (before["audio_sha256"], before["sidecar_sha256"]):
-                    raise ExportError("FOREIGN_BYTES", name=src_name)
+            if not live.exists():
+                continue
+            _ensure_regular(live)
+            digest = _sha256_file(live)
+            old_hash = (before["audio_sha256"] if src_name == before["audio_path"]
+                        else before["sidecar_sha256"])
+            if digest == old_hash:
                 retired = _retired_target(layout, src_name)
                 if retired.exists():
                     retired = layout["retired"] / ("old-" + uuid.uuid4().hex[:8] + "-" + src_name)
                 _move_no_replace(live, retired)
+                continue
+            if src_name in expected and digest == expected[src_name]["sha256"]:
+                # Neuer Inhalt wurde bereits am selben Pfad veroeffentlicht.
+                continue
+            raise ExportError("FOREIGN_BYTES", name=src_name)
     # Publish remaining new bytes.
     for entry in entries:
         if entry["action"] == "unchanged":
