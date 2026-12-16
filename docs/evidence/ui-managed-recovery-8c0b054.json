@@ -1,0 +1,20 @@
+{
+  "project": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-managed-recovery-base\\project",
+  "target": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-managed-recovery-base\\target",
+  "work": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-managed-recovery-base\\work",
+  "run_root": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-managed-recovery-run-2026-12-16T14-42-36-445Z-1692ef45",
+  "checks": {
+    "previewSeconds": 3.618,
+    "previewText": "EXPORT ZIELTYP Ordner ZIP Verwaltet MODUS Voll Delta ZIEL target Ziel wählen ARBEITSVERZEICHNIS work Arbeitsverzeichnis wählen HINWEISE ZUM VERWALTETEN ZIEL Das Ziel enthält nur freigegebene Sound-/Sidecar-Paare und ein Manifest. Fremde Dateien werden weder übernommen noch überschrieben. Frühere Fassungen werden in das private Arbeitsverzeichnis verschoben (kein Überschreiben). Arbeitsverzeichnis muss auf demselben Volume liegen und getrennt vom Ziel sein. Hinweise verstanden und bestätigt 1 akz",
+    "errorText": "Für dieses Ziel besteht ein unterbrochener Export. Schließe ihn ab oder rolle ihn zurück.",
+    "finishVisible": 1,
+    "recoveryPanelText": "UNTERBROCHENER EXPORT Für dieses Ziel besteht ein unterbrochener Export. Abschließen übernimmt einen gültigen veröffentlichten Stand, Zurückrollen verwirft den unterbrochenen Lauf. Danach ist eine neue Vorschau nötig. Ziel und Arbeitsverzeichnis müssen mit dem unterbrochenen Lauf übereinstimmen. Unterbrochenen Export abschließen Unterbrochenen Export zurückrollen",
+    "recoveryMessage": "Unterbrochener Export abgeschlossen (1 Eintrag). Für einen weiteren Export die Vorschau erneuern.",
+    "previewCountAfterRecovery": 0,
+    "errorAfterRecovery": "",
+    "reuseMessage": "Export: keine Änderungen · 0 Datei(en)"
+  },
+  "page_errors": [],
+  "failure": null,
+  "finished_at": "2026-12-16T14:43:30.772Z"
+}

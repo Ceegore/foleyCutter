@@ -1,0 +1,2 @@
+{"verified": false, "problems": ["SQLITE_WAL_FIX_NOT_EVIDENCED (version=3.49.1)"], "report": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\reports\\verify-20261216-155815-reject-8c0b054\\verify.json"}
+FEHLER (2): Verifikation fehlgeschlagen (Exit 2). Siehe D:\Projects\FoleyCutter\foley-sound-studio\.local\reports\verify-20261216-155815-reject-8c0b054.
