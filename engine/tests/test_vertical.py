@@ -361,6 +361,29 @@ class TestImportAndEditorContract(_Base):
         self.assertEqual(len(ids), 2)
         self.assertIn(one["candidate_id"], {two["candidate_id"], *ids})
 
+    def test_candidates_list_search_by_name_and_source(self) -> None:
+        self._import()
+        one = self._editor_commit(base_name="Search_One", start=int(RATE * 0.05),
+                                  end=int(RATE * 0.30))
+        two = self._editor_commit(base_name="Search_Two", start=int(RATE * 0.35),
+                                  end=int(RATE * 0.65))
+        by_name = library.handle(self.project, self.tools, "candidates.list", {
+            "search": one["name"], "limit": 50, "offset": 0})
+        self.assertEqual(by_name["total"], 1)
+        self.assertEqual(by_name["items"][0]["candidate_id"], one["candidate_id"])
+        by_prefix = library.handle(self.project, self.tools, "candidates.list", {
+            "search": "Search_", "limit": 50, "offset": 0})
+        self.assertEqual({item["candidate_id"] for item in by_prefix["items"]},
+                         {one["candidate_id"], two["candidate_id"]})
+        # Die Quelle heisst impulse.mkv und taucht nicht in den Kandidatennamen auf.
+        by_source = library.handle(self.project, self.tools, "candidates.list", {
+            "search": "impulse", "limit": 50, "offset": 0})
+        self.assertEqual({item["candidate_id"] for item in by_source["items"]},
+                         {one["candidate_id"], two["candidate_id"]})
+        missing = library.handle(self.project, self.tools, "candidates.list", {
+            "search": "kein-treffer", "limit": 50, "offset": 0})
+        self.assertEqual(missing["total"], 0)
+
     def test_scope_counts_and_warnings_filter(self) -> None:
         self._import()
         dto = self._editor_commit(base_name="Warn", start=int(RATE * 0.05),

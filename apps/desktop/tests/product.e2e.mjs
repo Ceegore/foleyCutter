@@ -827,6 +827,32 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         'Endlos spielte nach Wegfall der markierten Variante weiter');
       assert.equal(endlessFinal.paused, true, 'Audio nach Ende von Endlos nicht pausiert');
       recordStep('endless-round-recompute', 'ok');
+
+      // B49: Suche muss Unterstriche literal behandeln und Quellenangaben
+      // (Originalname und Alias) finden.
+      const searchBox = page.getByLabel('Varianten durchsuchen');
+      const batchNames = seqCandidates
+        .filter((c) => c.name.startsWith('general_batch_'))
+        .map((c) => c.name)
+        .sort();
+      assert.ok(batchNames.length >= 2, 'Batch-Kandidaten fuer Suchtest fehlen');
+      const rowNames = async () => (await page.locator('.rr-list .candidate-row .candidate-row__name').allInnerTexts())
+        .map((s) => s.trim()).sort();
+      await searchBox.fill('general_batch_');
+      await waitFor(async () => {
+        const names = await rowNames();
+        return names.length === batchNames.length && batchNames.every((n) => names.includes(n));
+      }, {timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Suche mit Unterstrich'});
+      await searchBox.fill('foley-noise-01.mkv');
+      await waitFor(async () => await page.locator('.rr-list .candidate-row').count() === seqCandidates.length,
+        {timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Suche nach Quellenangabe'});
+      await searchBox.fill('foley-noise-02.mkv');
+      await waitFor(async () => await page.locator('.rr-list .candidate-row').count() === 1,
+        {timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Suche nach Quellen-Alias'});
+      await searchBox.fill('');
+      await waitFor(async () => await page.locator('.rr-list .candidate-row').count() === seqCandidates.length,
+        {timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Suche geleert'});
+      recordStep('search-name-and-source', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).

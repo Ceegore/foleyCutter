@@ -45,7 +45,7 @@ So legst du einen Stapel an.
 
 1. Ein Profil wählen. Es bestimmt die Erkennung. Zur Auswahl stehen **Allgemein**,
    **Ereignis**, **Impuls** und **Textur**.
-2. Die gewünschten Quellen ankreuzen. Es können maximal 32 Quellen in einem Stapel liegen.
+2. Die gewünschten Quellen ankreuzen. Es können maximal 500 Quellen in einem Stapel liegen.
    Alle Quellen der aktuellen Seite lassen sich mit dem Kästchen im Spaltenkopf auswählen.
 3. **Stapel starten** drücken. Der Stapel läuft im Hintergrund. Die Oberfläche bleibt bedienbar.
 
@@ -173,7 +173,8 @@ Der Ablauf ist bewusst getrennt.
 - **Nur übernehmen** macht den Vorschlag zur aktuellen Fassung, ohne eine neue Entscheidung
   zu setzen. Die bisherige Entscheidung bleibt an der alten Fassung; die neue aktive Fassung
   ist ungeprüft.
-- **Verwerfen** löscht den Vorschlag. Die bisherige Fassung bleibt unberührt.
+- **Verwerfen** verwirft den Vorschlag. Er bleibt als verworfener Eintrag in der Liste sichtbar;
+  die bisherige Fassung bleibt unberührt.
 
 Solange ein Vorschlag nur erzeugt ist, ändert sich an der aktiven Variante nichts. Der
 Vorschlag lässt sich vorher mit **Anhören** prüfen.

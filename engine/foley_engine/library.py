@@ -259,13 +259,22 @@ def _list(conn, q: Mapping[str, Any]) -> dict:
         )
         args.append(decision)
     if search is not None:
+        # Literale Teilstringsuche: Namen enthalten haeufig '_' und sollen
+        # nicht wie LIKE-Wildcards behandelt werden. Zusaetzlich zu den
+        # Kandidatennamen (Artefaktpfad) werden die Quellenangaben und ein
+        # etwaiger Quellen-Alias durchsucht.
         clauses.append(
-            "LOWER(COALESCE((SELECT a.relative_audio_path FROM artifact a "
+            "(INSTR(LOWER(COALESCE((SELECT a.relative_audio_path FROM artifact a "
             "WHERE a.owner_type='revision' AND a.owner_id=c.current_revision_id "
             "AND a.artifact_role='pcm_master' AND a.state='published' "
-            "ORDER BY a.created_at DESC LIMIT 1), '')) LIKE ?"
+            "ORDER BY a.created_at DESC LIMIT 1), '')), ?) > 0 OR EXISTS ("
+            "SELECT 1 FROM assignment sasg JOIN source ss ON ss.id=sasg.source_id "
+            "LEFT JOIN source_alias sal ON sal.id=sasg.source_alias_id "
+            "WHERE sasg.id=c.assignment_id AND ("
+            "INSTR(LOWER(ss.original_basename), ?) > 0 OR "
+            "INSTR(LOWER(COALESCE(sal.observed_basename, '')), ?) > 0)))"
         )
-        args.append("%" + search_lc.replace("%", "\\%").replace("_", "\\_") + "%")
+        args.extend([search_lc, search_lc, search_lc])
     if warnings_filter is not None:
         clauses.append("has_warnings=" + ("1" if warnings_filter else "0"))
     if clauses:
