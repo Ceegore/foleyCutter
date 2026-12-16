@@ -792,6 +792,41 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, label: 'Bulk-Bestaetigung abgebrochen',
       });
       recordStep('bulk-confirm-shortcut-guard', 'ok');
+
+      // B48: Endlos berechnet die naechste Runde neu und stoppt, wenn die
+      // markierte, nicht aktive Variante abgelehnt wird.
+      const endlessOther = seqCandidates.find(
+        (c) => c.candidate_id !== seqActive.candidate_id && c.decision !== 'rejected',
+      );
+      assert.ok(endlessOther, 'Keine weitere abspielbare Variante fuer Endlos');
+      const seqActiveMark = page.getByRole('checkbox', {
+        name: `Variante ${seqActive.name} markieren`, exact: true,
+      });
+      if (await seqActiveMark.isChecked()) await seqActiveMark.uncheck();
+      await page.getByRole('checkbox', {
+        name: `Variante ${endlessOther.name} markieren`, exact: true,
+      }).check();
+      const endlessCallsBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      await page.getByRole('button', {name: 'Endlos', exact: true}).click();
+      await waitFor(async () => page.evaluate(
+        (n) => (globalThis.__e2ePlayCalls || 0) >= n + 1, endlessCallsBefore,
+      ), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Endlos spielt'});
+      const endlessRow = page.locator('.rr-row').filter({hasText: endlessOther.name}).first();
+      await endlessRow.locator('.rr-row__actions .rr-action--bad').click();
+      await waitFor(async () => await endlessRow.locator('.candidate-row.is-rejected').count() === 1, {
+        timeoutMs: INTERACTION_MS, label: 'Endlos-Kandidat abgelehnt',
+      });
+      await page.waitForTimeout(1500);
+      const endlessCallsSettled = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      await page.waitForTimeout(800);
+      const endlessFinal = await page.evaluate(() => ({
+        calls: globalThis.__e2ePlayCalls || 0,
+        paused: !!globalThis.__e2eAudio?.paused,
+      }));
+      assert.equal(endlessFinal.calls, endlessCallsSettled,
+        'Endlos spielte nach Wegfall der markierten Variante weiter');
+      assert.equal(endlessFinal.paused, true, 'Audio nach Ende von Endlos nicht pausiert');
+      recordStep('endless-round-recompute', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).

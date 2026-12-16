@@ -11,7 +11,12 @@ export interface PlayRange {
 
 export interface PlayerHandle {
   playOne(artifact_id: string, range?: PlayRange): Promise<void>;
-  playList(ids: string[], mode: PlayerMode, range?: PlayRange): Promise<void>;
+  playList(
+    ids: string[],
+    mode: PlayerMode,
+    range?: PlayRange,
+    nextRound?: () => Promise<string[]>,
+  ): Promise<void>;
   pause(): void;
   resume(): Promise<void>;
   stop(): void;
@@ -164,14 +169,19 @@ export function useSharedMediaPlayer(opts: UsePlayerOptions): PlayerHandle {
   );
 
   const playList = useCallback(
-    async (ids: string[], mode: PlayerMode, range?: PlayRange) => {
+    async (
+      ids: string[],
+      mode: PlayerMode,
+      range?: PlayRange,
+      nextRound?: () => Promise<string[]>,
+    ) => {
       if (!Array.isArray(ids) || !ids.length) throw new Error('Leere Wiedergabeliste');
       if (!['single', 'sequence', 'loop'].includes(mode)) throw new Error('Unbekannter Modus');
       invalidate();
       const generation = generationRef.current;
       const ctrl = new AbortController();
       abortRef.current = ctrl;
-      const queue = mode === 'single' ? ids.slice(0, 1) : ids.slice();
+      let queue = mode === 'single' ? ids.slice(0, 1) : ids.slice();
       const current = () => generation === generationRef.current && !ctrl.signal.aborted;
       while (current()) {
         let successes = 0;
@@ -199,6 +209,27 @@ export function useSharedMediaPlayer(opts: UsePlayerOptions): PlayerHandle {
           return;
         }
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        if (!current()) return;
+        if (nextRound) {
+          let fresh: string[];
+          try {
+            fresh = await nextRound();
+          } catch (err) {
+            if (!current()) return;
+            const msg = err instanceof Error ? err.message : 'Wiedergabeliste nicht aktualisierbar';
+            optsRef.current.onError?.(msg);
+            emit({ status: 'all_failed' });
+            return;
+          }
+          if (!current()) return;
+          if (!Array.isArray(fresh) || fresh.length === 0) {
+            emit({ status: 'ended' });
+            return;
+          }
+          // Neue Runde: aktuelle Liste als Snapshot verwenden; entfernte oder
+          // abgelehnte Varianten sind im frischen Snapshot nicht mehr enthalten.
+          queue = fresh.slice();
+        }
       }
     },
     [invalidate, emit, playOneInternal],

@@ -13,7 +13,9 @@ export function AppView(): JSX.Element {
   const { state } = useStudioStore();
   const { helloError, connected } = useStudio();
   const [showSplash, setShowSplash] = useState(!state.projectId);
-  const playbackRef = useRef<((ids: string[], loop: boolean) => void) | null>(null);
+  const playbackRef = useRef<
+    ((ids: string[], loop: boolean, nextRound?: () => Promise<string[]>) => void) | null
+  >(null);
 
   if (!connected && helloError) {
     return (
@@ -40,8 +42,8 @@ export function AppView(): JSX.Element {
         <ImportPanel />
         <CenterView playbackRef={playbackRef} />
         <RightRail
-          onSequence={(ids, loop) => {
-            playbackRef.current?.(ids, loop);
+          onSequence={(ids, loop, nextRound) => {
+            playbackRef.current?.(ids, loop, nextRound);
           }}
         />
       </main>

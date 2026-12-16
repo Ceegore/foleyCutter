@@ -8,7 +8,7 @@ import { formatFrameCompact } from '../components/Format';
 import './review.css';
 
 export interface RightRailProps {
-  onSequence?: (ids: string[], loop: boolean) => void;
+  onSequence?: (ids: string[], loop: boolean, nextRound?: () => Promise<string[]>) => void;
 }
 
 type Decision = 'accepted' | 'rejected' | 'deferred';
@@ -243,39 +243,79 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     });
   }, []);
 
+  // Die aktuelle gefilterte Auswahl umfasst alle Seiten, nicht nur die
+  // aktuell gerenderte Seite. Die Reihenfolge des Servers bleibt erhalten.
+  const fetchAllFiltered = useCallback(async (): Promise<Candidate[]> => {
+    if (!studio) return [];
+    const all: Candidate[] = [];
+    let nextOffset = 0;
+    for (;;) {
+      const params: Record<string, unknown> = {
+        limit: PAGE_LIMIT,
+        offset: nextOffset,
+      };
+      if (decisionParam) params['decision'] = decisionParam;
+      if (trimmedSearch.length > 0) params['search'] = trimmedSearch;
+      if (filter === 'warnings') params['warnings'] = true;
+      const res = (await studio.call('candidates.list', params)) as {
+        items?: Candidate[];
+        total?: number;
+      };
+      const page = Array.isArray(res?.items) ? res.items : [];
+      all.push(...page);
+      nextOffset += page.length;
+      if (page.length < PAGE_LIMIT) break;
+      if (typeof res?.total === 'number' && nextOffset >= res.total) break;
+      if (page.length === 0) break;
+    }
+    return all;
+  }, [studio, decisionParam, trimmedSearch, filter]);
+
   const markAllFiltered = useCallback(async () => {
     if (!studio) return;
     setMarkingScope(true);
     try {
-      const ids: string[] = [];
-      let nextOffset = 0;
-      for (;;) {
-        const params: Record<string, unknown> = {
-          limit: PAGE_LIMIT,
-          offset: nextOffset,
-        };
-        if (decisionParam) params['decision'] = decisionParam;
-        if (trimmedSearch.length > 0) params['search'] = trimmedSearch;
-        if (filter === 'warnings') params['warnings'] = true;
-        const res = (await studio.call('candidates.list', params)) as {
-          items?: Candidate[];
-          total?: number;
-        };
-        const page = Array.isArray(res?.items) ? res.items : [];
-        for (const c of page) ids.push(c.candidate_id);
-        nextOffset += page.length;
-        if (page.length < PAGE_LIMIT) break;
-        if (typeof res?.total === 'number' && nextOffset >= res.total) break;
-        if (page.length === 0) break;
-      }
+      const items = await fetchAllFiltered();
       if (!mountedRef.current) return;
-      setMarked(new Set(ids));
+      setMarked(new Set(items.map((c) => c.candidate_id)));
     } catch (err) {
       if (mountedRef.current) setBulkError(errorText(err));
     } finally {
       if (mountedRef.current) setMarkingScope(false);
     }
-  }, [studio, decisionParam, trimmedSearch, filter]);
+  }, [studio, fetchAllFiltered]);
+
+  // Spielliste einer Runde: Sind Varianten markiert, gelten ausschliesslich
+  // die markierten nicht abgelehnten Varianten (auch seiten- und
+  // filteruebergreifend). Sind keine markiert, gilt die gesamte aktuelle
+  // Filterauswahl ueber alle Seiten. Die aktive Variante beginnt die Runde.
+  const resolvePlaylist = useCallback(async (): Promise<Candidate[]> => {
+    let scope: Candidate[];
+    if (markedCandidates.length > 0) {
+      const order = new Map<string, number>();
+      state.candidates.forEach((c, i) => order.set(c.candidate_id, i));
+      scope = markedCandidates
+        .filter((c) => c.decision !== 'rejected')
+        .sort(
+          (a, b) =>
+            (order.get(a.candidate_id) ?? Number.MAX_SAFE_INTEGER) -
+            (order.get(b.candidate_id) ?? Number.MAX_SAFE_INTEGER),
+        );
+    } else {
+      scope = (await fetchAllFiltered()).filter((c) => c.decision !== 'rejected');
+    }
+    const activeIndex = scope.findIndex((c) => c.candidate_id === state.selectedCandidateId);
+    return activeIndex > 0 ? [...scope.slice(activeIndex), ...scope.slice(0, activeIndex)] : scope;
+  }, [markedCandidates, state.candidates, state.selectedCandidateId, fetchAllFiltered]);
+
+  const resolvePlaylistRef = useRef(resolvePlaylist);
+  resolvePlaylistRef.current = resolvePlaylist;
+
+  const nextSequenceRound = useCallback(async () => {
+    const items = await resolvePlaylistRef.current();
+    if (!items.length) notify('Keine abspielbaren Varianten mehr.');
+    return items.map((c) => c.artifact_id);
+  }, [notify]);
 
   const clearMarks = useCallback(() => {
     setMarked(new Set());
@@ -521,25 +561,28 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
   );
 
   const playSequence = useCallback(
-    (loop: boolean) => {
+    async (loop: boolean) => {
       if (!onSequence) return;
-      const playable = visibleItems.filter((c) => c.decision !== 'rejected');
-      const markedPlayable = playable.filter((c) => marked.has(c.candidate_id));
-      const selected = markedPlayable.length > 0 ? markedPlayable : playable;
-      if (!selected.length) {
-        notify('Keine abspielbaren Varianten in der aktuellen Ansicht.');
-        return;
+      try {
+        // Die Runde beginnt bei der ausgewaehlten Variante, sofern sie zur
+        // Spielliste gehoert; sonst bei der ersten. Die Reihenfolge bleibt stabil
+        // und sequence_once spielt alle Eintraege der Runde genau einmal.
+        const ordered = await resolvePlaylistRef.current();
+        if (!mountedRef.current) return;
+        if (!ordered.length) {
+          notify('Keine abspielbaren Varianten in der aktuellen Auswahl.');
+          return;
+        }
+        onSequence(
+          ordered.map((c) => c.artifact_id),
+          loop,
+          loop ? nextSequenceRound : undefined,
+        );
+      } catch (err) {
+        if (mountedRef.current) notify(errorText(err), 'error');
       }
-      // Die Runde beginnt bei der ausgewaehlten Variante, sofern sie zur
-      // Spielliste gehoert; sonst bei der ersten. Die Reihenfolge bleibt stabil
-      // und sequence_once spielt weiterhin alle Eintraege der Runde genau einmal.
-      const activeIndex = selected.findIndex((c) => c.candidate_id === state.selectedCandidateId);
-      const ordered = activeIndex > 0
-        ? [...selected.slice(activeIndex), ...selected.slice(0, activeIndex)]
-        : selected;
-      onSequence(ordered.map((c) => c.artifact_id), loop);
     },
-    [onSequence, visibleItems, marked, notify, state.selectedCandidateId],
+    [onSequence, nextSequenceRound, notify],
   );
 
   const playOne = useCallback(
@@ -770,7 +813,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
           <button
             type="button"
             className="btn btn--sm rr-seqbtn"
-            onClick={() => playSequence(false)}
+            onClick={() => void playSequence(false)}
             disabled={!onSequence || visibleItems.length === 0}
             title="Nicht abgelehnte Varianten der aktuellen Ansicht einmal abspielen"
           >
@@ -780,7 +823,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
           <button
             type="button"
             className="btn btn--sm rr-seqbtn"
-            onClick={() => playSequence(true)}
+            onClick={() => void playSequence(true)}
             disabled={!onSequence || visibleItems.length === 0}
             title="Nicht abgelehnte Varianten der aktuellen Ansicht in Schleife abspielen"
           >

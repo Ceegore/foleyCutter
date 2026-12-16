@@ -77,8 +77,8 @@ erscheinen hier gemeinsam.
 So hörst du Varianten an.
 
 - Die Wiedergabeschaltfläche in einer Zeile startet eine Variante.
-- **Sequenz** spielt alle nicht abgelehnten Varianten der aktuellen Ansicht nacheinander ab. Gehört die ausgewählte Variante zur Spielliste, beginnt die Runde bei ihr; sonst bei der ersten Variante.
-- **Endlos** spielt dieselben Varianten in einer Schleife ab.
+- **Sequenz** spielt alle nicht abgelehnten Varianten der aktuellen Filteransicht – auch über mehrere Seiten – nacheinander ab. Sind Varianten markiert, verwendet sie die markierten Varianten. Gehört die ausgewählte Variante zur Spielliste, beginnt die Runde bei ihr; sonst bei der ersten Variante.
+- **Endlos** wiederholt die Runde. Zu Beginn jeder Runde wird die Spielliste neu bestimmt: markierte Varianten, sonst die aktuelle Filteransicht, jeweils ohne abgelehnte oder entfernte Varianten. Ist die Liste leer, stoppt die Wiedergabe.
 - **Pause** und **Stop** in der Mitte des Fensters halten die Wiedergabe an.
 
 Markierte Varianten werden in **Sequenz** und **Endlos** bevorzugt. Sind keine Varianten

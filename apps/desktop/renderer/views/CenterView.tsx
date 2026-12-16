@@ -11,7 +11,9 @@ import { useSharedMediaPlayer } from '../player/useMediaPlayer';
 import RevisionTools from './RevisionTools';
 
 interface CenterViewProps {
-  playbackRef?: MutableRefObject<((ids: string[], loop: boolean) => void) | null>;
+  playbackRef?: MutableRefObject<
+    ((ids: string[], loop: boolean, nextRound?: () => Promise<string[]>) => void) | null
+  >;
 }
 
 function isTextInputFocused(): boolean {
@@ -99,10 +101,10 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
 
   useEffect(() => {
     if (!playbackRef) return;
-    playbackRef.current = (ids, loop) => {
+    playbackRef.current = (ids, loop, nextRound) => {
       if (!ids.length) return;
       const mode = loop ? 'loop' : ids.length === 1 ? 'single' : 'sequence';
-      void player.playList(ids, mode);
+      void player.playList(ids, mode, undefined, mode === 'loop' ? nextRound : undefined);
     };
     return () => {
       playbackRef.current = null;
