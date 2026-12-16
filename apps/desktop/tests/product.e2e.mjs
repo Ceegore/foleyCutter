@@ -903,6 +903,27 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, label: 'Abbruchtest-Dialog geschlossen',
       });
       recordStep('batch-cancel-no-retry', 'ok');
+
+      // B55: Nach dem natuerlichen Ende darf Leertaste den letzten Clip nicht
+      // erneut starten; Resume gilt nur fuer eine pausierte Wiedergabe.
+      const spaceCallsBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      await page.locator('.rr-list .rr-play').first().click();
+      await waitFor(async () => page.evaluate(
+        (n) => (globalThis.__e2ePlayCalls || 0) >= n + 1, spaceCallsBefore,
+      ), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Clip fuer Endetest gestartet'});
+      await waitFor(async () => page.evaluate(() => !!globalThis.__e2eAudio?.ended), {
+        timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Clip beendet',
+      });
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+      const spaceCallsAfterEnd = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      await page.keyboard.press('Space');
+      await page.waitForTimeout(500);
+      const spaceCallsAfterKey = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      assert.equal(spaceCallsAfterKey, spaceCallsAfterEnd,
+        'Leertaste startete nach dem Ende die Wiedergabe erneut');
+      recordStep('space-after-ended-no-restart', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).

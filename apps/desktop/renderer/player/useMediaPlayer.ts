@@ -249,7 +249,7 @@ export function useSharedMediaPlayer(opts: UsePlayerOptions): PlayerHandle {
 
   const resume = useCallback(async () => {
     const el = audioRef.current;
-    if (!el || !currentUrlRef.current) return;
+    if (!el || !currentUrlRef.current || el.ended) return;
     try {
       await el.play();
       emit({ status: 'playing' });
