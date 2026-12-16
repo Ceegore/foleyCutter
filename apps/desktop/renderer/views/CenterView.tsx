@@ -33,6 +33,7 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
     setPlayhead,
     commitRender,
     loadCandidates,
+    selectItem,
     setDecision,
     selectCandidate,
   } = useStudioStore();
@@ -257,7 +258,15 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
       e.preventDefault();
       if (openCandidates.length) {
         const next = openCandidates[idx < 0 ? 0 : Math.min(openCandidates.length - 1, idx + 1)];
-        if (next) selectCandidate(next.candidate_id);
+        if (next) {
+          // Die Variantenliste ist projektweit. Auch die Pfeiltasten müssen
+          // die Quelle der neuen Variante aktivieren; sonst arbeiten Editor,
+          // Vorschläge und Drafts mit der falschen Zuordnung.
+          if (state.selectedAssignmentId !== next.assignment_id) {
+            void selectItem(next.assignment_id);
+          }
+          selectCandidate(next.candidate_id);
+        }
       }
       return;
     }
@@ -265,7 +274,12 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
       e.preventDefault();
       if (openCandidates.length) {
         const prev = openCandidates[idx < 0 ? 0 : Math.max(0, idx - 1)];
-        if (prev) selectCandidate(prev.candidate_id);
+        if (prev) {
+          if (state.selectedAssignmentId !== prev.assignment_id) {
+            void selectItem(prev.assignment_id);
+          }
+          selectCandidate(prev.candidate_id);
+        }
       }
       return;
     }

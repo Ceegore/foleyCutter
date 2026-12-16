@@ -629,6 +629,48 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, label: 'Batch-Dialog geschlossen',
       });
       recordStep('batch-start-ui', 'ok');
+      // B43: Pfeiltasten sind projektweit; beim Wechsel auf eine Variante aus
+      // einer anderen Quelle muss die Quelle mitgezogen werden.
+      const bridgeRoute = await page.evaluate(async () => {
+        const s = window.studio;
+        if (!s) return null;
+        const cl = await s.call('candidates.list', {limit: 200, offset: 0});
+        const tl = await s.call('tracks.list', {limit: 200, offset: 0});
+        return {
+          candidates: cl.items.map((c) => ({
+            candidate_id: c.candidate_id, assignment_id: c.assignment_id, name: c.name,
+          })),
+          tracks: tl.items.map((t) => ({assignment_id: t.assignment_id, basename: t.basename})),
+        };
+      });
+      assert.ok(bridgeRoute && bridgeRoute.candidates, 'Bridge-Abfrage für Pfeiltasten fehlgeschlagen');
+      let pairIndex = -1;
+      for (let i = 0; i < bridgeRoute.candidates.length - 1; i += 1) {
+        if (bridgeRoute.candidates[i].assignment_id !== bridgeRoute.candidates[i + 1].assignment_id) {
+          pairIndex = i;
+          break;
+        }
+      }
+      assert.ok(pairIndex >= 0, 'Keine zwei benachbarten Varianten aus verschiedenen Quellen');
+      const arrowStart = bridgeRoute.candidates[pairIndex];
+      const arrowNext = bridgeRoute.candidates[pairIndex + 1];
+      const basenameOf = (assignmentId) =>
+        (bridgeRoute.tracks.find((t) => t.assignment_id === assignmentId) || {}).basename || '';
+      await page.locator('.candidate-row').filter({hasText: arrowStart.name}).first().click();
+      await waitFor(async () => (await activeSourceLabel()).includes(basenameOf(arrowStart.assignment_id)), {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle der Ausgangsvariante aktiv',
+      });
+      await waitFor(async () => await page.locator('.candidate-detail:not(.candidate-detail--empty)').count() === 1, {
+        timeoutMs: INTERACTION_MS, label: 'Ausgangsvariante aktiv',
+      });
+      await page.keyboard.press('ArrowDown');
+      await waitFor(async () => (await page.locator('.candidate-detail__name').innerText()).includes(arrowNext.name), {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'nächste Variante per Pfeiltaste',
+      });
+      await waitFor(async () => (await activeSourceLabel()).includes(basenameOf(arrowNext.assignment_id)), {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle nach Pfeiltastenwechsel',
+      });
+      recordStep('arrow-cross-source', 'ok');
       await page.locator('.candidate-row').first().click();
       await waitFor(async () => await page.locator('.candidate-detail:not(.candidate-detail--empty)').count() === 1, {
         timeoutMs: INTERACTION_MS, label: 'Kandidat nach Batch wählbar',
