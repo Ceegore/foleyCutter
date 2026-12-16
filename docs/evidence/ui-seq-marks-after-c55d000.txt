@@ -1,0 +1,1 @@
+{"ok":true,"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-seq-marks-run-2026-12-16T07-11-08-059Z-dad079bd","checks":{"afterEmptyFilter":{"sequenzDisabled":false,"endlosDisabled":false,"bulkHead":"1 markiert Alle gefilterten Leeren","stats":"0 gesamt 0 offen 0 akzeptiert 0 abgelehnt"},"playback":{"calls":1,"paused":false,"dur":0.121333}}}
