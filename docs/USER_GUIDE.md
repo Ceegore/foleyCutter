@@ -88,7 +88,8 @@ Im mittleren Bereich siehst du oben die Wellenform der ausgewählten Quelle. Wä
 Variante aus einer anderen Quelle, springt die Quellenauswahl auf deren Quelle, damit Editor
 und Vorschläge denselben Kontext nutzen. Darunter liegen die Schaltflächen **Quelle hören**,
 **Variante hören** und **Loop**. **Loop** wiederholt die gerade ausgewählte Variante in einer
-Schleife.
+Schleife. Eine laufende Wiedergabe endet, sobald du eine andere Quelle oder Variante
+auswählst, die aktive Variante ablehnst oder eine neue Revision aktivierst.
 
 ## 5. Entscheidungen treffen
 

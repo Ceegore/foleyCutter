@@ -87,8 +87,10 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
     };
   }, [player]);
 
-  // Laufende Wiedergabe beenden, sobald eine andere Quelle/Variante aktiv wird.
-  const playbackKey = `${activeItem?.assignment_id ?? ''}:${activeCandidate?.candidate_id ?? ''}`;
+  // Laufende Wiedergabe beenden, sobald eine andere Quelle/Variante/Revision
+  // aktiv wird oder die aktive Variante abgelehnt wird. T21 verlangt bei
+  // Edit/Reject/Quellenwechsel keine veraltete oder ueberlappende Wiedergabe.
+  const playbackKey = `${activeItem?.assignment_id ?? ''}:${activeCandidate?.candidate_id ?? ''}:${activeCandidate?.revision_id ?? ''}:${activeCandidate?.decision === 'rejected' ? 'rejected' : 'active'}`;
   useEffect(() => {
     return () => {
       player.stop();

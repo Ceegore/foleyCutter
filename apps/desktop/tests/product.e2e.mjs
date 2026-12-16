@@ -463,6 +463,13 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, label: 'Editorbereich für Vorschlag',
       });
       const nameBefore = (await page.locator('.candidate-detail__name strong').innerText()).trim();
+      // T21: Laufende Loop-Wiedergabe muss beim Aktivieren einer neuen Revision enden.
+      await page.getByRole('button', {name: 'Variante in Schleife hören', exact: true}).click();
+      await waitFor(async () => page.evaluate(() => {
+        const el = globalThis.__e2eAudio;
+        return !!el && !el.paused && (Number(el.currentTime) || 0) > 0;
+      }), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Loop-Wiedergabe vor Vorschlag'});
+      const revisionLoopStart = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
       await page.getByTestId('revision-tools-trigger').click();
       const rv = page.locator('.rv-dialog');
       await rv.waitFor({state: 'visible', timeout: INTERACTION_MS});
@@ -509,6 +516,8 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       await waitFor(async () => await adoptProposal.isEnabled(), {
         timeoutMs: INTERACTION_MS, label: 'Vorschlag adoptierbar',
       });
+      const callsBeforeAdopt = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      assert.ok(callsBeforeAdopt > revisionLoopStart, 'Loop-Wiedergabe war vor der Uebernahme nicht aktiv');
       await adoptProposal.click();
       const adoptOutcome = await waitFor(async () => {
         const err = (await page.locator('.rv-dialog .inline-error').first().innerText().catch(() => '')).trim();
@@ -525,6 +534,13 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       assert.ok(/akzeptiert/i.test(detailAfter), 'Kandidatendetail nach Adoption nicht akzeptiert');
       const nameAfter = (await page.locator('.candidate-detail__name strong').innerText()).trim();
       assert.equal(nameAfter, nameBefore, 'Kandidatenname nach Vorschlagsübernahme geändert');
+      await page.waitForTimeout(300);
+      const revisionCallsSettled = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      await page.waitForTimeout(400);
+      const revisionCallsAfter = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      assert.equal(revisionCallsAfter, revisionCallsSettled, 'Wiedergabe lief nach Revisionswechsel weiter');
+      assert.equal(await page.evaluate(() => !!globalThis.__e2eAudio?.paused), true, 'Audio nach Revisionswechsel nicht pausiert');
+      recordStep('playback-revision-stop', 'ok');
       await page.screenshot({path: join(dirs.shots, '05-proposal-adopted.png'), fullPage: true});
       recordStep('proposal-adopt-ui', 'ok');
 
@@ -651,7 +667,7 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         const tl = await s.call('tracks.list', {limit: 200, offset: 0});
         return {
           candidates: cl.items.map((c) => ({
-            candidate_id: c.candidate_id, assignment_id: c.assignment_id, name: c.name,
+            candidate_id: c.candidate_id, assignment_id: c.assignment_id, name: c.name, decision: c.decision,
           })),
           tracks: tl.items.map((t) => ({assignment_id: t.assignment_id, basename: t.basename})),
         };
@@ -684,10 +700,33 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle nach Pfeiltastenwechsel',
       });
       recordStep('arrow-cross-source', 'ok');
-      await page.locator('.candidate-row').first().click();
+      const playbackCandidate = bridgeRoute.candidates.find((c) => c.decision !== 'rejected');
+      assert.ok(playbackCandidate, 'Keine nicht abgelehnte Variante fuer die Wiedergabepruefung');
+      await page.locator('.candidate-row').filter({hasText: playbackCandidate.name}).first().click();
       await waitFor(async () => await page.locator('.candidate-detail:not(.candidate-detail--empty)').count() === 1, {
         timeoutMs: INTERACTION_MS, label: 'Kandidat nach Batch wählbar',
       });
+      // T21: Ablehnen waehrend laufender Loop-Wiedergabe muss diese beenden.
+      await page.getByRole('button', {name: 'Variante in Schleife hören', exact: true}).click();
+      await waitFor(async () => page.evaluate(() => {
+        const el = globalThis.__e2eAudio;
+        return !!el && !el.paused && (Number(el.currentTime) || 0) > 0;
+      }), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Loop-Wiedergabe vor Ablehnen'});
+      const rejectLoopStart = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      await page.waitForTimeout(250);
+      const rejectCallsBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      assert.ok(rejectCallsBefore > rejectLoopStart, 'Loop-Wiedergabe vor Ablehnen nicht aktiv');
+      await page.keyboard.press('d');
+      await waitFor(async () => /abgelehnt/i.test(await page.locator('.candidate-detail').innerText()), {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Ablehnen während Wiedergabe',
+      });
+      await page.waitForTimeout(300);
+      const rejectCallsSettled = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      await page.waitForTimeout(400);
+      const rejectCallsAfter = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      assert.equal(rejectCallsAfter, rejectCallsSettled, 'Wiedergabe lief nach Ablehnen weiter');
+      assert.equal(await page.evaluate(() => !!globalThis.__e2eAudio?.paused), true, 'Audio nach Ablehnen nicht pausiert');
+      recordStep('playback-reject-stop', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
