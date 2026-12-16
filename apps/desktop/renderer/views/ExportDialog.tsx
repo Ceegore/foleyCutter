@@ -53,6 +53,13 @@ interface RecoveryResult {
   status?: string;
 }
 
+interface RecoveryStatus {
+  kind?: string;
+  pending?: boolean;
+  run_id?: string | null;
+  state?: string | null;
+}
+
 const EXPORT_VARIANTS_MAX = 500;
 
 async function newMutationToken(): Promise<string> {
@@ -104,6 +111,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
   // veroeffentlicht werden; dann wird fuer Ordner/ZIP ein ausdruecklicher
   // Abbruch angeboten (die Engine liefert dafuer hint=rollback).
   const [recoveryRollbackOffer, setRecoveryRollbackOffer] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   // Jede Einstellungsaenderung erhoeht die Sequenz. Antworten einer alten
   // Vorschau werden dann ignoriert und koennen die neuen Einstellungen nicht
@@ -115,7 +123,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
     [state.candidates],
   );
   const acceptedOverLimit = acceptedIds.length > EXPORT_VARIANTS_MAX;
-  const controlsLocked = phase === 'exporting' || recoveryBusy;
+  const controlsLocked = phase === 'exporting' || recoveryBusy || statusBusy;
 
   useEffect(() => {
     dialogRef.current?.focus();
@@ -308,6 +316,44 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
       setRecoveryBusy(false);
     }
   }, [studio, target, workTarget, kind, recoveryBusy, invalidatePreview, notify]);
+
+  // Lesende Pruefung, ob fuer Ziel/Zieltyp ein unterbrochener Export vorliegt.
+  // Sie braucht keine akzeptierten Varianten und ersetzt deshalb den bisherigen
+  // Einstieg ueber einen erneuten Export-Start, wenn keine Variante mehr
+  // akzeptiert ist.
+  const inspectRecovery = useCallback(async () => {
+    if (!studio || !target || statusBusy || recoveryBusy) return;
+    if (phase === 'previewing' || phase === 'exporting') return;
+    if (kind === 'managed' && !workTarget) {
+      setError('Arbeitsverzeichnis für verwaltetes Ziel fehlt.');
+      return;
+    }
+    setStatusBusy(true);
+    setError(null);
+    setRecoveryPending(false);
+    setRecoveryRollbackOffer(false);
+    setRecoveryInfo(null);
+    try {
+      const params: Record<string, unknown> = { target_token: target.token, kind };
+      if (kind === 'managed' && workTarget) params.work_token = workTarget.token;
+      const res = (await studio.call('export.status', params)) as RecoveryStatus;
+      if (res.pending) {
+        // Ein Pending-Befund macht eine bisherige Vorschau ungueltig.
+        invalidatePreview();
+        setRecoveryPending(true);
+        notify('Unterbrochener Export gefunden.');
+      } else {
+        notify('Kein unterbrochener Export für dieses Ziel gefunden.');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Statusprüfung fehlgeschlagen';
+      setError(`Statusprüfung fehlgeschlagen: ${msg}`);
+      notify(`Statusprüfung fehlgeschlagen: ${msg}`, 'error');
+    } finally {
+      setStatusBusy(false);
+    }
+  }, [studio, target, workTarget, kind, statusBusy, recoveryBusy, phase,
+      invalidatePreview, notify]);
 
   return (
     <div className="modal-backdrop" role="presentation" onClick={(e) => {
@@ -625,11 +671,24 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
           <button
             type="button"
             className="btn"
+            onClick={() => void inspectRecovery()}
+            disabled={
+              !target || !managedReady || phase === 'previewing'
+              || phase === 'exporting' || recoveryBusy || statusBusy
+            }
+            title="Unterbrochenen Export für das gewählte Ziel prüfen"
+            data-testid="inspect-recovery"
+          >
+            Unterbrochenen Export prüfen
+          </button>
+          <button
+            type="button"
+            className="btn"
             onClick={() => void runPreview()}
             disabled={
               !target || !managedReady || !acceptedIds.length || acceptedOverLimit
               || (kind === 'zip' && !zipNameValid)
-              || phase === 'previewing' || phase === 'exporting' || recoveryBusy
+              || phase === 'previewing' || phase === 'exporting' || recoveryBusy || statusBusy
             }
           >
             Vorschau
@@ -638,7 +697,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
             type="button"
             className="btn btn--accent"
             onClick={() => void runStart()}
-            disabled={phase !== 'ready' || !preview || (kind === 'managed' && !managedAck) || recoveryBusy}
+            disabled={phase !== 'ready' || !preview || (kind === 'managed' && !managedAck) || recoveryBusy || statusBusy}
             data-testid="confirm-export"
           >
             Export bestätigen

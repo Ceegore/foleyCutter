@@ -127,6 +127,15 @@ class TestManagedExport(_Base):
             with self.assertRaises(RuntimeError):
                 self._start(cid, target, work, pv["preview_hash"], mode="full")
         self.assertFalse((target / MANIFEST_NAME).exists())
+        pending_status = delivery.handle(self.project, self.tools, "export.status", {
+            "target": str(target),
+            "work_root": str(work),
+            "kind": "managed",
+        })
+        _assert_rpc_result("export.status", pending_status)
+        self.assertTrue(pending_status["pending"], pending_status)
+        self.assertEqual(pending_status["state"], "publishing", pending_status)
+        self.assertTrue(pending_status["run_id"], pending_status)
         recovered = delivery.handle(self.project, self.tools, "export.recover", {
             "target": str(target),
             "work_root": str(work),
@@ -146,6 +155,14 @@ class TestManagedExport(_Base):
         after = self._preview(cid, target, work, mode="delta")
         self.assertEqual(after["count"], 0, after)
         self.assertEqual(after["unchanged_count"], 1, after)
+        finished_status = delivery.handle(self.project, self.tools, "export.status", {
+            "target": str(target),
+            "work_root": str(work),
+            "kind": "managed",
+        })
+        _assert_rpc_result("export.status", finished_status)
+        self.assertFalse(finished_status["pending"], finished_status)
+        self.assertIsNone(finished_status["run_id"], finished_status)
 
     def test_recovery_rolls_back_interrupted_managed_publish(self) -> None:
         dto = self._accepted()

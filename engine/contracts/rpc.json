@@ -1034,6 +1034,33 @@
       }
     }
   },
+  "export.status": {
+    "params": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/export.status:params",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["folder", "zip", "managed"]},
+        "target": {"type": "string", "minLength": 1, "maxLength": 4096},
+        "work_root": {"type": ["string", "null"], "minLength": 1, "maxLength": 4096}
+      }
+    },
+    "result": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "foley.rpc/export.status:result",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "pending", "run_id", "state"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["folder", "zip", "managed"]},
+        "pending": {"type": "boolean"},
+        "run_id": {"type": ["string", "null"], "format": "uuid"},
+        "state": {"type": ["string", "null"], "enum": ["preparing", "prepared", "publishing", "rolling_back", null]}
+      }
+    }
+  },
   "export.recover": {
     "params": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",

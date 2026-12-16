@@ -1272,6 +1272,22 @@ def _cleanup(layout: dict) -> None:
 # Dispatch
 # ---------------------------------------------------------------------------
 
+def status(p: Project, q: dict) -> dict:
+    """Read-only pending status for a managed target/work-root pair."""
+    args = _validate_args(p, q, need_work_root=True)
+    work_root = args["work_root"]
+    assert work_root is not None
+    token = _target_token(args["target"], work_root)
+    target_id = _target_row(p, token)
+    pending = _existing_unfinished_intent(p, target_id) if target_id is not None else None
+    return {
+        "kind": MANAGED_KIND,
+        "pending": pending is not None,
+        "run_id": pending.get("run_id") if pending else None,
+        "state": pending.get("state") if pending else None,
+    }
+
+
 def handle(p: Project, tools: dict, method: str, q: dict) -> dict:
     if not isinstance(method, str):
         raise ExportError("BAD_METHOD")
@@ -1283,9 +1299,11 @@ def handle(p: Project, tools: dict, method: str, q: dict) -> dict:
         return start(p, tools, q)
     if method == "export.recover":
         return recover(p, tools, q)
+    if method == "export.status":
+        return status(p, q)
     raise ExportError("UNKNOWN_METHOD")
 
 
-METHODS = ("export.preview", "export.start", "export.recover")
+METHODS = ("export.preview", "export.start", "export.recover", "export.status")
 
-__all__ = ["handle", "preview", "start", "recover", "METHODS", "MANAGED_KIND"]
+__all__ = ["handle", "preview", "start", "recover", "status", "METHODS", "MANAGED_KIND"]

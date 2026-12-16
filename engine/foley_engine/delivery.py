@@ -668,9 +668,49 @@ def _resolve_baseline_state(p: Project, baseline: dict[str, dict],
 _FREE_METHODS = ("export.preview",)
 
 
+def status(p: Project, tools: dict, q: dict) -> dict:
+    """Read-only status of an interrupted folder/ZIP delivery.
+
+    The response deliberately carries no absolute target path. It is used by
+    the UI to offer recovery even when no accepted candidate is left, because
+    ``export.start`` cannot be reached in that situation.
+    """
+    kind = q.get("kind")
+    if kind == "managed":
+        from . import export_managed
+        return export_managed.handle(p, tools, "export.status", q)
+    if kind not in ("folder", "zip"):
+        raise ExportError("BAD_KIND")
+    target_raw = q.get("target")
+    if not isinstance(target_raw, (str, os.PathLike)):
+        raise ExportError("BAD_TARGET")
+    target = _validate_target_directory(Path(target_raw))
+    answer = {"kind": kind, "pending": False, "run_id": None, "state": None}
+    if not ledger.schema_ready(p):
+        return answer
+    token = _target_token(target)
+    row = p.db.execute(
+        "SELECT id FROM delivery_target WHERE project_id=? AND canonical_root_ref=? AND kind=?",
+        (p.id, token, kind),
+    ).fetchone()
+    if row is None:
+        return answer
+    pending = ledger.pending_intent(p, row["id"], kind)
+    if pending is None:
+        return answer
+    return {
+        "kind": kind,
+        "pending": True,
+        "run_id": pending.get("run_id"),
+        "state": pending.get("state"),
+    }
+
+
 def handle(p: Project, tools: dict, method: str, q: dict) -> dict:
     if not isinstance(method, str):
         raise ExportError("BAD_METHOD")
+    if method == "export.status":
+        return status(p, tools, q)
     if method in ("export.preview", "export.start", "export.verify", "export.recover"):
         if isinstance(q, dict) and q.get("kind") == "managed":
             # Managed mode lives in its own module; import lazily so a customer
@@ -689,7 +729,7 @@ def handle(p: Project, tools: dict, method: str, q: dict) -> dict:
     raise ExportError("UNKNOWN_METHOD")
 
 
-METHODS = ("export.preview", "export.start", "export.verify", "export.recover")
+METHODS = ("export.preview", "export.start", "export.verify", "export.recover", "export.status")
 
 
 # ---------------------------------------------------------------------------

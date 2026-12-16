@@ -344,6 +344,7 @@ class Controller:
             "export.start": self._call_delivery,
             "export.verify": self._call_delivery,
             "export.recover": self._call_delivery,
+            "export.status": self._call_delivery,
         }
         # Kontraktmethoden ohne Dispatch-Pfad (auch Zusatz-Maps) sind ein
         # harter Startfehler.

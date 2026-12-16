@@ -262,7 +262,12 @@ Fehlercode. Ein Export gilt nur dann als verifiziert, wenn alle Prüfungen besta
 
 Fällt der Rechner während eines Exports aus, bleibt das Ziel in einem unterbrochenen
 Zustand. Ein neuer Export an dasselbe Ziel wird abgelehnt. Wird der Export erneut bestätigt,
-meldet die Anwendung den unterbrochenen Lauf.
+meldet die Anwendung den unterbrochenen Lauf. Unabhängig davon öffnet **Wiederherstellung** im
+Aktionsbereich den Exportdialog; dieser Einstieg funktioniert auch dann, wenn keine Variante
+mehr akzeptiert ist. Ziel und Zieltyp wählen und **Unterbrochenen Export prüfen** anklicken.
+Die Anwendung prüft den Lauf dann lesend; ist einer vorhanden, erscheinen die
+Wiederherstellungsoptionen. Bei einem verwalteten Ziel muss auch das Arbeitsverzeichnis gewählt
+werden.
 
 Bei einem verwalteten Ziel gibt es zwei Entscheidungen:
 
@@ -360,8 +365,10 @@ Die Anwendung meldet Fehler sofort und verständlich. Häufige Fälle.
   **Unterbrochenen Export auflösen**; die Anwendung übernimmt einen gültigen veröffentlichten
   Stand, veröffentlicht ein vollständig vorbereitetes Staging bei weiterhin gültiger Freigabe
   oder verwirft einen Lauf ohne nutzbares Staging. Hat sich die Freigabe geändert, meldet die
-  Anwendung das und bietet für Ordner/ZIP **Unterbrochenen Export verwerfen** an. Bei einem
-  verwalteten Ziel wähle
+  Anwendung das und bietet für Ordner/ZIP **Unterbrochenen Export verwerfen** an. Steht keine
+  akzeptierte Variante mehr zur Verfügung, öffne **Wiederherstellung**, wähle Ziel (und bei
+  verwalteten Zielen zusätzlich das Arbeitsverzeichnis), klicke **Unterbrochenen Export prüfen**
+  und löse den angezeigten Lauf auf. Bei einem verwalteten Ziel wähle
   **Unterbrochenen Export abschließen** (übernimmt einen gültigen veröffentlichten Stand) oder
   **Unterbrochenen Export zurückrollen** (verwirft den unterbrochenen Lauf); Ziel und
   Arbeitsverzeichnis müssen mit dem unterbrochenen Lauf übereinstimmen. Danach die Vorschau

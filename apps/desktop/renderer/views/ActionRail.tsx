@@ -6,6 +6,7 @@ import { ExportDialog } from './ExportDialog';
 export function ActionRail(): JSX.Element {
   const { state } = useStudioStore();
   const [showExport, setShowExport] = useState(false);
+  const [showRecovery, setShowRecovery] = useState(false);
 
   const accepted = useMemo(() => state.candidates.filter((c) => c.decision === 'accepted').length, [state.candidates]);
   const selected = state.selectedCandidateId;
@@ -40,7 +41,17 @@ export function ActionRail(): JSX.Element {
         <Icon name="export" size={14} />
         Export ({accepted})
       </button>
+      <button
+        type="button"
+        className="btn"
+        onClick={() => setShowRecovery(true)}
+        data-testid="recovery"
+        title="Unterbrochenen Export prüfen und wiederherstellen"
+      >
+        Wiederherstellung
+      </button>
       {showExport ? <ExportDialog onClose={() => setShowExport(false)} /> : null}
+      {showRecovery ? <ExportDialog onClose={() => setShowRecovery(false)} /> : null}
     </div>
   );
 }

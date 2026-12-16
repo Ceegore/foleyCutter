@@ -365,6 +365,37 @@ class TestExportPipeline(_Base):
                 self._start(preview, kind=kind, mode=mode)
         return preview
 
+    def test_export_status_reports_pending_folder_staging(self) -> None:
+        p, t, _c = self._s()
+        clean = delivery.handle(p, t, "export.status", {
+            "target": str(self._target_dir), "kind": "folder",
+        })
+        self.assertFalse(clean["pending"], clean)
+        self.assertIsNone(clean["run_id"], clean)
+        self.assertEqual(clean["kind"], "folder")
+        self._crash_before_publish(kind="folder")
+        found = delivery.handle(p, t, "export.status", {
+            "target": str(self._target_dir), "kind": "folder",
+        })
+        self.assertTrue(found["pending"], found)
+        self.assertEqual(found["state"], "prepared", found)
+        self.assertTrue(found["run_id"], found)
+        other_kind = delivery.handle(p, t, "export.status", {
+            "target": str(self._target_dir), "kind": "zip",
+        })
+        self.assertFalse(other_kind["pending"], other_kind)
+        rolled = delivery.handle(p, t, "export.recover", {
+            "target": str(self._target_dir), "kind": "folder",
+            "action": "rollback",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        self.assertEqual(rolled["action"], "rollback", rolled)
+        after = delivery.handle(p, t, "export.status", {
+            "target": str(self._target_dir), "kind": "folder",
+        })
+        self.assertFalse(after["pending"], after)
+        self.assertIsNone(after["run_id"], after)
+
     def test_recovery_publishes_verified_folder_staging(self) -> None:
         p, t, _c = self._s()
         self._crash_before_publish(kind="folder")
