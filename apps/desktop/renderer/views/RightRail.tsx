@@ -201,6 +201,15 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     setOffset(0);
   }, [filter, decisionParam, trimmedSearch]);
 
+  // Entfernt eine Entscheidung den letzten Eintrag der aktuellen Seite, bleibt
+  // der Offset sonst hinter dem neuen total zurueck (leere Liste mit
+  // falscher Seitenanzeige). Auf die letzte gueltige Seite wechseln.
+  useEffect(() => {
+    if (offset > 0 && offset >= total) {
+      setOffset(total > 0 ? Math.floor((total - 1) / PAGE_LIMIT) * PAGE_LIMIT : 0);
+    }
+  }, [offset, total]);
+
   const visibleItems = filtered;
 
   const stats = useMemo(() => {
