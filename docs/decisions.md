@@ -40,7 +40,7 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Werkzeug-Pins werden vor jedem Kopieren geprüft. Symlinks und Reparse-Points werden beim Kopieren übersprungen. Das Manifest enthält sortierte relative Pfade mit SHA-256.
   - Die gebündelte Python-Startprüfung läuft mit `-I -B` und prüft Kernimporte sowie `sys.prefix`.
   - `Install.ps1` prüft die übergebene Manifest-Prüfsumme und installiert in einen neuen Zielordner ohne Registry-Einträge, ohne Verknüpfungen und ohne Administratorrechte. Die Startroutine ist `Start-Foley.cmd`.
-- Auswirkung: Die bestehende private Installation `../Foley Sound Studio` (r2, Commit `f07c5d388131647984a6935f54d892a72d903959`, Paket `out/Studio-Windows-x64-r2`) bleibt unverändert erhalten. Der aktuelle geprüfte Entwicklungsbuild liegt unter `../Studio-Test-20261216-003111`, Laufzeit-Commit `6ebde742bdbb2b677fa3a333d6f28c6ff44a012e`; das Paket `out/Studio-Windows-x64-20261216-003111` hat die Manifest-Prüfsumme `231f5fefa5c46342da53eeed862fbeee245e5e3ad8813a39549814ff485ee437` (SHA-256). Die früheren Entwicklungsbuilds `../Studio-Test-20261215-221717` und `../Studio-Test-20261215-234820` mit ihren Paketen bleiben ebenfalls erhalten. Es gibt keinen MSI- oder Store-Weg und keine automatische Aktualisierung. Ein Code-Signatur-Schritt, Deinstallation und Rollback über mehrere Versionen fehlen. Lizenz- und Drittanbieterprüfung stehen aus, das Paket ist keine Freigabe.
+- Auswirkung: Die bestehende private Installation `../Foley Sound Studio` (r2, Commit `f07c5d388131647984a6935f54d892a72d903959`, Paket `out/Studio-Windows-x64-r2`) bleibt unverändert erhalten. Der aktuelle geprüfte Entwicklungsbuild liegt unter `../Studio-Test-20261216-010346`, Laufzeit-Commit `7199e5d003d26fe1675769e7880bdba374023581`; das Paket `out/Studio-Windows-x64-20261216-010346` hat die Manifest-Prüfsumme `7076e1a526a23b3948f069249757c9eeaf1676a7bbbbb5dc595ad66f03b5fa44` (SHA-256). Die früheren Entwicklungsbuilds `../Studio-Test-20261215-221717`, `../Studio-Test-20261215-234820` und `../Studio-Test-20261216-003111` mit ihren Paketen bleiben ebenfalls erhalten. Es gibt keinen MSI- oder Store-Weg und keine automatische Aktualisierung. Ein Code-Signatur-Schritt, Deinstallation und Rollback über mehrere Versionen fehlen. Lizenz- und Drittanbieterprüfung stehen aus, das Paket ist keine Freigabe.
 
 ## ADR-005 Eigene Canvas-Wellenform statt wavesurfer.js
 
@@ -72,4 +72,14 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Beim Auswählen einer Variante wird ihre Quelle aktiv; ein Quellenwechsel über die Quellenliste lädt den projektweiten Kandidatenbestand neu.
   - Die Vorschlagsübernahme lässt Quellenauswahl und Editorbereich unangetastet.
   - Das Laden eines gespeicherten Editor-Entwurfs übernimmt dessen Start/Ende in den Editor.
-- Auswirkung: Editor, Vorschläge, Draft und Exportvorbereitung verwenden denselben Assignment-Kontext. Der Mehrquellen-Produkt-E2E prüft Quellenwechsel, Variantenkopplung, Vorschlagsübernahme mit Entscheidung und Entwurfswiederherstellung dauerhaft; der Testumfang stieg auf 14 Schritte.
+- Auswirkung: Editor, Vorschläge, Draft und Exportvorbereitung verwenden denselben Assignment-Kontext. Der Mehrquellen-Produkt-E2E prüft Quellenwechsel, Variantenkopplung, Vorschlagsübernahme mit Entscheidung und Entwurfswiederherstellung dauerhaft. Der Testumfang stieg zunächst auf 14 Schritte und durch Loop-/Batch-Regressionen (ADR-008) auf 16 Schritte.
+
+## ADR-008 Zustandserhalt bei Kandidatenaktualisierungen aus Loop und Batch
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: Batch-Rückmeldungen und Loop-Render lösten einen vollständigen Quellen-/Kandidaten-Refresh aus. Dadurch wurden die aktive Quelle und der Editorbereich zurückgesetzt (B40/B41), obwohl ein Batch nur Kandidaten erzeugt und ein Loop-Render nur eine neue Variante anlegt. Quellartefakte und Trackachse bleiben unverändert.
+- Entscheidung:
+  - Batch-Rückmeldungen laden ausschließlich den Kandidatenbestand neu.
+  - Nach einem Loop-Render wird ebenfalls nur der Kandidatenbestand geladen; die neue Variante wird aktiv und ihr Start/Ende im Editor abgebildet.
+  - Vollständige Quellen-/Item-Refreshes bleiben Projektöffnung, Import und Quellenwechsel vorbehalten.
+- Auswirkung: Die aktive Quelle und der Editorbereich bleiben bei Batch- und Loop-Aktionen erhalten; bei Batch bleibt zusätzlich die gewählte Variante bestehen. Quellenpeaks werden nicht unnötig neu geladen. Der Produkt-E2E prüft Loop-Render und Batch-Start im Mehrquellenprojekt; der Testumfang beträgt nun 16 Schritte. Die Batch-Anzeige selbst bleibt unberührt.

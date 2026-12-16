@@ -1,0 +1,37 @@
+TAP version 13
+[scale 2026-12-16T00:03:12.747Z] page-latency {"iter":1,"ms":119,"page":2}
+[scale 2026-12-16T00:03:12.867Z] page-latency {"iter":2,"ms":109,"page":3}
+[scale 2026-12-16T00:03:12.931Z] page-latency {"iter":3,"ms":52,"page":4}
+[scale 2026-12-16T00:03:13.040Z] page-latency {"iter":4,"ms":100,"page":5}
+[scale 2026-12-16T00:03:13.170Z] page-latency {"iter":5,"ms":120,"page":6}
+[scale 2026-12-16T00:03:13.235Z] page-latency {"iter":6,"ms":53,"page":7}
+[scale 2026-12-16T00:03:13.296Z] page-latency {"iter":7,"ms":52,"page":8}
+[scale 2026-12-16T00:03:13.371Z] page-latency {"iter":8,"ms":64,"page":9}
+[scale 2026-12-16T00:03:13.503Z] page-latency {"iter":9,"ms":119,"page":10}
+[scale 2026-12-16T00:03:13.582Z] page-latency {"iter":10,"ms":67,"page":11}
+[scale 2026-12-16T00:03:13.657Z] page-latency {"iter":11,"ms":62,"page":12}
+[scale 2026-12-16T00:03:13.753Z] page-latency {"iter":12,"ms":81,"page":13}
+[scale 2026-12-16T00:03:13.842Z] page-latency {"iter":13,"ms":75,"page":14}
+[scale 2026-12-16T00:03:13.925Z] page-latency {"iter":14,"ms":68,"page":15}
+[scale 2026-12-16T00:03:14.015Z] page-latency {"iter":15,"ms":77,"page":16}
+[scale 2026-12-16T00:03:14.102Z] page-latency {"iter":16,"ms":78,"page":17}
+[scale 2026-12-16T00:03:14.191Z] page-latency {"iter":17,"ms":73,"page":18}
+[scale 2026-12-16T00:03:14.284Z] page-latency {"iter":18,"ms":78,"page":19}
+[scale 2026-12-16T00:03:14.356Z] page-latency {"iter":19,"ms":62,"page":20}
+[scale 2026-12-16T00:03:14.445Z] page-latency {"iter":20,"ms":75,"page":21}
+[scale 2026-12-16T00:03:22.236Z] summary {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\scale-load-dc393023dfb6-2026-12-16T00-03-03-062Z-8b1746e8","count":500,"p50":75,"p95":119,"failure":null}
+# Subtest: skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+ok 1 - skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+  ---
+  duration_ms: 19181.0318
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 19189.9057
