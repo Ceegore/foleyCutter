@@ -179,6 +179,49 @@ class TestManagedExport(_Base):
         self.assertFalse((target / sidecar).exists())
         self.assertEqual((target / MANIFEST_NAME).read_bytes(), old_manifest)
 
+    def test_finish_allows_unchanged_baseline_entry(self) -> None:
+        first = self._accepted()
+        target, work = self._roots("finish-unchanged-entry")
+        first_pv = self._preview(first["candidate_id"], target, work, mode="full")
+        self._start(first["candidate_id"], target, work, first_pv["preview_hash"], mode="full")
+        old_files = sorted(p.name for p in target.iterdir())
+        second = self._accepted()
+        ids = [first["candidate_id"], second["candidate_id"]]
+        pv = delivery.handle(self.project, self.tools, "export.preview", {
+            "candidate_ids": ids, "target": str(target), "work_root": str(work),
+            "kind": "managed", "mode": "delta",
+        })
+        self.assertEqual(pv["unchanged_count"], 1, pv)
+        self.assertGreaterEqual(pv["count"], 1, pv)
+        with patch.object(export_managed, "_publish",
+                          side_effect=RuntimeError("SIMULATED_CRASH_BEFORE_PUBLISH")):
+            with self.assertRaises(RuntimeError):
+                delivery.handle(self.project, self.tools, "export.start", {
+                    "candidate_ids": ids, "target": str(target),
+                    "work_root": str(work), "kind": "managed", "mode": "delta",
+                    "preview_hash": pv["preview_hash"],
+                    "mutation_token": "exp-" + uuid.uuid4().hex,
+                })
+        finished = delivery.handle(self.project, self.tools, "export.recover", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+            "action": "finish",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        _assert_rpc_result("export.recover", finished)
+        self.assertTrue(finished["recovered"], finished)
+        self.assertEqual(finished["action"], "finish", finished)
+        self.assertEqual(finished["status"], "ok", finished)
+        manifest = json.loads((target / MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(manifest["entries"]), 1)
+        after_files = sorted(p.name for p in target.iterdir())
+        for name in old_files:
+            self.assertIn(name, after_files)
+        self.assertGreater(len(after_files), len(old_files))
+        status = delivery.handle(self.project, self.tools, "export.status", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+        })
+        self.assertFalse(status["pending"], status)
+
     def test_finish_rejects_changed_managed_authorization(self) -> None:
         first = self._accepted()
         second = self._accepted()

@@ -1269,9 +1269,17 @@ def _staged_intact(layout: dict) -> bool:
 
 
 def _backup_missing_check(layout: dict, intent: dict) -> None:
+    changed_ids = {
+        entry["candidate_id"] for entry in (intent.get("entries_new") or [])
+    }
     for row in intent.get("entries_before") or []:
+        if row.get("candidate_id") not in changed_ids:
+            # Unveraenderte Baseline-Paare werden weder bewegt noch gesichert.
+            continue
         before = row.get("before")
-        if before is None:
+        if before is None or before.get("state") == "missing":
+            # Ein neu anzulegendes oder im alten Zustand fehlendes Paar hat
+            # keine Sicherung, die geprueft werden koennte.
             continue
         for src_name, dir_key in (
             (before["audio_path"], "backup_audio"),
