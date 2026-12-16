@@ -1,0 +1,29 @@
+[e2e 2026-12-16T05:28:32.543Z] run {"root":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T05-28-32-409Z-c95ad363","fixture":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T05-28-32-409Z-c95ad363\\input\\Geräusche\\Unterordner\\foley-noise.mkv","folderMode":true,"multiMode":true}
+TAP version 13
+[e2e 2026-12-16T05:28:51.315Z] audio {"before":0,"after":0.120854,"duration":1,"playCalls":1}
+[e2e 2026-12-16T05:28:54.337Z] export {"count":1,"base":["foley-noise-01_v001.wav"]}
+[e2e 2026-12-16T05:30:32.850Z] failure-body {"length":3493,"text":"Foley Sound Studio\nPROJEKT\nPROJEKT C0DE1984\nAufträge\nAUFTRÄGE & NAMEN\n✕\nIMPORT\nJSON\nTXT\nMARKDOWN\nVorschau\nÜbernehmen\nJSON · 1 Zeilen\nID\tSTAMM\tREGEL\tSOLL\tSCOPE\nEDIT-PROBE\tedit_probe\tstructured\t—\trequest\nAUFTRÄGE\n0\n\nKeine Aufträge im Katalog.\n\nZUORDNUNG\n17\nQUELLE\tREGEL\tSTATUS\tREQUEST\nfoley-noise-01.mkv\tunresolved\tunassigned\t—\nfoley-noise-02.mkv\tunresolved\tunassigned\t—\nfoley-noise-03.mkv\tunresolved\tunassigned\t—\nfoley-noise-04.mkv\tunresolved\tunassigned\t—\nfoley-noise-05.mkv\tunresolved\tunassigned\t—\nfoley-noise-06.mkv\tunresolved\tunassigned\t—\nfoley-noise-07.mkv\tunresolved\tunassigned\t—\nfoley-noise-08.mkv\tunresolved\tunassigned\t—\nfoley-noise-09.mkv\tunresolved\tunassigned\t—\nfoley-noise-10.mkv\tunresolved\tunassigned\t—\nfoley-noise-11.mkv\tunresolved\tunassigned\t—\nfoley-noise-12.mkv\tunresolved\tunassigned\t—\nfoley-noise-13.mkv\tunresolved\tunassigned\t—\nfoley-noise-14.mkv\tunresolved\tunassigned\t—\nfoley-noise-15.mkv\tunresolved\tunassigned\t—\nfoley-noise-16.mkv\tunresolved\tunassigned\t—\nfoley-noise.mkv\tunresolved\tunassigned\t—\nNAMENSPRÄFIX\nVorschau\nAnwenden\nLeeren\nSchließen\nStapel\nLoop\nProjekt schließen\nIMPORT\nDateien wählen…\nOrdner wählen…\nMedien hierher ziehen\noder „Dateien wählen…\" / „Ordner wählen…\" verwenden\nNur referenzieren statt kopieren\nStandard: Datei wird in das Projekt kopiert und verifiziert.\nVor d"}
+[e2e 2026-12-16T05:30:32.851Z] failure-pageerrors {"list":[]}
+[e2e 2026-12-16T05:30:32.851Z] failure-steps {"steps":[{"name":"splash","outcome":"ok","at":"2026-12-16T05:28:44.007Z"},{"name":"project-create","outcome":"ok","at":"2026-12-16T05:28:44.084Z"},{"name":"01-start","outcome":"ok","at":"2026-12-16T05:28:44.313Z"},{"name":"multi-sources","outcome":"17","at":"2026-12-16T05:28:48.762Z"},{"name":"import-files","outcome":"ok","at":"2026-12-16T05:28:48.762Z"},{"name":"peaks","outcome":"ok","at":"2026-12-16T05:28:48.772Z"},{"name":"render-click","outcome":"ok","at":"2026-12-16T05:28:48.918Z"},{"name":"render","outcome":"ok","at":"2026-12-16T05:28:50.834Z"},{"name":"ack-count","outcome":"1","at":"2026-12-16T05:28:51.318Z"},{"name":"accept","outcome":"ok","at":"2026-12-16T05:28:51.422Z"},{"name":"export-success","outcome":"Export fertig: foley-export-20261216T052853Z-e451a6c2 · 1 Datei(en) · verifiziert","at":"2026-12-16T05:28:54.096Z"},{"name":"review-cross-source","outcome":"ok","at":"2026-12-16T05:28:54.993Z"},{"name":"modal-shortcut-guard","outcome":"ok","at":"2026-12-16T05:28:55.584Z"},{"name":"playback-revision-stop","outcome":"ok","at":"2026-12-16T05:29:28.093Z"},{"name":"proposal-adopt-ui","outcome":"ok","at":"2026-12-16T05:29:28.196Z"},{"name":"draft-restore-ui","outcome":"ok","at":"2026-12-16T05:29:28.786Z"},{"name":"loop-render-ui","outcome":"ok","at":"2026-12-16T05:29:31.247Z"},{"name":"batch-start-ui","outcome":"ok","at":"2026-12-16T05:30:02.593Z"},{"name":"arrow-cross-source","outcome":"ok","at":"2026-12-16T05:30:03.186Z"},{"name":"playback-reject-stop","outcome":"ok","at":"2026-12-16T05:30:04.679Z"},{"name":"sequence-start-active","outcome":"ok","at":"2026-12-16T05:30:05.120Z"},{"name":"bulk-confirm-shortcut-guard","outcome":"ok","at":"2026-12-16T05:30:05.616Z"},{"name":"endless-round-recompute","outcome":"ok","at":"2026-12-16T05:30:08.264Z"},{"name":"search-name-and-source","outcome":"ok","at":"2026-12-16T05:30:08.746Z"},{"name":"escape-closes-dialog","outcome":"ok","at":"2026-12-16T05:30:08.853Z"},{"name":"batch-cancel-no-retry","outcome":"ok","at":"2026-12-16T05:30:16.372Z"},{"name":"space-after-ended-no-restart","outcome":"ok","at":"2026-12-16T05:30:17.117Z"}]}
+[e2e 2026-12-16T05:30:34.122Z] artefakte {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T05-28-32-409Z-c95ad363","shots":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T05-28-32-409Z-c95ad363\\shots","logs":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T05-28-32-409Z-c95ad363\\logs","failure":"Übernehmen nach Textänderung deaktiviert Zeitueberschreitung (15000 ms)","failureShot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-16T05-28-32-409Z-c95ad363\\shots\\99-failure.png","steps":27,"pageErrorCount":0}
+# Subtest: produkt: UI-Kernpfad mit echter Wiedergabe und Export
+not ok 1 - produkt: UI-Kernpfad mit echter Wiedergabe und Export
+  ---
+  duration_ms: 121719.4388
+  type: 'test'
+  location: 'D:\\Projects\\FoleyCutter\\foley-sound-studio\\apps\\desktop\\tests\\product.e2e.mjs:140:1'
+  failureType: 'testCodeFailure'
+  error: 'Übernehmen nach Textänderung deaktiviert Zeitueberschreitung (15000 ms)'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    file:///D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/tests/product.e2e.mjs:82:50
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 121731.4353
