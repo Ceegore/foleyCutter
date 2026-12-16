@@ -147,6 +147,38 @@ class TestManagedExport(_Base):
         manifest = json.loads((target / MANIFEST_NAME).read_text(encoding="utf-8"))
         self.assertEqual(len(manifest["entries"]), 1)
 
+    def test_rollback_keeps_missing_baseline_pair_missing(self) -> None:
+        dto = self._accepted()
+        cid = dto["candidate_id"]
+        target, work = self._roots("rollback-missing-baseline")
+        pv1 = self._preview(cid, target, work, mode="full")
+        self._start(cid, target, work, pv1["preview_hash"], mode="full")
+        manifest = json.loads((target / MANIFEST_NAME).read_text(encoding="utf-8"))
+        name = manifest["entries"][0]["name"]
+        sidecar = audio_sidecar_name(name)
+        (target / name).unlink()
+        (target / sidecar).unlink()
+        old_manifest = (target / MANIFEST_NAME).read_bytes()
+        pv2 = self._preview(cid, target, work, mode="delta")
+        self.assertEqual(pv2["count"], 1, pv2)
+        self.assertEqual(pv2["items"][0]["before"]["state"], "missing", pv2)
+        with patch.object(export_managed, "_publish",
+                          side_effect=RuntimeError("SIMULATED_CRASH_BEFORE_PUBLISH")):
+            with self.assertRaises(RuntimeError):
+                self._start(cid, target, work, pv2["preview_hash"], mode="delta")
+        rolled = delivery.handle(self.project, self.tools, "export.recover", {
+            "target": str(target), "work_root": str(work), "kind": "managed",
+            "action": "rollback",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        _assert_rpc_result("export.recover", rolled)
+        self.assertEqual(rolled["action"], "rollback", rolled)
+        self.assertTrue(rolled["recovered"], rolled)
+        self.assertEqual(rolled["status"], "ok", rolled)
+        self.assertFalse((target / name).exists())
+        self.assertFalse((target / sidecar).exists())
+        self.assertEqual((target / MANIFEST_NAME).read_bytes(), old_manifest)
+
     def test_finish_rejects_changed_managed_authorization(self) -> None:
         first = self._accepted()
         second = self._accepted()

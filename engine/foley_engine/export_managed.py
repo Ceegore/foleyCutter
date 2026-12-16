@@ -1150,6 +1150,10 @@ def _recover_rollback(p: Project, tools: dict, q: dict, intent: dict,
                     # wiederhergestellt; no-replace-Restore ist nicht noetig.
                     continue
                 raise ExportError("TARGET_EXISTS", name=src_name)
+            if before.get("state") == "missing":
+                # Der alte Baseline-Zustand dieses Paares war "fehlt"; es
+                # gibt daher nichts wiederherzustellen und auch keine Sicherung.
+                continue
             backup = layout[dir_key] / src_name
             if not backup.exists():
                 raise ExportError("BACKUP_MISSING", name=src_name)
