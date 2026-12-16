@@ -1,0 +1,30 @@
+{
+  "run_state_before": "prepared",
+  "target_before": [
+    ".foley-staging-41a3bb1a3e5a"
+  ],
+  "review_after_reject": "rejected",
+  "finish_outcome": null,
+  "finish_error": {
+    "code": "AUTHORIZATION_STALE",
+    "message": "AUTHORIZATION_STALE",
+    "details": {
+      "hint": "rollback"
+    }
+  },
+  "run_state_after_finish": "prepared",
+  "target_after_finish": [
+    ".foley-staging-41a3bb1a3e5a"
+  ],
+  "rollback_result": {
+    "run_id": "02c75bf9-7a07-43b5-a93d-ce83d3ee99db",
+    "kind": "folder",
+    "target": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export-stale-probe\\target",
+    "action": "rollback",
+    "recovered": true,
+    "entries": 0,
+    "status": "ok"
+  },
+  "run_state_after_rollback": "abandoned",
+  "target_after_rollback": []
+}

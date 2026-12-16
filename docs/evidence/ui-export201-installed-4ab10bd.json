@@ -1,0 +1,22 @@
+{
+  "project": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export-201\\project",
+  "target": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export-201\\ui-target-201ii",
+  "installed": "D:\\Projects\\FoleyCutter\\Studio-Test-20261216-170411",
+  "run_root": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export201-installed-2026-12-16T16-10-19-257Z-198dbdfa",
+  "checks": {
+    "before": "QUELLEN 100 VARIANTEN 201 EXPORTBEREIT 201 AUSWAHL 0 Export (201)",
+    "preview": {
+      "seconds": 141.177,
+      "text": "EXPORT ZIELTYP Ordner ZIP Verwaltet MODUS Voll Delta ZIEL ui-target-201ii Ziel wählen 201 akzeptierte Variante(n) für Export 201 IN VORSCHAU event_batch_aba303a4_v095.wav event_batch_aba303a4_v073.wav event_batch_aba303a4_v091.wav event_batch_aba303a4_v001.wav uibench_v002.wav uistress_v003.wav uistress_v004.wav uistress_v005.wav uistress_v006.wav uistress_v007.wav uistress_v008.wav uistress_v009.wav … und 189 weitere Hash 1ed7be7b2cd1… Schließen Vorschau Export bestätigen"
+    },
+    "export": {
+      "seconds": 265.05,
+      "success": "Export fertig: foley-export-20261216T161513Z-019787bc · 201 Datei(en) · verifiziert",
+      "wav_files": 201,
+      "recursive": true
+    }
+  },
+  "page_errors": [],
+  "failure": null,
+  "finished_at": "2026-12-16T16:17:29.485Z"
+}
