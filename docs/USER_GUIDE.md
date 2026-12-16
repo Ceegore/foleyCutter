@@ -262,15 +262,20 @@ Fehlercode. Ein Export gilt nur dann als verifiziert, wenn alle Prüfungen besta
 
 Fällt der Rechner während eines Exports aus, bleibt das Ziel in einem unterbrochenen
 Zustand. Ein neuer Export an dasselbe Ziel wird abgelehnt. Wird der Export erneut bestätigt,
-meldet die Anwendung den unterbrochenen Lauf und bietet zwei Entscheidungen an:
+meldet die Anwendung den unterbrochenen Lauf.
+
+Bei einem verwalteten Ziel gibt es zwei Entscheidungen:
 
 - **Unterbrochenen Export abschließen** übernimmt einen gültigen veröffentlichten Stand.
   Unvollständige oder abweichende Dateien werden nicht überschrieben.
 - **Unterbrochenen Export zurückrollen** verwirft den unterbrochenen Lauf.
 
-Nach beiden Entscheidungen ist eine neue Vorschau nötig. Bei einem verwalteten Ziel müssen
-Ziel und Arbeitsverzeichnis mit dem unterbrochenen Lauf übereinstimmen. Kann der Zustand
-nicht automatisch aufgelöst werden, meldet die Anwendung das und lässt die Dateien unverändert.
+Bei Ordnern und ZIP heißt die Aktion **Unterbrochenen Export auflösen**. Die Anwendung prüft
+den tatsächlichen Zustand und übernimmt einen gültigen veröffentlichten Stand oder verwirft
+einen noch nicht veröffentlichten Lauf. Nach jeder Wiederherstellung ist eine neue Vorschau
+nötig. Bei einem verwalteten Ziel müssen Ziel und Arbeitsverzeichnis mit dem unterbrochenen
+Lauf übereinstimmen. Kann der Zustand nicht automatisch aufgelöst werden, meldet die
+Anwendung das und lässt die Dateien unverändert.
 
 ## 11. Projekt schließen und wieder öffnen
 
@@ -346,10 +351,12 @@ Die Anwendung meldet Fehler sofort und verständlich. Häufige Fälle.
 - **Stapel unterbrochen.** Nach dem Neustart bei **Stapelverlauf** öffnen und mit
   **Wiederholen** fortsetzen. Fertige Quellen bleiben erhalten.
 - **Absturz beim Export.** Das Ziel erneut wählen, die Vorschau erneuern und den Export
-  bestätigen. Meldet die Anwendung einen unterbrochenen Export, wähle **Unterbrochenen Export
-  abschließen** (übernimmt einen gültigen veröffentlichten Stand) oder **Unterbrochenen Export
-  zurückrollen** (verwirft den unterbrochenen Lauf). Bei einem verwalteten Ziel müssen Ziel
-  und Arbeitsverzeichnis mit dem unterbrochenen Lauf übereinstimmen. Danach die Vorschau
+  bestätigen. Meldet die Anwendung einen unterbrochenen Export, wähle bei Ordnern und ZIP
+  **Unterbrochenen Export auflösen**; die Anwendung übernimmt einen gültigen Stand oder
+  verwirft einen noch nicht veröffentlichten Lauf. Bei einem verwalteten Ziel wähle
+  **Unterbrochenen Export abschließen** (übernimmt einen gültigen veröffentlichten Stand) oder
+  **Unterbrochenen Export zurückrollen** (verwirft den unterbrochenen Lauf); Ziel und
+  Arbeitsverzeichnis müssen mit dem unterbrochenen Lauf übereinstimmen. Danach die Vorschau
   erneut erneuern.
 
 ## 15. Tastatur

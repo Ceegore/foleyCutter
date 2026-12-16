@@ -10,12 +10,13 @@ import json
 import uuid
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import jsonschema
 
 from test_vertical import _Base, RATE
 
-from foley_engine import delivery  # noqa: E402
+from foley_engine import delivery, export_managed  # noqa: E402
 from foley_engine.manifest import MANIFEST_NAME, audio_sidecar_name  # noqa: E402
 from foley_engine.lib.contracts import sha256_file  # noqa: E402
 
@@ -112,6 +113,65 @@ class TestManagedExport(_Base):
         self.assertEqual(res2["status"], "no_changes")
         self.assertEqual(sha256_file(live_audio), item["audio_sha256"])
         self.assertEqual(sha256_file(live_side), item["sidecar_sha256"])
+
+    def test_recovery_finishes_interrupted_managed_publish(self) -> None:
+        dto = self._accepted()
+        cid = dto["candidate_id"]
+        target, work = self._roots("recover-finish")
+        pv = self._preview(cid, target, work, mode="full")
+        self.assertEqual(pv["count"], 1, pv)
+        # Absturz unmittelbar nach der Intent-/Staging-Vorbereitung, bevor
+        # sichtbare Dateien veroeffentlicht werden.
+        with patch.object(export_managed, "_publish",
+                          side_effect=RuntimeError("SIMULATED_CRASH")):
+            with self.assertRaises(RuntimeError):
+                self._start(cid, target, work, pv["preview_hash"], mode="full")
+        self.assertFalse((target / MANIFEST_NAME).exists())
+        recovered = delivery.handle(self.project, self.tools, "export.recover", {
+            "target": str(target),
+            "work_root": str(work),
+            "kind": "managed",
+            "action": "finish",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        _assert_rpc_result("export.recover", recovered)
+        self.assertTrue(recovered["recovered"], recovered)
+        self.assertEqual(recovered["action"], "finish", recovered)
+        self.assertEqual(recovered["status"], "ok", recovered)
+        self.assertEqual(recovered["entries"], 1, recovered)
+        self.assertTrue((target / MANIFEST_NAME).is_file())
+        manifest = json.loads((target / MANIFEST_NAME).read_text(encoding="utf-8"))
+        self.assertEqual(len(manifest["entries"]), 1)
+        # Die wiederhergestellte Lieferung ist Baseline; Delta meldet no-op.
+        after = self._preview(cid, target, work, mode="delta")
+        self.assertEqual(after["count"], 0, after)
+        self.assertEqual(after["unchanged_count"], 1, after)
+
+    def test_recovery_rolls_back_interrupted_managed_publish(self) -> None:
+        dto = self._accepted()
+        cid = dto["candidate_id"]
+        target, work = self._roots("recover-rollback")
+        pv = self._preview(cid, target, work, mode="full")
+        self.assertEqual(pv["count"], 1, pv)
+        with patch.object(export_managed, "_publish",
+                          side_effect=RuntimeError("SIMULATED_CRASH")):
+            with self.assertRaises(RuntimeError):
+                self._start(cid, target, work, pv["preview_hash"], mode="full")
+        self.assertFalse((target / MANIFEST_NAME).exists())
+        recovered = delivery.handle(self.project, self.tools, "export.recover", {
+            "target": str(target),
+            "work_root": str(work),
+            "kind": "managed",
+            "action": "rollback",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        _assert_rpc_result("export.recover", recovered)
+        self.assertTrue(recovered["recovered"], recovered)
+        self.assertEqual(recovered["action"], "rollback", recovered)
+        self.assertEqual(recovered["status"], "ok", recovered)
+        self.assertFalse((target / MANIFEST_NAME).exists())
+        after = self._preview(cid, target, work, mode="full")
+        self.assertEqual(after["count"], 1, after)
 
     def test_full_without_changes_is_allowed(self) -> None:
         dto = self._accepted()

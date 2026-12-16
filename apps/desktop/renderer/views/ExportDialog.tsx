@@ -237,7 +237,9 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
       const pending = code === 'DELIVERY_PENDING';
       setRecoveryPending(pending);
       const display = pending
-        ? 'Für dieses Ziel besteht ein unterbrochener Export. Schließe ihn ab oder rolle ihn zurück.'
+        ? (kind === 'managed'
+            ? 'Für dieses Ziel besteht ein unterbrochener Export. Schließe ihn ab oder rolle ihn zurück.'
+            : 'Für dieses Ziel besteht ein unterbrochener Export. Löse ihn auf; die Anwendung übernimmt einen gültigen Stand oder verwirft einen unveröffentlichten Lauf.')
         : msg;
       setError(display);
       setPhase('ready');
@@ -519,32 +521,52 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
           {recoveryPending ? (
             <div className="inline-warn" role="note">
               <span className="field__label">Unterbrochener Export</span>
-              <p>
-                Für dieses Ziel besteht ein unterbrochener Export. <strong>Abschließen</strong> übernimmt
-                einen gültigen veröffentlichten Stand, <strong>Zurückrollen</strong> verwirft den
-                unterbrochenen Lauf. Danach ist eine neue Vorschau nötig.
-                {kind === 'managed'
-                  ? ' Ziel und Arbeitsverzeichnis müssen mit dem unterbrochenen Lauf übereinstimmen.'
-                  : ''}
-              </p>
-              <div className="field__row">
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  onClick={() => void runRecovery('finish')}
-                  disabled={recoveryBusy}
-                >
-                  <Icon name="check" size={12} /> Unterbrochenen Export abschließen
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  onClick={() => void runRecovery('rollback')}
-                  disabled={recoveryBusy}
-                >
-                  <Icon name="refresh" size={12} /> Unterbrochenen Export zurückrollen
-                </button>
-              </div>
+              {kind === 'managed' ? (
+                <>
+                  <p>
+                    Für dieses Ziel besteht ein unterbrochener Export. <strong>Abschließen</strong> übernimmt
+                    einen gültigen veröffentlichten Stand, <strong>Zurückrollen</strong> verwirft den
+                    unterbrochenen Lauf. Danach ist eine neue Vorschau nötig. Ziel und Arbeitsverzeichnis
+                    müssen mit dem unterbrochenen Lauf übereinstimmen.
+                  </p>
+                  <div className="field__row">
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => void runRecovery('finish')}
+                      disabled={recoveryBusy}
+                    >
+                      <Icon name="check" size={12} /> Unterbrochenen Export abschließen
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => void runRecovery('rollback')}
+                      disabled={recoveryBusy}
+                    >
+                      <Icon name="refresh" size={12} /> Unterbrochenen Export zurückrollen
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p>
+                    Für dieses Ziel besteht ein unterbrochener Export. Die Anwendung prüft den tatsächlichen
+                    Zustand und übernimmt einen gültigen veröffentlichten Stand oder verwirft einen noch
+                    nicht veröffentlichten Lauf. Danach ist eine neue Vorschau nötig.
+                  </p>
+                  <div className="field__row">
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => void runRecovery('finish')}
+                      disabled={recoveryBusy}
+                    >
+                      <Icon name="check" size={12} /> Unterbrochenen Export auflösen
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           ) : null}
 
