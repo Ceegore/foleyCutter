@@ -1,0 +1,14 @@
+{
+  "project": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-batch-pause-probe\\project",
+  "run_root": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-batch-pause-run-2026-12-16T10-48-46-954Z-5ec2c77a",
+  "checks": {
+    "pausedState": "PAUSIERT",
+    "resumeEnabled": false,
+    "pausedAfterReopen": "PAUSIERT",
+    "stateAfterResume": "LÄUFT",
+    "finalState": "ABGEBROCHEN"
+  },
+  "page_errors": [],
+  "failure": null,
+  "finished_at": "2026-12-16T10:49:22.165Z"
+}

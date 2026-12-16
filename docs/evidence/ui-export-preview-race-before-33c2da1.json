@@ -1,0 +1,18 @@
+{
+  "project": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export-preview-race\\project",
+  "target": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export-preview-race\\target",
+  "mode": "race",
+  "run_root": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export-preview-race-run-2026-12-16T10-52-08-222Z-260d9765",
+  "checks": {
+    "switchedAtMs": 359,
+    "previewAppearedAfterSwitchSeconds": 187.407,
+    "activeKind": "ZIP",
+    "modalText": "EXPORT ZIELTYP Ordner ZIP Verwaltet MODUS Voll Delta ZIEL target Ziel wählen ZIP-DATEINAME 201 akzeptierte Variante(n) für Export 201 IN VORSCHAU event_batch_aba303a4_v095.wav event_batch_aba303a4_v073.wav event_batch_aba303a4_v091.wav event_batch_aba303a4_v001.wav uibench_v002.wav uistress_v003.wav uistress_v004.wav uistress_v005.wav uistress_v006.wav uistress_v007.wav uistress_v008.wav uistress_v009.wav … und 189 weitere Hash 9f6202ba9336… Schließen Vorschau Export bestätigen",
+    "previewCount": 1,
+    "confirmEnabled": true
+  },
+  "page_errors": [],
+  "failure": "Error: Exportfehler aus alter Vorschau Zeitueberschreitung\n    at Timeout.tick [as _onTimeout] (file:///D:/Projects/FoleyCutter/.flow/resume-20261215/ui_export_preview_race_probe.mjs:22:46)",
+  "finished_at": "2026-12-16T10:55:56.915Z",
+  "body_excerpt": "Foley Sound Studio\nLOADTEST\nPROJEKT 3E0A3210\nAufträge\nStapel\nLoop\nProjekt schließen\nIMPORT\nDateien wählen…\nOrdner wählen…\nMedien hierher ziehen\noder „Dateien wählen…\" / „Ordner wählen…\" verwenden\nNur referenzieren statt kopieren\nStandard: Datei wird in das Projekt kopiert und verifiziert.\nVor dem Import Vorschau anzeigen\nZeigt Anzahl, Größe, Duplikate und Fehler je Quelle.\nQUELLEN\n100\n000.mkv\n1ch · 1.00s\n001.mkv\n1ch · 1.00s\n002.mkv\n1ch · 1.00s\n003.mkv\n1ch · 1.00s\n004.mkv\n1ch · 1.00s\n005.mkv\n1ch · 1.00s\n006.mkv\n1ch · 1.00s\n007.mkv\n1ch · 1.00s\n008.mkv\n1ch · 1.00s\n009.mkv\n1ch · 1.00s\n010.mkv\n1ch · 1.00s\n011.mkv\n1ch · 1.00s\n012.mkv\n1ch · 1.00s\n013.mkv\n1ch · 1.00s\n014.mkv\n1ch · 1.00s\n015.mkv\n1ch · 1.00s\n016.mkv\n1ch · 1.00s\n017.mkv\n1ch · 1.00s\n018.mkv\n1ch · 1.00s\n019.mkv\n1ch · 1.00s\n020.mkv\n1ch · 1.00s\n021.mkv\n1ch · 1.00s\n022.mkv\n1ch · 1.00s\n023.mkv\n1ch · 1.00s\n024.mkv\n1ch · 1.00s\n025.mkv\n1ch · 1.00s\n026.mkv\n1ch · 1.00s\n027.mkv\n1ch · 1.00s\n028.mkv\n1ch · 1.00s\n029.mkv\n1ch · 1.00s\n030.mkv\n1ch · 1.00s\n031.mkv\n1ch · 1.00s\n032.mkv\n1ch · 1.00s\n033.mkv\n1ch · 1.00s\n034.mkv\n1ch · 1.00s\n035.mkv\n1ch · 1.00s\n036.mkv\n1ch · 1.00s\n037.mkv\n1ch · 1.00s\n038.mkv\n1ch · 1.00s\n039.mkv\n1ch · 1.00s\n040.mkv\n1ch "
+}

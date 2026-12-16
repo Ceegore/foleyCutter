@@ -1,0 +1,1 @@
+{"ok":true,"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-export-preview-race-run-2026-12-16T10-57-51-772Z-6e7c7899","checks":{"switchedAtMs":609,"previewCountAfterSwitch":0,"vorschauEnabled":true,"confirmDisabled":true,"activeKind":"ZIP","previewCountAfterOldWindow":0,"vorschauEnabledAfterOldWindow":true}}
