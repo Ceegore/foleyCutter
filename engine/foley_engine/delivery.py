@@ -1077,6 +1077,12 @@ def start(p: Project, tools: dict, q: dict) -> dict:
                 "preview_hash": fingerprint,
                 "target_root_absolute": str(target),
                 "published_physical_ref": run_folder_name,
+                # Recovery braucht den tatsaechlichen Staging-Ort und die
+                # urspruengliche Auswahl, um ohne Raten zu veroeffentlichen
+                # oder sauber zurueckzurollen.
+                "staging_ref": staging_root.name,
+                "candidate_ids": list(args["candidate_ids"]),
+                "zip_name": args.get("zip_name"),
                 "members": mf.expected_members(manifest_doc),
                 "manifest_sha256": mf.sha256_bytes(manifest_bytes),
                 "entries": entries,
@@ -1582,6 +1588,105 @@ def _read_zip_member(archive: zipfile.ZipFile, name: str, limit: int) -> bytes:
 # Recovery helpers (used by verify pipeline)
 # ---------------------------------------------------------------------------
 
+def _staged_source(staging_root: Path, kind: str, published_ref: str) -> Path:
+    if kind == "folder":
+        return staging_root / "build"
+    if kind == "zip":
+        return staging_root / (published_ref + ".staged.zip")
+    raise ExportError("BAD_KIND")
+
+
+def _staged_manifest(source: Path, kind: str) -> tuple[bytes, dict]:
+    try:
+        if kind == "folder":
+            if not source.is_dir():
+                raise OSError("staging directory missing")
+            raw = (source / mf.MANIFEST_NAME).read_bytes()
+        else:
+            if not source.is_file():
+                raise OSError("staged zip missing")
+            with zipfile.ZipFile(source) as archive:
+                raw = _read_zip_member(archive, mf.MANIFEST_NAME, 32 * 1024 * 1024)
+        doc = mf.parse(raw)
+        mf.validate(doc)
+        return raw, doc
+    except (OSError, zipfile.BadZipFile, mf.ManifestError) as exc:
+        raise ExportError("STAGE_UNREADABLE", str(exc)[:200]) from exc
+
+
+def _staging_state(target_path: Path, pending: Mapping[str, Any]) -> tuple[Path | None, str]:
+    """Locate the private staging of *pending* and classify its contents.
+
+    Returns (root, "valid"|"invalid"|"missing"). The staging reference is
+    stored in new intents. Intents created before that field existed are
+    matched by the manifest run_id instead (never by an arbitrary directory).
+    """
+    run_id = pending.get("run_id")
+    kind = pending.get("kind")
+    published_ref = pending.get("published_physical_ref")
+    manifest_sha = pending.get("manifest_sha256")
+    if kind not in ("folder", "zip") or not all(
+            isinstance(value, str) and value
+            for value in (run_id, published_ref, manifest_sha)):
+        return None, "invalid"
+
+    def inspect(root: Path) -> str:
+        if root.is_symlink() or not root.is_dir():
+            return "missing"
+        source = _staged_source(root, kind, published_ref)
+        try:
+            raw, doc = _staged_manifest(source, kind)
+        except ExportError:
+            return "invalid"
+        if doc.get("run_id") != run_id:
+            return "foreign"
+        if mf.sha256_bytes(raw) != manifest_sha:
+            return "invalid"
+        try:
+            report = verify_export(source)
+        except Exception:
+            return "invalid"
+        return "valid" if report.get("status") == "ok" else "invalid"
+
+    ref = pending.get("staging_ref")
+    if ref is not None:
+        if not isinstance(ref, str) or not ref or Path(ref).name != ref:
+            return None, "invalid"
+        root = target_path / ref
+        if root.is_dir():
+            state = inspect(root)
+            if state == "valid":
+                return root, "valid"
+            return root, "invalid"
+        return None, "missing"
+
+    # Legacy intent without staging_ref: find a staging bundle whose manifest
+    # run_id belongs to this pending intent.
+    try:
+        roots = sorted(target_path.iterdir(), key=lambda entry: entry.name)
+    except OSError:
+        return None, "missing"
+    for root in roots:
+        if (not root.is_dir() or root.is_symlink()
+                or not root.name.startswith(".foley-staging-")):
+            continue
+        source = _staged_source(root, kind, published_ref)
+        try:
+            raw, doc = _staged_manifest(source, kind)
+        except ExportError:
+            continue
+        if doc.get("run_id") != run_id:
+            continue
+        if mf.sha256_bytes(raw) != manifest_sha:
+            return root, "invalid"
+        try:
+            report = verify_export(source)
+        except Exception:
+            return root, "invalid"
+        return root, ("valid" if report.get("status") == "ok" else "invalid")
+    return None, "missing"
+
+
 def recover_target(p: Project, target: Path, kind: str) -> dict:
     """Resolve a pending intent for a concrete target/kind.
 
@@ -1616,8 +1721,11 @@ def recover_target(p: Project, target: Path, kind: str) -> dict:
         # Byte match: adopt as historical (never resurrect review status).
         return {"action": "adopt_historical", "run_id": pending["run_id"]}
     if state == "absent":
-        staging = target_path / (".foley-staging-" + pending["run_id"][:12])
-        if staging.is_dir() or final_path.with_name(final_path.name + ".staged").is_file():
+        staging_root, staging_state = _staging_state(target_path, pending)
+        if staging_state == "valid":
+            return {"action": "publish_after_guard", "run_id": pending["run_id"],
+                    "staging": str(staging_root)}
+        if staging_state == "invalid":
             return {"action": "incomplete_preserve", "run_id": pending["run_id"]}
         return {"action": "abandon", "run_id": pending["run_id"]}
     return {"action": "conflict", "run_id": pending["run_id"]}
@@ -1727,6 +1835,104 @@ def recover(p: Project, tools: dict, q: dict) -> dict:
         # ungueltigen Zustand und kann ihn pruefen.
         return _recover_response(target, kind, requested_action, run_id=run_id,
                                  status="invalid")
+    if action == "publish_after_guard":
+        assert isinstance(run_id, str)
+        intent = ledger.load_intent(p, run_id)
+        staging_root, staging_state = _staging_state(target, intent)
+        if staging_state != "valid" or staging_root is None:
+            return _recover_response(target, kind, requested_action, run_id=run_id,
+                                     status="invalid")
+        if requested_action == "rollback":
+            # Kontrolliertes Verwerfen: nur das eigene, verifizierte Staging
+            # entfernen; danach Intent als abgebrochen markieren.
+            try:
+                shutil.rmtree(staging_root)
+            except OSError:
+                return _recover_response(target, kind, requested_action, run_id=run_id,
+                                         status="invalid")
+            if staging_root.exists():
+                return _recover_response(target, kind, requested_action, run_id=run_id,
+                                         status="invalid")
+
+            def _abandon_staged() -> dict:
+                payload = ledger.load_intent(p, run_id)
+                if payload.get("state") in ("committed", "abandoned"):
+                    return {"action": "already_closed", "run_id": run_id}
+                if payload.get("state") not in ("prepared", "preparing"):
+                    raise ledger.LedgerError("STALE_RUN")
+                ledger.transition(p, run_id, payload["state"], "abandoned",
+                                  {"reason": "recover_rollback"}, _now())
+                return {"action": "rolled_back", "run_id": run_id}
+
+            p.mutate("export.recover.rollback", token, {"run_id": run_id},
+                     _abandon_staged)
+            return _recover_response(target, kind, "rollback", run_id=run_id,
+                                     recovered=True, status="ok")
+
+        entries = intent.get("entries")
+        if not isinstance(entries, list) or not entries:
+            return _recover_response(target, kind, requested_action, run_id=run_id,
+                                     status="invalid")
+        candidate_ids = intent.get("candidate_ids")
+        if not isinstance(candidate_ids, list) or not candidate_ids:
+            candidate_ids = [
+                entry.get("candidate_id") for entry in entries
+                if isinstance(entry, dict)
+                and isinstance(entry.get("candidate_id"), str)
+            ]
+        if not candidate_ids:
+            return _recover_response(target, kind, requested_action, run_id=run_id,
+                                     status="invalid")
+        # Nur mit weiterhin gueltiger, identischer Autorisierung publizieren.
+        current_q: dict[str, Any] = {
+            "candidate_ids": candidate_ids,
+            "target": str(target),
+            "kind": kind,
+            "mode": intent.get("mode", "full"),
+        }
+        if kind == "zip" and isinstance(intent.get("zip_name"), str):
+            current_q["zip_name"] = intent["zip_name"]
+        try:
+            current = preview(p, tools, current_q)
+        except Exception as exc:
+            raise ExportError("AUTHORIZATION_STALE", str(exc)[:200]) from exc
+        if current.get("preview_hash") != intent.get("preview_hash"):
+            raise ExportError("AUTHORIZATION_STALE", hint="rollback")
+        final_ref = intent.get("published_physical_ref")
+        if not isinstance(final_ref, str) or not final_ref:
+            return _recover_response(target, kind, requested_action, run_id=run_id,
+                                     status="invalid")
+        final_path = target / final_ref
+        if final_path.exists():
+            return _recover_response(target, kind, requested_action, run_id=run_id,
+                                     status="invalid")
+        source = _staged_source(staging_root, kind, final_ref)
+        try:
+            _publish_no_replace(source, final_path, kind=kind)
+        except OSError as exc:
+            raise ExportError("PUBLISH_FAILED", str(exc)[:200]) from exc
+        report = verify_export(final_path)
+        if report.get("status") != "ok":
+            raise ExportError("POST_PUBLISH_CONFLICT", report=report)
+
+        def _commit_staged() -> dict:
+            payload = ledger.load_intent(p, run_id)
+            if payload.get("state") == "committed":
+                return {"committed": True, "run_id": run_id}
+            if payload.get("state") not in ("prepared", "preparing"):
+                raise ledger.LedgerError("STALE_RUN")
+            ledger.transition(p, run_id, payload["state"], "committed",
+                              {"published_verified_at": _now()}, _now())
+            full = ledger.load_intent(p, run_id)
+            ledger.commit_delivery(p, full, entries, _now())
+            return {"committed": True, "run_id": run_id}
+
+        p.mutate("export.recover.publish", token, {"run_id": run_id},
+                 _commit_staged)
+        _cleanup_staging(staging_root)
+        return _recover_response(target, kind, "finish", run_id=run_id,
+                                 recovered=True, entries=len(entries),
+                                 status="ok")
     if action == "adopt_historical":
         assert isinstance(run_id, str)
 
@@ -1750,6 +1956,9 @@ def recover(p: Project, tools: dict, q: dict) -> dict:
             _finish,
         )
         full = ledger.load_intent(p, run_id)
+        staging_root, _staging = _staging_state(target, full)
+        if staging_root is not None:
+            _cleanup_staging(staging_root)
         return _recover_response(target, kind, "finish", run_id=run_id,
                                  recovered=True,
                                  entries=len(full.get("entries") or []),

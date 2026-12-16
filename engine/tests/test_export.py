@@ -22,6 +22,7 @@ import unittest
 import uuid
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import jsonschema
 
@@ -355,6 +356,70 @@ class TestExportPipeline(_Base):
                 "DELETE FROM mutation_receipt WHERE method IN "
                 "('export.start','export.start.commit')",
             )
+
+    def _crash_before_publish(self, *, kind: str = "folder", mode: str = "full") -> dict:
+        preview = self._preview(kind=kind, mode=mode)
+        with patch.object(delivery, "_publish_no_replace",
+                          side_effect=RuntimeError("SIMULATED_CRASH")):
+            with self.assertRaises(RuntimeError):
+                self._start(preview, kind=kind, mode=mode)
+        return preview
+
+    def test_recovery_publishes_verified_folder_staging(self) -> None:
+        p, t, _c = self._s()
+        self._crash_before_publish(kind="folder")
+        self.assertTrue(list(self._target_dir.glob(".foley-staging-*")))
+        out = delivery.handle(p, t, "export.recover", {
+            "target": str(self._target_dir), "kind": "folder",
+            "action": "finish",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        self.assertTrue(out["recovered"], out)
+        self.assertEqual(out["action"], "finish", out)
+        self.assertEqual(out["status"], "ok", out)
+        finals = [x for x in self._target_dir.iterdir()
+                  if x.is_dir() and x.name.startswith("foley-export-")]
+        self.assertEqual(len(finals), 1)
+        self.assertFalse(list(self._target_dir.glob(".foley-staging-*")))
+        self.assertEqual(delivery.verify_export(finals[0])["status"], "ok")
+        after = self._preview(kind="folder", mode="delta")
+        self.assertEqual(after["count"], 0, after)
+        self.assertEqual(after["unchanged_count"], 1, after)
+
+    def test_recovery_publishes_verified_zip_staging(self) -> None:
+        p, t, _c = self._s()
+        self._crash_before_publish(kind="zip")
+        self.assertTrue(list(self._target_dir.glob(".foley-staging-*")))
+        out = delivery.handle(p, t, "export.recover", {
+            "target": str(self._target_dir), "kind": "zip",
+            "action": "finish",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        self.assertTrue(out["recovered"], out)
+        self.assertEqual(out["action"], "finish", out)
+        self.assertEqual(out["status"], "ok", out)
+        finals = [x for x in self._target_dir.iterdir()
+                  if x.is_file() and x.suffix.lower() == ".zip"]
+        self.assertEqual(len(finals), 1)
+        self.assertFalse(list(self._target_dir.glob(".foley-staging-*")))
+        self.assertEqual(delivery.verify_export(finals[0])["status"], "ok")
+
+    def test_recovery_rolls_back_verified_staging(self) -> None:
+        p, t, _c = self._s()
+        self._crash_before_publish(kind="folder")
+        out = delivery.handle(p, t, "export.recover", {
+            "target": str(self._target_dir), "kind": "folder",
+            "action": "rollback",
+            "mutation_token": "rec-" + uuid.uuid4().hex,
+        })
+        self.assertTrue(out["recovered"], out)
+        self.assertEqual(out["action"], "rollback", out)
+        self.assertEqual(out["status"], "ok", out)
+        self.assertFalse(list(self._target_dir.glob(".foley-staging-*")))
+        self.assertEqual([x for x in self._target_dir.iterdir()
+                          if x.is_dir() and x.name.startswith("foley-export-")], [])
+        after = self._preview(kind="folder", mode="full")
+        self.assertEqual(after["count"], 1, after)
 
     def test_recovery_adopts_published_folder(self) -> None:
         _result, run_dir, run_id = self._export_folder(mode="delta")

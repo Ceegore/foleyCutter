@@ -239,7 +239,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
       const display = pending
         ? (kind === 'managed'
             ? 'Für dieses Ziel besteht ein unterbrochener Export. Schließe ihn ab oder rolle ihn zurück.'
-            : 'Für dieses Ziel besteht ein unterbrochener Export. Löse ihn auf; die Anwendung übernimmt einen gültigen Stand oder verwirft einen unveröffentlichten Lauf.')
+            : 'Für dieses Ziel besteht ein unterbrochener Export. Löse ihn auf; die Anwendung prüft den Zustand und schließt den Lauf ab, wenn die Freigabe noch gilt.')
         : msg;
       setError(display);
       setPhase('ready');
@@ -552,8 +552,9 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
                 <>
                   <p>
                     Für dieses Ziel besteht ein unterbrochener Export. Die Anwendung prüft den tatsächlichen
-                    Zustand und übernimmt einen gültigen veröffentlichten Stand oder verwirft einen noch
-                    nicht veröffentlichten Lauf. Danach ist eine neue Vorschau nötig.
+                    Zustand: Sie übernimmt einen gültigen veröffentlichten Stand, veröffentlicht ein
+                    vollständig vorbereitetes Staging, wenn die ursprüngliche Freigabe noch gilt, oder
+                    verwirft einen Lauf ohne nutzbares Staging. Danach ist eine neue Vorschau nötig.
                   </p>
                   <div className="field__row">
                     <button
