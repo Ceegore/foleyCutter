@@ -1,0 +1,21 @@
+{
+  "project": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-recovery-entry-base\\project",
+  "target": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-recovery-entry-base\\target",
+  "run_root": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-recovery-entry-run-2026-12-16T16-26-07-084Z-c40ddaeb",
+  "checks": {
+    "exportDisabledAtZeroAccepted": true,
+    "rail": "QUELLEN 100 VARIANTEN 201 EXPORTBEREIT 0 AUSWAHL 0 Export (0) Wiederherstellung",
+    "previewDisabledAtZeroAccepted": true,
+    "exportDisabledAtZeroAcceptedInDialog": true,
+    "recoveryPanelAfterInspect": "UNTERBROCHENER EXPORT Für dieses Ziel besteht ein unterbrochener Export. Die Anwendung prüft den tatsächlichen Zustand: Sie übernimmt einen gültigen veröffentlichten Stand, veröffentlicht ein vollständig vorbereitetes Staging, wenn die ursprüngliche Freigabe noch gilt, oder verwirft einen Lauf ohne nutzbares Staging. Danach ist eine neue Vorschau nötig. Unterbrochenen Export auflösen",
+    "targetDuringPending": [
+      ".foley-staging-827456bdc644"
+    ],
+    "staleError": "Die Freigabe hat sich seit dem unterbrochenen Export geändert. Der Lauf wird nicht veröffentlicht. Du kannst ihn verwerfen oder die Freigabe wiederherstellen und erneut auflösen.",
+    "rollbackMessage": "Unterbrochener Export zurückgerollt. Für einen weiteren Export die Vorschau erneuern.",
+    "targetAfter": []
+  },
+  "page_errors": [],
+  "failure": null,
+  "finished_at": "2026-12-16T16:26:23.723Z"
+}
