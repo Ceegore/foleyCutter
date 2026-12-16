@@ -556,6 +556,83 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
         timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach Entwurf geschlossen',
       });
       recordStep('draft-restore-ui', 'ok');
+
+      // Loop-Render: neue Variante, erhaltene Quelle und erhaltener Editorbereich.
+      const candidatesBeforeLoop = await variantCount();
+      const loopDialog = page.locator('.lp-dialog');
+      await page.locator('.app-header').getByRole('button', {name: 'Loop', exact: true}).click();
+      await loopDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await loopDialog.getByLabel('Basisname', {exact: true}).fill('loop-e2e');
+      await loopDialog.getByLabel('Start-Frame', {exact: true}).fill('1000');
+      await loopDialog.getByLabel('End-Frame (exklusiv)', {exact: true}).fill('5000');
+      await loopDialog.getByLabel('Crossfade-Frames für Render', {exact: true}).fill('0');
+      const loopRender = loopDialog.getByTestId('loop-render');
+      await waitFor(async () => await loopRender.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Loop-Render aktiv',
+      });
+      await loopRender.click();
+      await waitOrError(page, loopDialog.locator('.lp-success'), {
+        timeoutMs: HEAVY_MS, label: 'Loop-Erfolg',
+      });
+      await waitFor(async () => await variantCount() === candidatesBeforeLoop + 1, {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Loop-Variante in der Aktionsleiste',
+      });
+      await waitFor(async () => (await startField.inputValue()) === '1000' && (await endField.inputValue()) === '5000', {
+        timeoutMs: INTERACTION_MS, label: 'Editorbereich nach Loop-Render',
+      });
+      await page.screenshot({path: join(dirs.shots, '07-loop-rendered.png'), fullPage: true});
+      await loopDialog.getByRole('button', {name: 'Loop-Dialog schließen', exact: true}).click();
+      await waitFor(async () => await page.locator('.lp-dialog').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Loop-Dialog geschlossen',
+      });
+      recordStep('loop-render-ui', 'ok');
+
+      // Batch-Start: Auswahl einer Nicht-Erstquelle bleibt erhalten.
+      const lastSource = page.locator('.source-row').last();
+      const lastSourceLabel = ((await lastSource.getAttribute('aria-label')) || (await lastSource.innerText())).trim();
+      await lastSource.click();
+      await waitFor(async () => (await activeSourceLabel()) === lastSourceLabel, {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'letzte Quelle aktiv',
+      });
+      await page.getByTestId('batch-trigger').click();
+      const bt = page.locator('.bt-dialog');
+      await bt.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      const btRows = bt.locator('.bt-tracks .bt-row:not(.bt-row--head) input[type="checkbox"]');
+      await waitFor(async () => await btRows.count() >= 2, {
+        timeoutMs: INTERACTION_MS, label: 'Batch-Quellen sichtbar',
+      });
+      await btRows.nth(0).check();
+      await btRows.nth(1).check();
+      await waitFor(async () => await bt.getByTestId('batch-start').isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Batch-Start aktiv',
+      });
+      const sourceBeforeBatch = await activeSourceLabel();
+      await bt.getByTestId('batch-start').click();
+      await bt.locator('.bt-status').waitFor({state: 'visible', timeout: IMPORT_MS});
+      await waitFor(async () => (await activeSourceLabel()) === sourceBeforeBatch, {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle nach Batch-Start erhalten',
+      });
+      const batchOutcome = await waitFor(async () => {
+        const state = (await bt.locator('.bt-status .bt-state').innerText().catch(() => '')).trim();
+        const lower = state.toLowerCase();
+        return lower.includes('abgeschlossen') || lower.includes('abgebrochen') || lower.includes('unterbrochen')
+          ? state
+          : null;
+      }, {timeoutMs: 180000, intervalMs: 300, label: 'Batch-Endzustand'});
+      assert.ok(batchOutcome.toLowerCase().includes('abgeschlossen'), 'Batch nicht erfolgreich beendet: ' + batchOutcome);
+      await waitFor(async () => (await activeSourceLabel()) === sourceBeforeBatch, {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle nach Batch-Ende erhalten',
+      });
+      await page.screenshot({path: join(dirs.shots, '08-batch-completed.png'), fullPage: true});
+      await bt.getByRole('button', {name: 'Stapel schließen', exact: true}).click();
+      await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Batch-Dialog geschlossen',
+      });
+      recordStep('batch-start-ui', 'ok');
+      await page.locator('.candidate-row').first().click();
+      await waitFor(async () => await page.locator('.candidate-detail:not(.candidate-detail--empty)').count() === 1, {
+        timeoutMs: INTERACTION_MS, label: 'Kandidat nach Batch wählbar',
+      });
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).

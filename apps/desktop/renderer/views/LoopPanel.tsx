@@ -75,7 +75,7 @@ function fmtInt(value: number): string {
 }
 
 export default function LoopPanel(): JSX.Element {
-  const { state, refreshItemsAndCandidates, selectCandidate } = useStudioStore();
+  const { state, loadCandidates, selectCandidate, setSelection } = useStudioStore();
   const studio = useMemo(() => readStudio(), []);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -198,8 +198,12 @@ export default function LoopPanel(): JSX.Element {
       const res = (await studio.call('loop.render', params)) as LoopRenderResult;
       if (!mountedRef.current) return;
       setRenderResult(res);
-      await refreshItemsAndCandidates(activeItem.assignment_id);
+      // Die Quellenachse bleibt erhalten. Nur die Kandidatenliste wird
+      // aktualisiert; die neue Variante wird aktiv und ihr Bereich im Editor
+      // abgebildet (wie beim Render aus dem Editor).
+      await loadCandidates();
       selectCandidate(res.candidate_id);
+      setSelection(res.start_frame, res.end_frame_exclusive);
     } catch (err) {
       if (!mountedRef.current) return;
       setError(errText(err));
@@ -214,8 +218,9 @@ export default function LoopPanel(): JSX.Element {
     startFrame,
     endFrame,
     crossfade,
-    refreshItemsAndCandidates,
+    loadCandidates,
     selectCandidate,
+    setSelection,
   ]);
 
   const crossfadeInvalid = useMemo(() => {

@@ -8,12 +8,15 @@ import LoopPanel from './LoopPanel';
 import RequestsPanel from './RequestsPanel';
 
 export function AppHeader({ onBackToSplash }: { onBackToSplash(): void }): JSX.Element {
-  const { state, closeProject, refreshItemsAndCandidates } = useStudioStore();
+  const { state, closeProject, loadCandidates } = useStudioStore();
   const { notify } = useStudio();
   const [busy, setBusy] = useState(false);
   const handleBatchChange = useCallback(async () => {
-    await refreshItemsAndCandidates();
-  }, [refreshItemsAndCandidates]);
+    // Ein Batch erzeugt Kandidaten, aendert aber weder Quellenartefakte noch
+    // die Trackachse. Ein voller items/loaded-Refresh wuerde die gewaehlte
+    // Quelle und Variante zuruecksetzen.
+    await loadCandidates();
+  }, [loadCandidates]);
 
   const handleClose = async () => {
     setBusy(true);
