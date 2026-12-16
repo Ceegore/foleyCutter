@@ -65,6 +65,10 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
   const [result, setResult] = useState<StartResult | null>(null);
   const [managedAck, setManagedAck] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  // Jede Einstellungsaenderung erhoeht die Sequenz. Antworten einer alten
+  // Vorschau werden dann ignoriert und koennen die neuen Einstellungen nicht
+  // als "bereit" markieren.
+  const previewSeqRef = useRef(0);
 
   const acceptedIds = useMemo(
     () => state.candidates.filter((c) => c.decision === 'accepted').map((c) => c.candidate_id),
@@ -85,10 +89,15 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
   }, [onClose]);
 
   const invalidatePreview = useCallback(() => {
+    previewSeqRef.current += 1;
     setPreview(null);
     setManagedAck(false);
-    if (phase === 'ready') setPhase('idle');
-  }, [phase]);
+    setError(null);
+    // Auch eine laufende Vorschau oder eine alte Erfolgsmeldung gilt fuer die
+    // geaenderten Einstellungen nicht mehr. Ein laufender Export bleibt in
+    // seinem eigenen Zustand; seine Einstellungen sind waehrenddessen gesperrt.
+    setPhase((prev) => (prev === 'exporting' ? prev : 'idle'));
+  }, []);
 
   const chooseTarget = useCallback(async (which: 'target' | 'work' = 'target') => {
     if (!studio) return;
@@ -129,6 +138,8 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
     setError(null);
     setManagedAck(false);
     setPhase('previewing');
+    const seq = previewSeqRef.current + 1;
+    previewSeqRef.current = seq;
     try {
       const params: Record<string, unknown> = {
         candidate_ids: acceptedIds,
@@ -139,9 +150,11 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
       if (kind === 'zip') params.zip_name = zipName;
       if (kind === 'managed' && workTarget) params.work_token = workTarget.token;
       const res = (await studio.call('export.preview', params)) as PreviewResult;
+      if (seq !== previewSeqRef.current) return;
       setPreview(res);
       setPhase('ready');
     } catch (err) {
+      if (seq !== previewSeqRef.current) return;
       const msg = err instanceof Error ? err.message : 'Vorschau fehlgeschlagen';
       setError(msg);
       setPhase('idle');
@@ -212,6 +225,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
               <span className="seg">
                 <button
                   type="button"
+                  disabled={phase === 'exporting'}
                   className={`seg__btn ${kind === 'folder' ? 'is-active' : ''}`}
                   onClick={() => {
                     setKind('folder');
@@ -222,6 +236,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
                 </button>
                 <button
                   type="button"
+                  disabled={phase === 'exporting'}
                   className={`seg__btn ${kind === 'zip' ? 'is-active' : ''}`}
                   onClick={() => {
                     setKind('zip');
@@ -232,6 +247,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
                 </button>
                 <button
                   type="button"
+                  disabled={phase === 'exporting'}
                   className={`seg__btn ${kind === 'managed' ? 'is-active' : ''}`}
                   onClick={() => {
                     setKind('managed');
@@ -247,6 +263,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
               <span className="seg">
                 <button
                   type="button"
+                  disabled={phase === 'exporting'}
                   className={`seg__btn ${mode === 'full' ? 'is-active' : ''}`}
                   onClick={() => {
                     setMode('full');
@@ -257,6 +274,7 @@ export function ExportDialog({ onClose }: { onClose(): void }): JSX.Element {
                 </button>
                 <button
                   type="button"
+                  disabled={phase === 'exporting'}
                   className={`seg__btn ${mode === 'delta' ? 'is-active' : ''}`}
                   onClick={() => {
                     setMode('delta');

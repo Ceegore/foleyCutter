@@ -245,8 +245,10 @@ Der Ablauf ist immer derselbe.
    geschriebenen Dateien und den Verifikationsstatus. Bei einem verwalteten Ziel meldet sie
    außerdem, wie viele Dateien unverändert waren.
 
-Ändert sich die Auswahl zwischen Vorschau und Bestätigung, ist die Vorschau ungültig und muss
-erneuert werden. Ein Export ohne gültige Vorschau ist nicht möglich.
+Ändert sich die Auswahl oder eine Exporteinstellung (Zieltyp, Modus, Ziel, ZIP-Name,
+Arbeitsverzeichnis) zwischen Vorschau und Bestätigung, ist die Vorschau ungültig und muss
+erneuert werden. Eine zu diesem Zeitpunkt noch laufende Vorschau wird verworfen. Ein Export
+ohne gültige Vorschau ist nicht möglich.
 
 ## 10. Export prüfen
 
