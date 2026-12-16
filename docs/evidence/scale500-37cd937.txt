@@ -1,0 +1,37 @@
+TAP version 13
+[scale 2026-12-16T12:22:02.368Z] page-latency {"iter":1,"ms":196,"page":2}
+[scale 2026-12-16T12:22:02.600Z] page-latency {"iter":2,"ms":192,"page":3}
+[scale 2026-12-16T12:22:02.851Z] page-latency {"iter":3,"ms":226,"page":4}
+[scale 2026-12-16T12:22:02.991Z] page-latency {"iter":4,"ms":113,"page":5}
+[scale 2026-12-16T12:22:03.180Z] page-latency {"iter":5,"ms":152,"page":6}
+[scale 2026-12-16T12:22:03.348Z] page-latency {"iter":6,"ms":150,"page":7}
+[scale 2026-12-16T12:22:03.566Z] page-latency {"iter":7,"ms":176,"page":8}
+[scale 2026-12-16T12:22:03.709Z] page-latency {"iter":8,"ms":104,"page":9}
+[scale 2026-12-16T12:22:03.917Z] page-latency {"iter":9,"ms":187,"page":10}
+[scale 2026-12-16T12:22:04.022Z] page-latency {"iter":10,"ms":78,"page":11}
+[scale 2026-12-16T12:22:04.208Z] page-latency {"iter":11,"ms":166,"page":12}
+[scale 2026-12-16T12:22:04.458Z] page-latency {"iter":12,"ms":224,"page":13}
+[scale 2026-12-16T12:22:04.649Z] page-latency {"iter":13,"ms":131,"page":14}
+[scale 2026-12-16T12:22:04.801Z] page-latency {"iter":14,"ms":111,"page":15}
+[scale 2026-12-16T12:22:04.951Z] page-latency {"iter":15,"ms":84,"page":16}
+[scale 2026-12-16T12:22:05.077Z] page-latency {"iter":16,"ms":103,"page":17}
+[scale 2026-12-16T12:22:05.231Z] page-latency {"iter":17,"ms":120,"page":18}
+[scale 2026-12-16T12:22:05.349Z] page-latency {"iter":18,"ms":92,"page":19}
+[scale 2026-12-16T12:22:05.547Z] page-latency {"iter":19,"ms":164,"page":20}
+[scale 2026-12-16T12:22:05.678Z] page-latency {"iter":20,"ms":97,"page":21}
+# Subtest: skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+ok 1 - skala: 500/100 Quellen, Stapelmarkierung, Latenzen
+[scale 2026-12-16T12:22:30.667Z] summary {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\scale-load-dc393023dfb6-2026-12-16T12-21-25-616Z-b22fa1c7","count":500,"p50":131,"p95":224,"failure":null}
+  ---
+  duration_ms: 65064.7235
+  type: 'test'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 1
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 65142.0041

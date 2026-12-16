@@ -1,0 +1,2 @@
+ZIP NAME UI FAILED: Error: Ungueltiger ZIP-Name liess die Vorschau zu: {"vorschauEnabled":true,"zipValue":"bad?.zip","hintBefore":true,"engineError":"BAD_ZIP_NAME"}
+    at file:///D:/Projects/FoleyCutter/.flow/resume-20261215/ui_zip_name_probe.mjs:74:11

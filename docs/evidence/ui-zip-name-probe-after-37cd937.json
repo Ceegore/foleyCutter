@@ -1,0 +1,15 @@
+{
+  "project": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-zip-name-probe\\project",
+  "target": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-zip-name-probe\\target",
+  "run_root": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\ui-zip-name-run-2026-12-16T12-00-43-329Z-e657086c",
+  "checks": {
+    "vorschauEnabled": false,
+    "zipValue": "bad?.zip",
+    "hintBefore": true,
+    "hintText": "ZIP-Dateiname enthält verbotene Zeichen (\\ / : * ? \" < > | oder Steuerzeichen)",
+    "vorschauDisabled": true
+  },
+  "page_errors": [],
+  "failure": null,
+  "finished_at": "2026-12-16T12:01:02.359Z"
+}
