@@ -727,6 +727,47 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 240000},
       assert.equal(rejectCallsAfter, rejectCallsSettled, 'Wiedergabe lief nach Ablehnen weiter');
       assert.equal(await page.evaluate(() => !!globalThis.__e2eAudio?.paused), true, 'Audio nach Ablehnen nicht pausiert');
       recordStep('playback-reject-stop', 'ok');
+
+      // B46: Sequenz startet bei der ausgewaehlten Variante, sonst bei der ersten.
+      const seqCandidates = await page.evaluate(async () => {
+        const s = window.studio;
+        const cl = await s.call('candidates.list', {limit: 200, offset: 0});
+        return cl.items.map((c) => ({
+          candidate_id: c.candidate_id, name: c.name, decision: c.decision,
+          clipDur: (c.end_frame_exclusive - c.start_frame) / c.rate,
+        }));
+      });
+      const seqPlayable = seqCandidates.filter((c) => c.decision !== 'rejected');
+      assert.ok(seqPlayable.length >= 2, 'Zu wenige abspielbare Varianten fuer Sequenzstart');
+      const seqFirst = seqPlayable[0];
+      const seqActive = seqPlayable.find((c) => Math.abs(c.clipDur - seqFirst.clipDur) > 0.005);
+      assert.ok(seqActive, 'Keine Variante mit unterscheidbarer Dauer fuer Sequenzstart');
+      await page.locator('.candidate-row').filter({hasText: seqActive.name}).first().click();
+      await waitFor(async () => (await page.locator('.candidate-detail__name strong').innerText()).includes(seqActive.name), {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Sequenz-Startkandidat aktiv',
+      });
+      await page.evaluate(() => {
+        const proto = HTMLMediaElement.prototype;
+        const existing = proto.play;
+        globalThis.__e2eSeqPlays = [];
+        proto.play = function patchedSeqStart(...args) {
+          const entry = {duration: null};
+          globalThis.__e2eSeqPlays.push(entry);
+          const el = this;
+          if (Number.isFinite(el.duration) && el.duration > 0) entry.duration = el.duration;
+          else el.addEventListener('loadedmetadata', () => { entry.duration = Number(el.duration) || 0; }, {once: true});
+          return existing.apply(this, args);
+        };
+      });
+      await page.getByRole('button', {name: 'Sequenz', exact: true}).click();
+      const seqFirstDuration = await waitFor(async () => page.evaluate(() => {
+        const first = globalThis.__e2eSeqPlays?.[0];
+        return first && Number(first.duration) > 0 ? first.duration : null;
+      }), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'erste Sequenzdauer'});
+      assert.ok(Math.abs(seqFirstDuration - seqActive.clipDur) < 0.01,
+        `Sequenz startete nicht bei aktiver Variante: ${seqFirstDuration}s statt ${seqActive.clipDur}s (erste spielbare ${seqFirst.clipDur}s)`);
+      await page.getByRole('button', {name: 'Stopp', exact: true}).click();
+      recordStep('sequence-start-active', 'ok');
     }
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).

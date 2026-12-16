@@ -523,20 +523,23 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
   const playSequence = useCallback(
     (loop: boolean) => {
       if (!onSequence) return;
-      const ordered = visibleItems
-        .filter((c) => c.decision !== 'rejected')
-        .map((c) => c.artifact_id);
-      const markedFirst = visibleItems
-        .filter((c) => marked.has(c.candidate_id) && c.decision !== 'rejected')
-        .map((c) => c.artifact_id);
-      const ids = markedFirst.length > 0 ? markedFirst : ordered;
-      if (!ids.length) {
+      const playable = visibleItems.filter((c) => c.decision !== 'rejected');
+      const markedPlayable = playable.filter((c) => marked.has(c.candidate_id));
+      const selected = markedPlayable.length > 0 ? markedPlayable : playable;
+      if (!selected.length) {
         notify('Keine abspielbaren Varianten in der aktuellen Ansicht.');
         return;
       }
-      onSequence(ids, loop);
+      // Die Runde beginnt bei der ausgewaehlten Variante, sofern sie zur
+      // Spielliste gehoert; sonst bei der ersten. Die Reihenfolge bleibt stabil
+      // und sequence_once spielt weiterhin alle Eintraege der Runde genau einmal.
+      const activeIndex = selected.findIndex((c) => c.candidate_id === state.selectedCandidateId);
+      const ordered = activeIndex > 0
+        ? [...selected.slice(activeIndex), ...selected.slice(0, activeIndex)]
+        : selected;
+      onSequence(ordered.map((c) => c.artifact_id), loop);
     },
-    [onSequence, visibleItems, marked, notify],
+    [onSequence, visibleItems, marked, notify, state.selectedCandidateId],
   );
 
   const playOne = useCallback(
