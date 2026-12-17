@@ -2554,6 +2554,32 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('ipc-rightrail-bulk-conflict', 'ok');
 
+    const unknownUndoRow = railFault.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    const unknownUndoMark = unknownUndoRow.locator('.rr-row__mark input[type="checkbox"]');
+    if (!(await unknownUndoMark.isChecked())) await unknownUndoMark.check();
+    await waitFor(async () => await bulkReject.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Sammelablehnung für Undo-Unbekannt bereit',
+    });
+    await bulkReject.click();
+    await railFault.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'review.bulk', kind: 'response',
+      value: {
+        action_id: 'E2E-UNKNOWN-ACTION',
+        results: [{candidate_id: 'unknown-candidate', status: 'applied'}],
+        counts: {applied: 1, skipped: 0, conflict: 0, total: 1},
+        applied_ids: [{candidate_id: 'unknown-candidate'}],
+      },
+    });
+    await railFault.getByTestId('rr-bulk-confirm').click();
+    await railUndo.waitFor({state: 'visible', timeout: HEAVY_MS});
+    await railUndo.click();
+    await railFault.locator('.rr-undo-fail').filter({
+      hasText: 'UNKNOWN_CANDIDATE',
+    }).waitFor({state: 'visible', timeout: HEAVY_MS});
+    recordStep('ipc-rightrail-undo-unknown', 'ok');
+
     await ipcFault(app, {method: 'review.set', kind: 'error', code: 'E2E_RR_ACTION_FAIL'});
     await railFault.locator('.rr-action--bad').first().click();
     await page.locator('.toast--error').filter({
@@ -3734,6 +3760,36 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await exportZipWhite.locator('button[aria-label="Export schließen"]').click();
     await waitFor(async () => await page.locator('.modal').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Whitebox-ZIPdialog geschlossen',
+    });
+
+    await page.getByTestId('export').click();
+    const exportStartErrorWhite = page.locator('.modal');
+    await exportStartErrorWhite.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await pushGuardTarget();
+    await exportStartErrorWhite.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportStartErrorWhite.locator('.field__path').first().innerText())
+      .includes(basename(guardTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Startfehler-Ziel gewählt',
+    });
+    const previewStartError = exportStartErrorWhite.locator('button').filter({hasText: /^Vorschau$/});
+    await waitFor(async () => await previewStartError.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Vorschau für Export-Startfehler aktiv',
+    });
+    await previewStartError.click();
+    await exportStartErrorWhite.locator('.preview-list').waitFor({
+      state: 'visible', timeout: HEAVY_MS,
+    });
+    await ipcFault(app, {
+      method: 'export.start', kind: 'error', code: 'E2E_EXPORT_START_FAIL',
+    });
+    await exportStartErrorWhite.getByTestId('confirm-export').click();
+    await exportStartErrorWhite.locator('.inline-error').filter({
+      hasText: 'E2E_EXPORT_START_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-export-start-nonpending-error', 'ok');
+    await exportStartErrorWhite.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Startfehlerdialog geschlossen',
     });
 
     await page.getByTestId('revision-tools-trigger').click();
