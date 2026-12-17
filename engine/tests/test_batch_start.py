@@ -188,9 +188,29 @@ def test_start_dispatch_retry_paths(monkeypatch, tmp_path):
     p, rt, tools = _setup(monkeypatch, tmp_path, queued=[row],
                           ones=[None, track])
     monkeypatch.setattr(batch, "_select_idle_worker", lambda *a: worker)
-    monkeypatch.setattr(batch, "_dispatch_task", lambda *a: False)
+    calls = itertools.count()
+
+    def dispatch(*a):
+        if next(calls) == 0:
+            return False
+        raise OSError("pipe")
+
+    monkeypatch.setattr(batch, "_dispatch_task", dispatch)
     monkeypatch.setattr(batch, "_spawn_worker", lambda *a: worker)
     failed.clear()
     assert batch._start_analysis(
         p, tools, {"id": "b1", "state": "queued"}) is None
     assert failed[-1][2] == "WORKER_SPAWN_FAILED"
+
+    p, rt, tools = _setup(monkeypatch, tmp_path, queued=[row],
+                          ones=[None, track])
+    monkeypatch.setattr(batch, "_select_idle_worker", lambda *a: worker)
+    successes = itertools.count()
+
+    def dispatch_success(*a):
+        return next(successes) > 0
+
+    monkeypatch.setattr(batch, "_dispatch_task", dispatch_success)
+    monkeypatch.setattr(batch, "_spawn_worker", lambda *a: worker)
+    assert batch._start_analysis(
+        p, tools, {"id": "b1", "state": "queued"}) == "i1"

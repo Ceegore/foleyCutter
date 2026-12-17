@@ -78,6 +78,7 @@ def test_terminate_worker_and_process(monkeypatch):
             pass
 
     batch._terminate_worker(ProcDieOnAlive())
+    batch._terminate_worker(SimpleNamespace(is_alive=lambda: False))
     batch._terminate_worker(None)
 
     calls = []
@@ -197,6 +198,18 @@ def test_stop_detach_and_worker_alive(monkeypatch):
     w3.task = job
     batch._detach_worker_for(rt, job, kill=False, recycle=True)
     assert removed and w3.dead and not w3.task
+
+    rt.workers.append(w3)
+    w3.task = job
+    batch._detach_worker_for(rt, job, kill=False, recycle=False)
+    assert rt.workers and not w3.task
+
+
+def test_count_items_unknown_state():
+    conn = SimpleNamespace(execute=lambda *a: SimpleNamespace(
+        fetchall=lambda: [{"state": "weird", "n": 2}]))
+    counts = batch._count_items(conn, "b1")
+    assert counts["total"] == 2
 
 
 def test_validators_and_load_batch():

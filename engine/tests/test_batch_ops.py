@@ -58,6 +58,7 @@ def test_batch_state_and_status(monkeypatch):
                     1, {"candidate_id": 1}, {"candidate_id": "missing"},
                     {"candidate_id": "ok"}, {"candidate_id": "ok"},
                 ]})},
+                {"checkpoint_json": json.dumps({"rendered": "notlist"})},
             ]
             self.candidate_ok = False
 
@@ -68,6 +69,8 @@ def test_batch_state_and_status(monkeypatch):
                      "error_code": None},
                     {"id": "i2", "assignment_id": "a2", "state": "running",
                      "error_code": None},
+                    {"id": "i3", "assignment_id": "a3", "state": "running",
+                     "error_code": None},
                 ])
             if "FROM job" in sql:
                 return _Cur(row=self.jobs.pop(0))
@@ -75,7 +78,8 @@ def test_batch_state_and_status(monkeypatch):
                 return _Cur(row={"1": 1} if params == ("ok",) else None)
             return _Cur()
 
-    p = _P(DB())
+    db = DB()
+    p = _P(db)
     monkeypatch.setattr(batch, "_load_batch", lambda *a: {"id": "b1"})
     monkeypatch.setattr(batch, "_batch_state", lambda *a: "running")
     monkeypatch.setattr(batch, "_count_items",
@@ -83,6 +87,18 @@ def test_batch_state_and_status(monkeypatch):
     result = batch._read_status(p, {"batch_id": U1})
     assert result["total"] == 2 and result["items"][0]["candidate_ids"] == []
     assert result["items"][1]["candidate_ids"] == ["ok"]
+    assert result["items"][2]["candidate_ids"] == []
+
+
+def test_retry_running_state(monkeypatch):
+    class DB:
+        def execute(self, sql, params=None):
+            return _Cur(rows=[])
+
+    monkeypatch.setattr(batch, "_load_batch",
+                        lambda *a: {"id": U1, "state": "running"})
+    result = batch._retry(_P(DB()), {"batch_id": U1}, "t")
+    assert result["state"] == "running"
 
 
 def test_batch_create_validation_and_lookup(monkeypatch):

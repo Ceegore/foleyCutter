@@ -181,3 +181,13 @@ def test_handle_result_worker_and_error_paths(monkeypatch):
         rt = batch._BatchRuntime(active={job.job_id: job})
         monkeypatch.setattr(batch, "_find_worker_by_task", lambda *a: None)
         batch._handle_result(p, rt, job, obj)
+
+    job = _job()
+    rt = batch._BatchRuntime(active={job.job_id: job},
+                             render_pending=[job.job_id])
+    monkeypatch.setattr(batch, "_find_worker_by_task", lambda *a: None)
+    batch._handle_result(p, rt, job, {
+        "kind": "ok", "attempt_uuid": "a1",
+        "events": [{"x": 1}], "sample_rate": 48000,
+    })
+    assert rt.render_pending == [job.job_id]
