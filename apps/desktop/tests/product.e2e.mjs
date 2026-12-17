@@ -1801,6 +1801,40 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     await rvRefresh.click();
     await page.waitForTimeout(300);
+    const activeRevisionName = (await page.locator('.candidate-detail__name strong').innerText()).trim();
+    const activeRevisionCandidate = await page.evaluate(async ({name}) => {
+      const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
+      const found = (Array.isArray(res?.items) ? res.items : [])
+        .find((candidate) => candidate.name === name);
+      return found ? found.candidate_id : null;
+    }, {name: activeRevisionName});
+    assert.ok(activeRevisionCandidate, 'Aktiver Kandidat für Revision-Listen-Mock nicht gefunden');
+    const revisionList = await page.evaluate(async ({candidateId}) => {
+      return await window.studio.call('proposal.list', {candidate_id: candidateId});
+    }, {candidateId: activeRevisionCandidate});
+    assert.ok(Array.isArray(revisionList?.proposals) && revisionList.proposals.length > 0,
+      'Keine Vorschläge für Revision-Listen-Mock vorhanden');
+    const revisionListQuiet = {
+      ...revisionList,
+      proposals: revisionList.proposals.map((proposal) => ({
+        ...proposal,
+        revision_no: null,
+        warnings: [],
+      })),
+    };
+    await ipcFault(app, {
+      method: 'proposal.list', kind: 'response', value: revisionListQuiet,
+    });
+    await rvRefresh.click();
+    await rv.locator('.rv-item').first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await waitFor(async () => await rv.locator('.rv-warn').count() === 0
+      && await rv.locator('.rv-item .rv-muted').filter({hasText: /^Rev\./}).count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Revision-Liste ohne Revision und Warnungen',
+    });
+    recordStep('revision-list-no-rev-no-warnings', 'ok');
+    await clearIpcFaults(app);
+    await rvRefresh.click();
+    await page.waitForTimeout(300);
     const draftSave = rv.getByTestId('draft-save');
     await waitFor(async () => await draftSave.isEnabled(), {
       timeoutMs: INTERACTION_MS, label: 'Entwurf speichern für Fehlerfall aktiv',
@@ -2263,6 +2297,25 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: HEAVY_MS, intervalMs: 100, label: 'letzter Render für Auswahl-Reset',
     });
     await resetLast.click();
+    const existingRenderCandidate = await page.evaluate(async () => {
+      const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
+      const first = (Array.isArray(res?.items) ? res.items : [])[0] ?? null;
+      return first ? {...first, name: `E2E_REPLACE_${first.name}`} : null;
+    });
+    assert.ok(existingRenderCandidate, 'Kein bestehender Kandidat für Store-Replace vorhanden');
+    await ipcFault(app, {
+      method: 'editor.commit', kind: 'response', value: existingRenderCandidate,
+    });
+    const renderExistingButton = page.getByTestId('render');
+    await waitFor(async () => await renderExistingButton.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Render-Button für Store-Replace aktiv',
+    });
+    await renderExistingButton.click();
+    await page.locator('.toast').filter({
+      hasText: `Variante erzeugt: ${existingRenderCandidate.name}`,
+    }).first().waitFor({state: 'visible', timeout: HEAVY_MS});
+    recordStep('store-render-replace-existing', 'ok');
+    await clearIpcFaults(app);
     const playCandidate = page.locator('.transport button').filter({hasText: 'Variante hören'});
     for (const eventType of ['error', 'ended', 'abort']) {
       await playCandidate.click();
