@@ -188,7 +188,8 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
 
   const pageErrors = [];
   const collectCoverage = process.env.FOLEY_E2E_COVERAGE === '1';
-  const skipPlayback = process.env.FOLEY_E2E_SKIP_INITIAL_PLAYBACK === '1';
+  const skipPlayback = process.env.FOLEY_E2E_SKIP_AUDIO === '1'
+    || process.env.FOLEY_E2E_SKIP_INITIAL_PLAYBACK === '1';
   let coverageStarted = false;
   let app;
   let page;
@@ -503,10 +504,12 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       const nameBefore = (await page.locator('.candidate-detail__name strong').innerText()).trim();
       // T21: Laufende Loop-Wiedergabe muss beim Aktivieren einer neuen Revision enden.
       await page.getByRole('button', {name: 'Variante in Schleife hören', exact: true}).click();
-      await waitFor(async () => page.evaluate(() => {
-        const el = globalThis.__e2eAudio;
-        return !!el && !el.paused && (Number(el.currentTime) || 0) > 0;
-      }), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Loop-Wiedergabe vor Vorschlag'});
+      if (!skipPlayback) {
+        await waitFor(async () => page.evaluate(() => {
+          const el = globalThis.__e2eAudio;
+          return !!el && !el.paused && (Number(el.currentTime) || 0) > 0;
+        }), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Loop-Wiedergabe vor Vorschlag'});
+      }
       const revisionLoopStart = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
       await page.getByTestId('revision-tools-trigger').click();
       const rv = page.locator('.rv-dialog');
@@ -554,8 +557,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await waitFor(async () => await adoptProposal.isEnabled(), {
         timeoutMs: INTERACTION_MS, label: 'Vorschlag adoptierbar',
       });
-      const callsBeforeAdopt = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-      assert.ok(callsBeforeAdopt > revisionLoopStart, 'Loop-Wiedergabe war vor der Uebernahme nicht aktiv');
+      if (!skipPlayback) {
+        const callsBeforeAdopt = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+        assert.ok(callsBeforeAdopt > revisionLoopStart, 'Loop-Wiedergabe war vor der Uebernahme nicht aktiv');
+      }
       await adoptProposal.click();
       const adoptOutcome = await waitFor(async () => {
         const err = (await page.locator('.rv-dialog .inline-error').first().innerText().catch(() => '')).trim();
@@ -573,12 +578,16 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       const nameAfter = (await page.locator('.candidate-detail__name strong').innerText()).trim();
       assert.equal(nameAfter, nameBefore, 'Kandidatenname nach Vorschlagsübernahme geändert');
       await page.waitForTimeout(300);
-      const revisionCallsSettled = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-      await page.waitForTimeout(400);
-      const revisionCallsAfter = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-      assert.equal(revisionCallsAfter, revisionCallsSettled, 'Wiedergabe lief nach Revisionswechsel weiter');
-      assert.equal(await page.evaluate(() => !!globalThis.__e2eAudio?.paused), true, 'Audio nach Revisionswechsel nicht pausiert');
-      recordStep('playback-revision-stop', 'ok');
+      if (!skipPlayback) {
+        const revisionCallsSettled = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+        await page.waitForTimeout(400);
+        const revisionCallsAfter = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+        assert.equal(revisionCallsAfter, revisionCallsSettled, 'Wiedergabe lief nach Revisionswechsel weiter');
+        assert.equal(await page.evaluate(() => !!globalThis.__e2eAudio?.paused), true, 'Audio nach Revisionswechsel nicht pausiert');
+        recordStep('playback-revision-stop', 'ok');
+      } else {
+        recordStep('playback-revision-stop', 'skipped-no-audio');
+      }
       await shot('05-proposal-adopted.png');
       recordStep('proposal-adopt-ui', 'ok');
 
@@ -769,25 +778,31 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       });
       // T21: Ablehnen waehrend laufender Loop-Wiedergabe muss diese beenden.
       await page.getByRole('button', {name: 'Variante in Schleife hören', exact: true}).click();
-      await waitFor(async () => page.evaluate(() => {
-        const el = globalThis.__e2eAudio;
-        return !!el && !el.paused && (Number(el.currentTime) || 0) > 0;
-      }), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Loop-Wiedergabe vor Ablehnen'});
-      const rejectLoopStart = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-      await page.waitForTimeout(250);
-      const rejectCallsBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-      assert.ok(rejectCallsBefore > rejectLoopStart, 'Loop-Wiedergabe vor Ablehnen nicht aktiv');
+      if (!skipPlayback) {
+        await waitFor(async () => page.evaluate(() => {
+          const el = globalThis.__e2eAudio;
+          return !!el && !el.paused && (Number(el.currentTime) || 0) > 0;
+        }), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Loop-Wiedergabe vor Ablehnen'});
+        const rejectLoopStart = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+        await page.waitForTimeout(250);
+        const rejectCallsBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+        assert.ok(rejectCallsBefore > rejectLoopStart, 'Loop-Wiedergabe vor Ablehnen nicht aktiv');
+      }
       await page.keyboard.press('d');
       await waitFor(async () => /abgelehnt/i.test(await page.locator('.candidate-detail').innerText()), {
         timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Ablehnen während Wiedergabe',
       });
       await page.waitForTimeout(300);
-      const rejectCallsSettled = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-      await page.waitForTimeout(400);
-      const rejectCallsAfter = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-      assert.equal(rejectCallsAfter, rejectCallsSettled, 'Wiedergabe lief nach Ablehnen weiter');
-      assert.equal(await page.evaluate(() => !!globalThis.__e2eAudio?.paused), true, 'Audio nach Ablehnen nicht pausiert');
-      recordStep('playback-reject-stop', 'ok');
+      if (!skipPlayback) {
+        const rejectCallsSettled = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+        await page.waitForTimeout(400);
+        const rejectCallsAfter = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+        assert.equal(rejectCallsAfter, rejectCallsSettled, 'Wiedergabe lief nach Ablehnen weiter');
+        assert.equal(await page.evaluate(() => !!globalThis.__e2eAudio?.paused), true, 'Audio nach Ablehnen nicht pausiert');
+        recordStep('playback-reject-stop', 'ok');
+      } else {
+        recordStep('playback-reject-stop', 'skipped-no-audio');
+      }
 
       // B46: Sequenz startet bei der ausgewaehlten Variante, sonst bei der ersten.
       const seqCandidates = await page.evaluate(async () => {
@@ -869,25 +884,31 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       }).check();
       const endlessCallsBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
       await page.getByRole('button', {name: 'Endlos', exact: true}).click();
-      await waitFor(async () => page.evaluate(
-        (n) => (globalThis.__e2ePlayCalls || 0) >= n + 1, endlessCallsBefore,
-      ), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Endlos spielt'});
+      if (!skipPlayback) {
+        await waitFor(async () => page.evaluate(
+          (n) => (globalThis.__e2ePlayCalls || 0) >= n + 1, endlessCallsBefore,
+        ), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Endlos spielt'});
+      }
       const endlessRow = page.locator('.rr-row').filter({hasText: endlessOther.name}).first();
       await endlessRow.locator('.rr-row__actions .rr-action--bad').click();
       await waitFor(async () => await endlessRow.locator('.candidate-row.is-rejected').count() === 1, {
         timeoutMs: INTERACTION_MS, label: 'Endlos-Kandidat abgelehnt',
       });
-      await page.waitForTimeout(1500);
-      const endlessCallsSettled = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-      await page.waitForTimeout(800);
-      const endlessFinal = await page.evaluate(() => ({
-        calls: globalThis.__e2ePlayCalls || 0,
-        paused: !!globalThis.__e2eAudio?.paused,
-      }));
-      assert.equal(endlessFinal.calls, endlessCallsSettled,
-        'Endlos spielte nach Wegfall der markierten Variante weiter');
-      assert.equal(endlessFinal.paused, true, 'Audio nach Ende von Endlos nicht pausiert');
-      recordStep('endless-round-recompute', 'ok');
+      if (!skipPlayback) {
+        await page.waitForTimeout(1500);
+        const endlessCallsSettled = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+        await page.waitForTimeout(800);
+        const endlessFinal = await page.evaluate(() => ({
+          calls: globalThis.__e2ePlayCalls || 0,
+          paused: !!globalThis.__e2eAudio?.paused,
+        }));
+        assert.equal(endlessFinal.calls, endlessCallsSettled,
+          'Endlos spielte nach Wegfall der markierten Variante weiter');
+        assert.equal(endlessFinal.paused, true, 'Audio nach Ende von Endlos nicht pausiert');
+        recordStep('endless-round-recompute', 'ok');
+      } else {
+        recordStep('endless-round-recompute', 'skipped-no-audio');
+      }
 
       // B49: Suche muss Unterstriche literal behandeln und Quellenangaben
       // (Originalname und Alias) finden.
@@ -958,24 +979,29 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
 
       // B55: Nach dem natuerlichen Ende darf Leertaste den letzten Clip nicht
       // erneut starten; Resume gilt nur fuer eine pausierte Wiedergabe.
-      const spaceCallsBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-      await page.locator('.rr-list .rr-play').first().click();
-      await waitFor(async () => page.evaluate(
-        (n) => (globalThis.__e2ePlayCalls || 0) >= n + 1, spaceCallsBefore,
-      ), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Clip fuer Endetest gestartet'});
-      await waitFor(async () => page.evaluate(() => !!globalThis.__e2eAudio?.ended), {
-        timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Clip beendet',
-      });
-      await page.evaluate(() => {
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      });
-      const spaceCallsAfterEnd = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-      await page.keyboard.press('Space');
-      await page.waitForTimeout(500);
-      const spaceCallsAfterKey = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-      assert.equal(spaceCallsAfterKey, spaceCallsAfterEnd,
-        'Leertaste startete nach dem Ende die Wiedergabe erneut');
-      recordStep('space-after-ended-no-restart', 'ok');
+      if (!skipPlayback) {
+        const spaceCallsBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+        await page.locator('.rr-list .rr-play').first().click();
+        await waitFor(async () => page.evaluate(
+          (n) => (globalThis.__e2ePlayCalls || 0) >= n + 1, spaceCallsBefore,
+        ), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Clip fuer Endetest gestartet'});
+        await waitFor(async () => page.evaluate(() => !!globalThis.__e2eAudio?.ended), {
+          timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Clip beendet',
+        });
+        await page.evaluate(() => {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        });
+        const spaceCallsAfterEnd = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+        await page.keyboard.press('Space');
+        await page.waitForTimeout(500);
+        const spaceCallsAfterKey = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+        assert.equal(spaceCallsAfterKey, spaceCallsAfterEnd,
+          'Leertaste startete nach dem Ende die Wiedergabe erneut');
+        recordStep('space-after-ended-no-restart', 'ok');
+      } else {
+        await page.locator('.rr-list .rr-play').first().click();
+        recordStep('space-after-ended-no-restart', 'skipped-no-audio');
+      }
 
       // B56: Textaenderung invalidiert die Request-Vorschau.
       await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
@@ -1099,9 +1125,11 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       assert.equal(await loopMarks.isEnabled(), true, 'Endlos trotz markierter Variante gesperrt');
       const seqMarksBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
       await seqMarks.click();
-      await waitFor(async () => (await page.evaluate(() => globalThis.__e2ePlayCalls || 0)) > seqMarksBefore, {
-        timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Sequenz spielt markierte Variante bei leerem Filter',
-      });
+      if (!skipPlayback) {
+        await waitFor(async () => (await page.evaluate(() => globalThis.__e2ePlayCalls || 0)) > seqMarksBefore, {
+          timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Sequenz spielt markierte Variante bei leerem Filter',
+        });
+      }
       await page.getByRole('button', {name: 'Stopp', exact: true}).click();
       await rrSearch.fill('');
       await waitFor(async () => await page.locator('.rr-list .candidate-row').count() >= 1, {
@@ -1120,32 +1148,36 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       });
       const repeatCallsBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
       await page.getByRole('button', {name: 'Variante in Schleife hören', exact: true}).click();
-      await waitFor(async () => page.evaluate((n) => {
-        const el = globalThis.__e2eAudio;
-        return (globalThis.__e2ePlayCalls || 0) > n && !!el && !el.paused;
-      }, repeatCallsBefore), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Schleifenwiedergabe gestartet'});
-      await page.evaluate(() => {
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      });
-      const repeatResult = await page.evaluate(() => {
-        const before = globalThis.__e2ePlayCalls || 0;
-        const pausedBefore = !!globalThis.__e2eAudio?.paused;
-        for (let i = 0; i < 2; i += 1) {
-          window.dispatchEvent(new KeyboardEvent('keydown', {
-            key: ' ', code: 'Space', bubbles: true, cancelable: true, repeat: true,
-          }));
-        }
-        return {
-          before, after: globalThis.__e2ePlayCalls || 0,
-          pausedBefore, pausedAfter: !!globalThis.__e2eAudio?.paused,
-        };
-      });
-      assert.equal(repeatResult.after, repeatResult.before,
-        'Wiederholende Leertaste schaltete die Wiedergabe um');
-      assert.equal(repeatResult.pausedBefore, false, 'Schleifenwiedergabe vor Wiederholung pausiert');
-      assert.equal(repeatResult.pausedAfter, false, 'Wiederholende Leertaste pausierte die Wiedergabe');
+      if (!skipPlayback) {
+        await waitFor(async () => page.evaluate((n) => {
+          const el = globalThis.__e2eAudio;
+          return (globalThis.__e2ePlayCalls || 0) > n && !!el && !el.paused;
+        }, repeatCallsBefore), {timeoutMs: INTERACTION_MS, intervalMs: 50, label: 'Schleifenwiedergabe gestartet'});
+        await page.evaluate(() => {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        });
+        const repeatResult = await page.evaluate(() => {
+          const before = globalThis.__e2ePlayCalls || 0;
+          const pausedBefore = !!globalThis.__e2eAudio?.paused;
+          for (let i = 0; i < 2; i += 1) {
+            window.dispatchEvent(new KeyboardEvent('keydown', {
+              key: ' ', code: 'Space', bubbles: true, cancelable: true, repeat: true,
+            }));
+          }
+          return {
+            before, after: globalThis.__e2ePlayCalls || 0,
+            pausedBefore, pausedAfter: !!globalThis.__e2eAudio?.paused,
+          };
+        });
+        assert.equal(repeatResult.after, repeatResult.before,
+          'Wiederholende Leertaste schaltete die Wiedergabe um');
+        assert.equal(repeatResult.pausedBefore, false, 'Schleifenwiedergabe vor Wiederholung pausiert');
+        assert.equal(repeatResult.pausedAfter, false, 'Wiederholende Leertaste pausierte die Wiedergabe');
+        recordStep('space-repeat-does-not-toggle-playback', 'ok');
+      } else {
+        recordStep('space-repeat-does-not-toggle-playback', 'skipped-no-audio');
+      }
       await page.getByRole('button', {name: 'Stopp', exact: true}).click();
-      recordStep('space-repeat-does-not-toggle-playback', 'ok');
 
       // B64: Nach erfolgreichem Uebernehmen im Auftragsdialog darf die alte
       // Vorschau mit ihrem Kataloghash nicht aktiv bleiben.
