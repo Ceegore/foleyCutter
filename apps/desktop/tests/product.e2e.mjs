@@ -1688,6 +1688,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     recordStep('importpanel-controls', 'ok');
 
     // Letzte CenterView-/Media-Handler: Reset auf letzten Render, Media-Events, Ablehnen.
+    await page.getByLabel('Präfix', {exact: true}).fill('e2e');
+    await page.getByLabel('Präfix', {exact: true}).fill('');
+    await page.getByLabel('Basisname', {exact: true}).fill('e2e');
+    await page.getByLabel('Basisname', {exact: true}).fill('');
     await page.getByLabel('Start (Frame)').fill('1000');
     await page.getByLabel('Ende (exklusiv)').fill('5000');
     await page.getByTestId('render').click();
@@ -1705,6 +1709,11 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
         if (el) el.dispatchEvent(new Event(type));
       }, eventType);
       await page.waitForTimeout(300);
+      if (eventType === 'error') {
+        await page.waitForTimeout(200);
+        const toastClose = page.locator('.toast__close').first();
+        if (await toastClose.count()) await toastClose.click();
+      }
     }
     await page.locator('.candidate-detail__actions')
       .getByRole('button', {name: 'Ablehnen', exact: true}).click();
@@ -1712,6 +1721,23 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     assert.ok(await page.locator('.candidate-row.is-active').count() >= 1,
       'Keine aktive Variante nach CenterView-/Media-Block');
     recordStep('centerview-media-events', 'ok');
+
+    // LoopPanel: Präfix, ungültiger Crossfade und Backdrop-Schließen.
+    await page.locator('.app-header').getByRole('button', {name: 'Loop', exact: true}).click();
+    const loopDialog = page.locator('.lp-dialog');
+    await loopDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await loopDialog.getByLabel('Namenspräfix').fill('lp');
+    await loopDialog.getByLabel('Namenspräfix').fill('');
+    await loopDialog.getByLabel('Crossfade-Frames für Vorschlag').fill('1');
+    await loopDialog.getByTestId('loop-propose').click();
+    await loopDialog.locator('.inline-error').first().waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await page.locator('.lp-backdrop').click({position: {x: 5, y: 5}});
+    await waitFor(async () => await page.locator('.lp-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Loop-Dialog per Backdrop geschlossen',
+    });
+    recordStep('looppanel-error-backdrop', 'ok');
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
@@ -1730,6 +1756,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
     recordStep('project-close-cover', 'ok');
     await shot('09-project-closed.png');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await page.getByTestId('project-open').click();
+    await page.locator('.app-shell').waitFor({state: 'visible', timeout: IMPORT_MS});
+    recordStep('project-open-reopen', 'ok');
 
     const fatal = pageErrors.filter((e) => !/NotAllowedError|play\(\) request|interrupted by a call/i.test(e.message));
     assert.deepEqual(fatal, [], 'Renderer-Fehler: ' + JSON.stringify(fatal));
