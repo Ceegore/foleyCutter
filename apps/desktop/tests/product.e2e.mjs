@@ -2140,12 +2140,27 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: fixture});
     await ipcFault(app, {method: 'import.commit', kind: 'error', code: 'IMPORT_PARTIAL'});
+    const tracksForInvalidFrames = await page.evaluate(async () => {
+      const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
+      return (Array.isArray(res?.items) ? res.items : []).map((track, index) => (
+        index === 0 ? {...track, frames: 0} : track
+      ));
+    });
+    assert.ok(tracksForInvalidFrames.length > 0, 'Keine Tracks für Frames-0-Mock vorhanden');
+    await ipcFault(app, {
+      method: 'tracks.list', kind: 'response',
+      value: {items: tracksForInvalidFrames, total: tracksForInvalidFrames.length},
+    });
     await page.getByTestId('import-files').click();
     await page.locator('.panel--import .inline-error').filter({
       hasText: 'Der Import wurde nur teilweise ausgeführt',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.locator('.wavehost .inline-error').filter({
+      hasText: 'Ungültige Länge der Quelle',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
     await page.getByTestId('import-preflight').check();
-    recordStep('importpanel-partial-commit-error', 'ok');
+    recordStep('importpanel-partial-invalid-frames', 'ok');
     const activeImportSource = (await page.locator('.source-row.is-active .source-row__name').innerText()).trim();
     const activeImportAssignment = await page.evaluate(async ({name}) => {
       const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
