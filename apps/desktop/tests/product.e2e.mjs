@@ -1758,10 +1758,66 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await rv.locator('.rv-meta').innerText().catch(() => '')), {
       timeoutMs: INTERACTION_MS, label: 'Entwurf nach Fehler gespeichert',
     });
+    const rvActiveName = await page.locator('.source-row.is-active .source-row__name').innerText();
+    const rvActiveAssignment = await page.evaluate(async (name) => {
+      const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
+      return (res?.items ?? []).find((it) => it.basename === name)?.assignment_id ?? null;
+    }, rvActiveName);
+    assert.ok(rvActiveAssignment, 'Keine aktive Assignment-ID für Revision-Mocks');
+    const saveDraftResponse = (assignmentId, candidateId) => ({
+      draft_id: `e2e-save-${candidateId}`,
+      assignment_id: assignmentId,
+      track_id: 'e2e-save-track',
+      start_frame: 0,
+      end_frame_exclusive: 10,
+      state_version: 1,
+      candidate_id: candidateId,
+      base_revision_id: null,
+      loop: null,
+      updated_at: '',
+    });
+    await ipcFault(app, {
+      method: 'editor.save_draft', kind: 'response',
+      value: saveDraftResponse('wrong-assignment', null),
+    });
+    await draftSave.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'Entwurfsantwort passt nicht zur Aufgabe',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    assert.ok(await page.locator('.candidate-row.is-active').count() >= 1,
+      'Keine aktive Variante für Save-Draft-Kandidatenmismatch');
+    await ipcFault(app, {
+      method: 'editor.save_draft', kind: 'response',
+      value: saveDraftResponse(rvActiveAssignment, 'wrong-candidate'),
+    });
+    await draftSave.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'Entwurfsantwort passt nicht zur Variante',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
     const draftReset = rv.getByTestId('draft-reset');
     await waitFor(async () => await draftReset.isEnabled(), {
       timeoutMs: INTERACTION_MS, label: 'Entwurf zurücksetzen für Fehlerfall aktiv',
     });
+    await ipcFault(app, {
+      method: 'editor.reset', kind: 'response',
+      value: {deleted: true, draft_id: 'not-the-current-draft'},
+    });
+    await draftReset.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'Zurückgesetzter Entwurf passt nicht zur Sitzung',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    await ipcFault(app, {
+      method: 'editor.reset', kind: 'response',
+      value: {deleted: 'nein', draft_id: 'invalid'},
+    });
+    await draftReset.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'Ungültige Antwort beim Zurücksetzen',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
     await ipcFault(app, {method: 'editor.reset', kind: 'error', code: 'E2E_RESET_FAIL'});
     await draftReset.click();
     await rv.locator('.inline-error').filter({
@@ -1798,6 +1854,11 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       .filter({hasText: 'Nur übernehmen'}).count() > 0, {
       timeoutMs: HEAVY_MS, intervalMs: 150, label: 'neuer Vorschlag für Nur-übernehmen',
     });
+    const rvWarnBoxes = rv.locator('.rv-warn input[type="checkbox"]');
+    if (await rvWarnBoxes.count()) {
+      await rvWarnBoxes.first().check();
+      await rvWarnBoxes.first().uncheck();
+    }
     const adoptOnly = rv.locator('.rv-item button').filter({hasText: 'Nur übernehmen'}).first();
     if (await adoptOnly.count()) {
       await ipcFault(app, {
@@ -2597,6 +2658,81 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'Auftragsdialog nach Fault-Phase geschlossen',
     });
     recordStep('ipc-naming-pager-apply', 'ok');
+
+    const mappingRows = [
+      {
+        alias_id: 'e2e-unassigned', assignment_id: null, state_version: null,
+        source_sha256: 'e2e-a', basename: 'unassigned-row.wav', rule: 'unresolved',
+        request_external_key: null, request_id: null, request_revision: null,
+        options: [], status: 'unassigned',
+      },
+      {
+        alias_id: 'e2e-ambiguous', assignment_id: null, state_version: 1,
+        source_sha256: 'e2e-b', basename: 'ambiguous-row.wav', rule: 'source_name',
+        request_external_key: 'AMB-ROW', request_id: 'AMB-ROW', request_revision: 1,
+        options: ['AMB-ROW'], status: 'ambiguous',
+      },
+    ];
+    await ipcFault(app, {
+      method: 'request.list', kind: 'response',
+      value: {
+        items: [], total: 201, limit: 200, offset: 0, mapping: mappingRows,
+        catalog_hash: 'e2e-catalog', preview_hash: 'e2e-preview',
+      },
+    });
+    await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
+    const rqMappingFault = page.locator('.rq-modal');
+    await rqMappingFault.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const mappingSection = rqMappingFault.locator('.rq-section').filter({
+      hasText: 'Zuordnung',
+    }).first();
+    await mappingSection.locator('tbody tr').filter({
+      hasText: 'unassigned-row.wav',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const assignFault = mappingSection.getByRole('button', {name: 'Zuordnen', exact: true});
+    await mappingSection.locator('tbody tr').filter({hasText: 'unassigned-row.wav'}).click();
+    await assignFault.click();
+    await rqMappingFault.locator('.inline-error').filter({
+      hasText: 'ZUORDNUNG_UNAUFLOESBAR',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-requests-assign-unassigned', 'ok');
+    await mappingSection.locator('tbody tr').filter({hasText: 'ambiguous-row.wav'}).click();
+    await assignFault.click();
+    await rqMappingFault.locator('.inline-error').filter({
+      hasText: 'ZUORDNUNG_OHNE_ASSIGNMENT',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-requests-assign-no-assignment', 'ok');
+    await ipcFault(app, {
+      method: 'request.list', kind: 'response',
+      value: {
+        items: [], total: 201, limit: 200, offset: 200,
+        mapping: [{
+          alias_id: 'e2e-matched', assignment_id: 'e2e-assignment', state_version: 1,
+          source_sha256: 'e2e-c', basename: 'matched-row.wav', rule: 'manual',
+          request_external_key: 'MATCH-ROW', request_id: 'MATCH-ROW', request_revision: 1,
+          options: [], status: 'matched',
+        }],
+        catalog_hash: 'e2e-catalog', preview_hash: '',
+      },
+    });
+    const mappingOrders = rqMappingFault.locator('.rq-section').filter({
+      hasText: 'Aufträge',
+    }).first();
+    await mappingOrders.getByRole('button', {name: 'Weiter', exact: true}).click();
+    await mappingSection.locator('tbody tr').filter({
+      hasText: 'matched-row.wav',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await mappingSection.locator('tbody tr').filter({hasText: 'matched-row.wav'}).click();
+    await assignFault.click();
+    await rqMappingFault.locator('.inline-error').filter({
+      hasText: 'PREVIEW_HASH_FEHLT',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-requests-assign-preview-hash', 'ok');
+    await clearIpcFaults(app);
+    await rqMappingFault.locator('.modal__foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.rq-modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Auftragsdialog nach Assign-Guards geschlossen',
+    });
 
     // CenterView: Render- und Entscheidungsfehler.
     await page.getByLabel('Start (Frame)').fill('1000');
