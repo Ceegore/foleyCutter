@@ -2222,6 +2222,149 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('ipc-export-recovery-managed', 'ok');
 
+    const faultUxTarget = join(runRoot, 'fault-export-ux');
+    mkdirSync(faultUxTarget, {recursive: true});
+
+    await page.getByTestId('export').click();
+    const exportUx = page.locator('.modal');
+    await exportUx.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportUx.locator('.seg__btn').filter({hasText: /^Ordner$/}).click();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: faultUxTarget});
+    await exportUx.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportUx.locator('.field__path').first().innerText())
+      .includes(basename(faultUxTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'UX-Exportziel gewählt',
+    });
+    await ipcFault(app, {method: 'export.preview', kind: 'error', code: 'E2E_EXPORT_PREVIEW_FAIL'});
+    await exportUx.locator('button').filter({hasText: /^Vorschau$/}).click();
+    await exportUx.locator('.inline-error').filter({
+      hasText: 'E2E_EXPORT_PREVIEW_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-export-preview-error', 'ok');
+    await page.keyboard.press('Escape');
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Exportdialog per Escape geschlossen',
+    });
+    recordStep('ipc-export-escape', 'ok');
+
+    await page.getByTestId('export').click();
+    const exportMock = page.locator('.modal');
+    await exportMock.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportMock.locator('.seg__btn').filter({hasText: /^Ordner$/}).click();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: faultUxTarget});
+    await exportMock.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportMock.locator('.field__path').first().innerText())
+      .includes(basename(faultUxTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'Mock-Exportziel gewählt',
+    });
+    await ipcFault(app, {
+      method: 'export.preview',
+      kind: 'response',
+      value: {
+        preview_hash: 'a'.repeat(64),
+        count: 13,
+        items: Array.from({length: 13}, (_, i) => ({
+          candidate_id: `cand-${i}`, name: `Item ${i}`,
+        })),
+        blocked: [
+          {candidate_id: 'blocked-1', code: 'BLOCKED_X', reasons: [{code: 'R1'}, {code: 'R2'}]},
+          {candidate_id: 'blocked-2'},
+        ],
+      },
+    });
+    await exportMock.locator('button').filter({hasText: /^Vorschau$/}).click();
+    await exportMock.locator('.preview-list').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportMock.locator('.preview-list__blocked').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await exportMock.locator('.preview-list').getByText('… und 1 weitere').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    recordStep('ipc-export-preview-blocked', 'ok');
+    await exportMock.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Mock-Exportdialog geschlossen',
+    });
+
+    await page.getByTestId('export').click();
+    const exportStatus = page.locator('.modal');
+    await exportStatus.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportStatus.locator('.seg__btn').filter({hasText: /^Ordner$/}).click();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: faultUxTarget});
+    await exportStatus.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportStatus.locator('.field__path').first().innerText())
+      .includes(basename(faultUxTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'Status-Exportziel gewählt',
+    });
+    await ipcFault(app, {
+      method: 'export.status', kind: 'response', value: {kind: 'folder', pending: true},
+    });
+    await exportStatus.getByTestId('inspect-recovery').click();
+    await exportStatus.getByRole('button', {
+      name: 'Unterbrochenen Export auflösen', exact: true,
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-export-status-pending', 'ok');
+    await exportStatus.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Status-Exportdialog geschlossen',
+    });
+
+    await page.getByTestId('export').click();
+    const exportStatusError = page.locator('.modal');
+    await exportStatusError.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: faultUxTarget});
+    await exportStatusError.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportStatusError.locator('.field__path').first().innerText())
+      .includes(basename(faultUxTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'Statusfehler-Exportziel gewählt',
+    });
+    await ipcFault(app, {method: 'export.status', kind: 'error', code: 'E2E_EXPORT_STATUS_FAIL'});
+    await exportStatusError.getByTestId('inspect-recovery').click();
+    await exportStatusError.locator('.inline-error').filter({
+      hasText: 'E2E_EXPORT_STATUS_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-export-status-error', 'ok');
+    await exportStatusError.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Statusfehler-Exportdialog geschlossen',
+    });
+
+    await page.getByTestId('export').click();
+    const exportNoChanges = page.locator('.modal');
+    await exportNoChanges.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportNoChanges.locator('.seg__btn').filter({hasText: /^Ordner$/}).click();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: faultUxTarget});
+    await exportNoChanges.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportNoChanges.locator('.field__path').first().innerText())
+      .includes(basename(faultUxTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'No-Changes-Exportziel gewählt',
+    });
+    await exportNoChanges.locator('button').filter({hasText: /^Vorschau$/}).click();
+    await exportNoChanges.locator('.preview-list').waitFor({state: 'visible', timeout: HEAVY_MS});
+    await ipcFault(app, {
+      method: 'export.start', kind: 'response',
+      value: {run_id: null, count: 0, verified: true, name: null, status: 'no_changes'},
+    });
+    await exportNoChanges.getByTestId('confirm-export').click();
+    await exportNoChanges.locator('.inline-success').filter({
+      hasText: 'keine Änderungen',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-export-no-changes', 'ok');
+    await exportNoChanges.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'No-Changes-Exportdialog geschlossen',
+    });
+
     await page.getByTestId('recovery').click();
     const recoveryDialog = page.locator('.modal');
     await recoveryDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});

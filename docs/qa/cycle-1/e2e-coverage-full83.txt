@@ -1,0 +1,18 @@
+[e2e 2026-12-17T19:07:58.865Z] run {"root":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T19-07-58-555Z-86d2195d","fixture":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T19-07-58-555Z-86d2195d\\input\\Geräusche\\Unterordner\\foley-noise.mkv","folderMode":true,"multiMode":true}
+(node:42028) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[e2e 2026-12-17T19:08:17.357Z] coverage-started
+[e2e 2026-12-17T19:08:37.716Z] export {"count":1,"base":["foley-noise-01_v001.wav"]}
+[e2e 2026-12-17T19:13:12.828Z] screenshots {"dir":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T19-07-58-555Z-86d2195d\\shots"}
+[e2e 2026-12-17T19:13:12.828Z] pageerrors {"dir":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T19-07-58-555Z-86d2195d\\logs","list":[]}
+[e2e 2026-12-17T19:13:13.423Z] coverage-written {"entries":3,"dir":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T19-07-58-555Z-86d2195d\\logs"}
+[e2e 2026-12-17T19:13:16.893Z] artefakte {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T19-07-58-555Z-86d2195d","shots":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T19-07-58-555Z-86d2195d\\shots","logs":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T19-07-58-555Z-86d2195d\\logs","failure":null,"failureShot":null,"steps":83,"pageErrorCount":0}
+✔ produkt: UI-Kernpfad mit echter Wiedergabe und Export (318362.7316ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 318680.904
