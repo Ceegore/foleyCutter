@@ -2822,6 +2822,72 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await clearIpcFaults(app);
     recordStep('ipc-rightrail-action-error', 'ok');
 
+    const chunkBase = await page.evaluate(async () => {
+      const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
+      return (Array.isArray(res?.items) ? res.items : [])
+        .find((candidate) => candidate.decision !== 'rejected') ?? null;
+    });
+    assert.ok(chunkBase, 'Keine Basisvariante für Bulk-Mehrchunk-Test');
+    const chunkCandidates = Array.from({length: 201}, (_, i) => ({
+      ...chunkBase,
+      candidate_id: `e2e-chunk-${i}`,
+      name: `E2E_CHUNK_${i}`,
+      warnings: [],
+      decision: 'unreviewed',
+    }));
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'response', persistent: true,
+      value: {items: chunkCandidates, total: chunkCandidates.length},
+    });
+    await railFault.getByRole('tab', {name: 'Mit Warnung', exact: true}).click();
+    await waitFor(async () => await railFault.locator('.rr-row')
+      .filter({hasText: 'E2E_CHUNK_'}).count() === 201, {
+      timeoutMs: HEAVY_MS, label: 'Bulk-Mehrchunk Kandidaten geladen',
+    });
+    const markAllChunk = railFault.locator('.rr-bulk__mark-actions button')
+      .filter({hasText: 'Alle gefilterten'});
+    await waitFor(async () => await markAllChunk.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Alle 201 Chunk-Kandidaten markierbar',
+    });
+    await markAllChunk.click();
+    const bulkRejectChunk = railFault.locator('.rr-bulk__buttons button')
+      .filter({hasText: /^Ablehnen \(/});
+    await waitFor(async () => await bulkRejectChunk.isEnabled()
+      && /\(201\)/.test(await bulkRejectChunk.innerText()), {
+      timeoutMs: HEAVY_MS, label: 'Bulk-Ablehnung mit 201 Markierungen aktiv',
+    });
+    await ipcFault(app, {
+      method: 'review.bulk', kind: 'response',
+      value: {
+        action_id: 'e2e-bulk-chunk-1',
+        counts: {applied: 200, skipped: 0, conflict: 0, total: 200},
+        results: [],
+        applied_ids: [{candidate_id: chunkCandidates[0].candidate_id}],
+      },
+    });
+    await ipcFault(app, {
+      method: 'review.bulk', kind: 'error', code: 'E2E_BULK_CHUNK2_FAIL',
+    });
+    await bulkRejectChunk.click();
+    const chunkConfirm = railFault.getByTestId('rr-bulk-confirm');
+    await chunkConfirm.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await waitFor(async () => await chunkConfirm.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Bulk-Mehrchunk Bestätigung aktiv',
+    });
+    await chunkConfirm.click();
+    await railFault.locator('.rr-bulk .inline-error').filter({
+      hasText: 'E2E_BULK_CHUNK2_FAIL',
+    }).waitFor({state: 'visible', timeout: HEAVY_MS});
+    recordStep('ipc-rightrail-bulk-chunk-catch', 'ok');
+    const clearChunkMarks = railFault.locator('.rr-bulk__mark-actions button')
+      .filter({hasText: 'Leeren'});
+    if (await clearChunkMarks.isEnabled()) await clearChunkMarks.click();
+    await clearIpcFaults(app);
+    await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
+    await waitFor(async () => await railFault.locator('.rr-row').count() > 0, {
+      timeoutMs: HEAVY_MS, label: 'RightRail nach Bulk-Mehrchunk-Test geladen',
+    });
+
     await page.getByTestId('batch-trigger').click();
     const batchFaultDialog = page.locator('.bt-dialog');
     await batchFaultDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
@@ -3045,7 +3111,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     const railRecoverAfterBatch = page.locator('.rr-panel')
       .getByRole('button', {name: 'Varianten aktualisieren', exact: true});
     await railRecoverAfterBatch.click();
-    await waitFor(async () => await page.locator('.rr-panel .inline-error').count() === 0, {
+    await waitFor(async () => await page.locator('.rr-panel .inline-error').filter({
+      hasText: 'E2E_RR_CANDIDATES_STATE',
+    }).count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'RightRail-Kandidatenfehler nach Batch zurückgesetzt',
     });
 
