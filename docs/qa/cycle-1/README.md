@@ -3,7 +3,9 @@
 **Produktstand:** Quellstand `af8de03…` (B81-Fix im Node-Bridge); letzter Standard-Produktbuild `20261216-214157` (B80). Sauberer QA-Verifikationsbuild auf C:: `C:\FoleyCutterQA\out\Studio-Windows-x64-20261217-031453`, installiert unter `C:\FoleyCutterQA\install\Studio-Test-20261217-031453` (nicht in den Produkt-Release-Dokumenten). Kein Release, kein Push. Ziel: Lücken aus der korrigierten Baseline schließen und Defekte suchen. Vollständiger Cycle-1-Abschluss (Full Coverage, übrige Flows) steht noch aus.
 
 ## Neue Tests
-- **Python (234 neue Tests):**
+- **Python (262 neue Tests):**
+- **Python-Rendering-Edge (28 neue Tests):**
+  - `engine/tests/test_rendering_edges.py` — 28 Tests für Rezept-/Signal-/Trackvalidierung, Warn-/Namenshelfer, Namensreservierungskonflikte inkl. Guard-Pfad, DB-Parentauflösung mit Hash-/Pfad-/Zustandsfehlern, Projektpfadschutz, Parent-Auflösung, `render_slice`, Materialisierungs-/Verify-/Persistenzfehler inkl. Sidecar-, DB- und partieller Datei-Rollbacks, JSON-/Format-Fingerprint.
 - **Python-Worker-Edge (32 neue Tests):**
   - `engine/tests/test_workers_edges.py` — 32 Tests für Worker-State, Signal-/Sidecar-/Hash-/Formatprüfung, Event-Zusammenfassung, `_run`/`_run_task_safe`/`analyze_task`, JSON-Senden/-Parsen, Proc-/Poll-/Read-Helfer, Worker-Loop-Protokoll inkl. Fehler/Limits, Spawn-Kontext-/Prozess-/Pipe-Fehlerpfade, `send_task`/`send_bye`/`_priority_bonus`.
 - **Python-Store-Edge (44 neue Tests):**
@@ -28,7 +30,7 @@
   - Die Kit-Tests waren im Produkt zuvor nicht vorhanden; die Gemeinsamkeiten/Unterschiede der Implementierungen wurden vor der Übernahme geprüft.
 
 ## Ergebnisse (Zwischenstand)
-- **Python:** 234 neue Tests bestehen (24 Publication/Policy + 46 Kalibrierung/Source-Copy/Benchmark + 64 CLI + 24 Recovery + 44 Store-Edge + 32 Worker-Edge). Gezielte Coverage: `workers.py` **327/327 Statements, 94/94 Branches, 25/25 Funktionen (100 %; 2 Exklusionen)** ([Beleg](python-workers-coverage.md)); `store.py` **479/479 Statements, 39/39 Funktionen, 4/4 Klassen (100 %), Branches 175/176** (unerreichbarer Branch `[675,677]`; 14 Exklusionen; [Beleg](python-store-coverage.md)); `policy.py` 100 % Line; `publication.py` 94,31 % Line (fehlend nur POSIX-Zweig Zeilen 84–89) und 40 Branches mit 1 Partial; `verify_members.py` 96,63 % Line (3 Partial-Branches); `calibration.py` 100 % Line/Branch; `calibration_sampling.py` 97,92 % Line (Branch 44->38 offen); `benchmark_calibration.py` 99,18 % Line (Branch 82->78 offen); `source_copy.py` 100 % Line/Branch; `__main__.py` **292/292 Statements, 58/58 Branches, 20/20 Funktionen (100 % gemessen; 19 Ausschlusszeilen offen)** ([Beleg](python-cli-coverage.md)); `recovery.py` **250/250 Statements, 78/78 Branches, 21/21 Funktionen (100 % gemessen; 7 Fallback-Exklusionen)** ([Beleg](python-recovery-coverage.md)). Die vollständige Python-Regression besteht: **498 Tests, 494 bestanden, 4 übersprungen, Exit 0, 392,53 s** ([Log](python-full.txt)). Die vollständige Cycle-1-Gesamtcoverage steht noch aus.
+- **Python:** 262 neue Tests bestehen (24 Publication/Policy + 46 Kalibrierung/Source-Copy/Benchmark + 64 CLI + 24 Recovery + 44 Store-Edge + 32 Worker-Edge + 28 Rendering-Edge). Gezielte Coverage: `rendering.py` **320/320 Statements, 144/144 Branches, 25/25 Funktionen (100 %; 2 Exklusionen)** ([Beleg](python-rendering-coverage.md)); `workers.py` **327/327 Statements, 94/94 Branches, 25/25 Funktionen (100 %; 2 Exklusionen)** ([Beleg](python-workers-coverage.md)); `store.py` **479/479 Statements, 39/39 Funktionen, 4/4 Klassen (100 %), Branches 175/176** (unerreichbarer Branch `[675,677]`; 14 Exklusionen; [Beleg](python-store-coverage.md)); `policy.py` 100 % Line; `publication.py` 94,31 % Line (fehlend nur POSIX-Zweig Zeilen 84–89) und 40 Branches mit 1 Partial; `verify_members.py` 96,63 % Line (3 Partial-Branches); `calibration.py` 100 % Line/Branch; `calibration_sampling.py` 97,92 % Line (Branch 44->38 offen); `benchmark_calibration.py` 99,18 % Line (Branch 82->78 offen); `source_copy.py` 100 % Line/Branch; `__main__.py` **292/292 Statements, 58/58 Branches, 20/20 Funktionen (100 % gemessen; 19 Ausschlusszeilen offen)** ([Beleg](python-cli-coverage.md)); `recovery.py` **250/250 Statements, 78/78 Branches, 21/21 Funktionen (100 % gemessen; 7 Fallback-Exklusionen)** ([Beleg](python-recovery-coverage.md)). Die vollständige Python-Regression besteht: **526 Tests, 522 bestanden, 4 übersprungen, Exit 0, 370,78 s** ([Log](python-full.txt)). Die vollständige Cycle-1-Gesamtcoverage steht noch aus.
 - **Node:** **93/93 Tests bestehen**, Exit 0, 2.887,683 ms. Produktionsmodule: `bridge.mjs` 97,56/61,29/97,50 %; `import_windows.mjs` 100/92,11/100 %; `keymap.mjs` 100/84,44/100 %; `media_adapter.mjs` 100/74,36/93,33 %; `media_registry.mjs` 100/79,17/86,67 %; `player.mjs` 98,11/83,87/100 % (Zeile 51 offen); `range.mjs` 100/96,77/100 %; `request_ast.mjs` 100/95,61/100 %; `rpc_client.mjs` 97,48/88,36/81,82 % (Zeilen 115–117 offen). **Weiter ungemessen:** `main/index.mjs`, `preload/index.cjs`, Renderer und Skripte.
 - **B81 (Mittel, behoben und installiert verifiziert):** `import.preview` mit mehr als 16 ausgewählten Ordnern scheiterte am echten RPC-Vertrag mit `SCHEMA_VIOLATION` (`file_limit`). Die Bridge aktiviert Ordnermodus-Paging jetzt nur für `import.commit`; 17 Ordner werden bei der Vorschau in 16+1 Pfade zerlegt. Regressionstest und Bestätigung mit echtem `rpc.json` bestehen. Sauberes QA-Paket `20261217-031453` (Hash `b7eb784d…`) auf C: installiert; installierte Bridge-Realprüfung, E2E (35 Schritte, 0 Fehler), Doctor positiv/negativ und Export-Verify sind grün. Der erste Build `20261217-030012` enthielt ungewollt `coverage` und wurde ersetzt; siehe QA-05 im [Kampagnenprotokoll](../../QA_CAMPAIGN.md).
 - **D:-Speichergrenze:** Ein E2E-Lauf mit Projekt auf D: blieb im Batch-Start bei `LÄUFT`/`queued` stehen. Ursache war kein B81-Regressionsfehler, sondern `DISK_LOW` des Scheduler (2,5 GiB Mindestreserve bei ca. 200 MB frei auf D:). Mit `FOLEY_E2E_RUN_BASE=C:\FoleyCutterQA\e2e-results` auf C: bestand der installierte E2E mit 35 Schritten.
@@ -37,7 +39,7 @@
 
 ## Nächste Schritte
 1. Vollständige Cycle-1-Gesamtcoverage mit dem Runner (Laufzeit optimieren), Baseline-Delta dokumentieren.
-2. Verbleibende Python-Module nach Risiko schließen (u. a. `rendering`, `requests`, `library`, `batch`, `delivery`, `export_managed`); Branch-Partials in `calibration_sampling.py`/`benchmark_calibration.py`; unerreichbaren Store-Branch im Exklusions-Audit behandeln.
+2. Verbleibende Python-Module nach Risiko schließen (u. a. `requests`, `library`, `batch`, `delivery`, `export_managed`); Branch-Partials in `calibration_sampling.py`/`benchmark_calibration.py`; unerreichbaren Store-Branch im Exklusions-Audit behandeln.
 3. Node-Hauptmodule (`main/index.mjs`, `preload/index.cjs`) und verbleibende Branch-Lücken; danach Renderer-Coverage aufsetzen.
 4. 54 Alt-Ausschlüsse auditieren; Vertrags-, Flow- und Spezialmatrizen beginnen.
 5. Produkt-Release-Dokumente/Evidenz für den B81-QA-Build aktualisieren oder für einen späteren Produktbuild bündeln; QA-02 (unwired Node-Helfer) klären.
@@ -49,7 +51,7 @@
 - [python-new-tests.txt](python-new-tests.txt) — Python-Testprotokoll Publication/Policy (24 Tests)
 - [python-new-tests-coverage.txt](python-new-tests-coverage.txt) — gezielter Python-Coverage-Report Publication/Policy
 - [python-calibration-tests.txt](python-calibration-tests.txt) — Python-Testprotokoll Kalibrierung/Source-Copy/Benchmark (51 Tests inkl. Policy)
-- [python-full.txt](python-full.txt) — vollständige Python-Regression (498 Tests, 494 bestanden, 4 übersprungen)
+- [python-full.txt](python-full.txt) — vollständige Python-Regression (526 Tests, 522 bestanden, 4 übersprungen)
 - [python-cli-tests.txt](python-cli-tests.txt) — CLI-Testprotokoll (64 Tests)
 - [python-cli-coverage.md](python-cli-coverage.md) — gezielter `__main__.py`-Coveragebeleg (100 % gemessen)
 - [python-recovery-tests.txt](python-recovery-tests.txt) — Recovery-Testprotokoll (24 Tests)
@@ -58,6 +60,8 @@
 - [python-store-coverage.md](python-store-coverage.md) — gezielter `store.py`-Coveragebeleg (100 % Line/Funktion/Klasse, 175/176 Branches)
 - [python-workers-tests.txt](python-workers-tests.txt) — Worker-Edge-Testprotokoll (32 Tests)
 - [python-workers-coverage.md](python-workers-coverage.md) — gezielter `workers.py`-Coveragebeleg (100 % Line/Branch/Funktion)
+- [python-rendering-tests.txt](python-rendering-tests.txt) — Rendering-Edge-Testprotokoll (28 Tests)
+- [python-rendering-coverage.md](python-rendering-coverage.md) — gezielter `rendering.py`-Coveragebeleg (100 % Line/Branch/Funktion)
 - [python-calibration-coverage.txt](python-calibration-coverage.txt) — gezielter Coverage-Report Kalibrierung/Source-Copy/Policy
 - [node-rpc-client-tests.txt](node-rpc-client-tests.txt) — RpcClient-Testprotokoll
 - [b81-clean-package-info.json](b81-clean-package-info.json) — sauberes B81-QA-Paket (Tag, Hash, Dateien, Bytes)
