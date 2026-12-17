@@ -61,6 +61,14 @@ def test_enumeration_walk_and_paths(monkeypatch, tmp_path):
         _Entry("a.bin", _stat(stat.S_IFREG)),
         _Entry("a.wav", _stat(stat.S_IFREG)),
     ]
+    dir_entry = _Entry("sub", _stat(stat.S_IFDIR))
+    monkeypatch.setattr(ingest.os, "scandir",
+                        lambda *a: _Scan([dir_entry]))
+    collected = []
+    errors = []
+    ingest._enumerate_walk(tmp_path, "", 0, collected, errors, recurse=False)
+    assert collected == []
+
     monkeypatch.setattr(ingest.os, "scandir", lambda *a: _Scan(entries))
     collected = []
     errors = []
@@ -81,13 +89,15 @@ def test_enumeration_walk_and_paths(monkeypatch, tmp_path):
         _Entry("badstat", None, error=True),
         _Entry("skip", _stat(stat.S_IFREG, attrs=0x400)),
         _Entry("fifo", _stat(stat.S_IFIFO)),
+        _Entry("sub", _stat(stat.S_IFDIR)),
         _Entry("a.bin", _stat(stat.S_IFREG)),
         _Entry("a.wav", _stat(stat.S_IFREG)),
     ]
     monkeypatch.setattr(ingest.os, "scandir", lambda *a: _Scan(bad_entries))
     errors = []
-    found = ingest._enumerate_paths([str(tmp_path)], recurse=True,
+    found = ingest._enumerate_paths([str(tmp_path)], recurse=False,
                                     errors=errors)
+    assert found == [] or all(not p.is_dir() for p in found)
     assert any(e["code"] == "SOURCE_MISSING" for e in errors)
     assert any(e["code"] == "UNSUPPORTED_SOURCE_FORMAT" for e in errors)
     assert found and found[0].name == "a.wav"

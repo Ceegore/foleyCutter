@@ -998,8 +998,7 @@ def _import_one_inner(
             local_ref = _relpath_from_outside(p, source_path)
         if actual_sha != initial_sha:
             # Bytes haben sich waehrend des Kopierens/Verifizierens geaendert.
-            if copy_mode == "copy" and local is not None:
-                _remove_dir_if_empty(local.parent)
+            _remove_dir_if_empty(local.parent)
             raise ValueError("SOURCE_CHANGED")
         created_source = True
         source_local_ref = local_ref if copy_mode == "copy" else str(source_path)
