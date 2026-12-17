@@ -1,0 +1,62 @@
+## engine\foley_engine\__main__ (19 excluded lines)
+174: def run(self) -> None:  # pragma: no cover - threading
+175: while True:
+176: try:
+177: message = read_message(self._stream)
+178: except TransportError as exc:
+179: _LOG.error("framing_error %s", exc)
+180: self._sink.put(_ReaderFailure(exc))
+181: return
+182: except OSError:
+183: self._sink.put(_ReaderFailure(TransportError("IO")))
+184: return
+185: if message is None:
+186: self._sink.put(None)
+187: return
+188: # Blocking put mit Backpressure; Queue ist bounded.
+189: self._sink.put(message)
+469: if __name__ == "__main__":
+473: multiprocessing.freeze_support()
+474: sys.exit(main())
+## engine\foley_engine\batch (2 excluded lines)
+1451: except Exception:  # pragma: no cover - defensive
+1452: batches = []
+## engine\foley_engine\controller (6 excluded lines)
+36: except Exception:  # pragma: no cover - doctor erkennt dies als FATAL
+37: jsonschema = None  # type: ignore
+38: Draft202012Validator = None  # type: ignore
+39: validator_for = None  # type: ignore
+396: except Exception:  # pragma: no cover - fehlendes Modul ist kein Tick-Fehler
+397: return
+## engine\foley_engine\cuts (2 excluded lines)
+412: if conn2.in_transaction is False:  # pragma: no cover - mutate beginnt Tx
+413: raise ValueError("TRANSACTION_REQUIRED")
+## engine\foley_engine\recovery (7 excluded lines)
+42: except Exception:  # pragma: no cover - fallback
+43: def _sha256_file(path: Path) -> str:  # type: ignore
+44: h = hashlib.sha256()
+45: with Path(path).open("rb") as fh:
+46: for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+47: h.update(chunk)
+48: return h.hexdigest()
+## engine\foley_engine\rendering (2 excluded lines)
+424: except FileExistsError as exc:  # pragma: no cover - wir leeren zuvor
+425: raise ValueError("RENDER_STAGING_CONFLICT") from exc
+## engine\foley_engine\store (14 excluded lines)
+76: def __repr__(self) -> str:  # pragma: no cover - Debug
+77: return f"StoreError({self.code!r}, {str(self)!r})"
+124: except Exception as exc:  # pragma: no cover - defensiv
+125: raise StoreError("BAD_ROOT", "root unlesbar") from exc
+176: except ValueError:  # pragma: no cover - durch Regex abgedeckt
+177: return False
+549: except ValueError as exc:  # pragma: no cover - DB-Korruption
+550: raise StoreError("RECEIPT_CORRUPT", "Receipt unlesbar") from exc
+587: def __getattr__(self, name: str) -> Any:  # pragma: no cover - delegierend
+588: return getattr(self._real, name)
+762: def _create_in_temp(base: Path, name: str = "proj") -> Project:  # pragma: no cover
+763: root = base / name
+764: root.mkdir()
+765: return Project.create(root, name=name)
+## engine\foley_engine\workers (2 excluded lines)
+558: if __name__ == "__main__":  # pragma: no cover
+559: sys.exit(0)

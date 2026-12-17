@@ -1,0 +1,292 @@
+# QA-Plan 1 — Paranoides 100-%-Coverage- und Vollflow-Programm
+
+**Version:** 1.0 · **Erstellt:** 2026-12-17 · **Status:** aktiv — Cycle 0 (Baseline) abgeschlossen, Cycle 1 beginnt · **Stichtag:** 2026-12-17
+**Ziel-Commit bei Planerstellung:** `e8f97fd394b4bfd68b4e0db6271fa0b40ecf603e` (Produktlaufzeit `6309dad…`)
+**Geltungsbereich:** die gesamte lokale Foley-Sound-Studio-Auslieferung inklusive Engine, Controller, Desktop-Main/Preload, Renderer, Skripte, Paketierung/Installation, Benutzerflüsse und nichtfunktionale Eigenschaften unter Windows 11 Pro x64.
+**Dieser Plan ist das Arbeitsprogramm für Plan 1.** Plan 2 für die danach verbleibenden Black Spots wird nach dem ersten Erreichen der Plan-1-Sättigung neu geschrieben (Abschnitt 10); er wird nicht vorzeitig mit Plan 1 vermischt.
+
+## 1. Ziel, Definition von 100 %, Exit-Kriterien
+
+### 1.1 Ziel
+Das Tool soll nicht nur viele Tests haben, sondern jede erreichbare Codezeile, jeden Zweig, jede Funktion, jeden RPC-Methodenvertrag, jede UI-Aktion, jede Datei-/Zustandsübergangsklasse und jeden Fehler-/Recovery-Fall nachweisbar ausführen und dabei Defekte tatsächlich finden. „100 %“ ist ein doppeltes Ziel:
+
+1. **Strukturelle Abdeckung:** 100 % Statements/Linien, 100 % Branches und 100 % Funktionen/Methoden in jedem messbaren Produktbereich, mit nur ausdrücklich begründeten, eng begrenzten Ausnahmen.
+2. **Funktionale Abdeckung:** 100 % der Anforderungen, RPC-Methoden, UI-Flows und Zustandsübergänge sind über mindestens einen reproduzierbaren Test mit eindeutigem Orakel abgedeckt; jede Fehlerklasse und jeder Wiederherstellungspfad wurde ausgeführt.
+
+### 1.2 Harte Messgrenzen und Ausnahmepolitik
+- Coverage ist **notwendig, aber nicht hinreichend**. Das Programm kombiniert Struktur-, Vertrags-, Zustands-, Grenzwert-, Eigenschafts-, Fuzz-, Mutations-, Fault-Injection-, Crash-, Konkurrenz-, E2E-, Installations-, Performance-, Sicherheits- und Barrierefreiheitsprüfungen.
+- Ein Ausschluss ist nur zulässig, wenn er im Coverage-Ledger (`docs/QA_CAMPAIGN.md`) eine eigene ID, die konkrete Zeile/Datei, die Begründung (z. B. nicht erreichbare Plattform-/Crashbehandlung, toter Code mit geplantem Entfernen), den Prüfer und ein Ablaufdatum hat. Pauschales Ausschließen von Dateien oder Modulen ist verboten. Neue `# pragma: no cover`-Markierungen ohne Ledger-Eintrag sind ein QA-Defekt.
+- `coverage.py`-Metriken für Python sind Statements, Branches und Funktionen. Node/V8-Metriken sind Zeilen, Branches, Funktionen. Renderer-Coverage zählt nur, wenn sie aus tatsächlich ausgeführten Renderer-Quellen stammt und per Source Map auf TS/TSX abgebildet ist; Coverage der Testdateien selbst zählt nicht.
+- Kill-/Abbruchprozesse, die keine Coverage-Daten mehr schreiben können, werden zusätzlich durch deterministische In-Process-Fault-Injection an denselben Codepfaden gedrückt; die fehlende Exit-Datei eines gekillten Prozesses ist kein blinder Fleck.
+- Nicht automatisierbare menschliche Gates (z. B. echter Hörtest G3, Lizenz-/Paketfreigabe P0a) bleiben als menschlich blockiert dokumentiert und werden nicht durch technische Tests ersetzt. Sie sind kein Anlass, technische Testziele zu senken.
+
+### 1.3 Plan-1-Exit-Kriterien (erste Sättigung)
+Plan 1 gilt erst als gesättigt, wenn **alle** Punkte gleichzeitig erfüllt sind:
+1. Python-Coverage (Branch-Modus, inklusive Subprozess-Erfassung) erreicht die Ledger-Schwellen: 100 % Statements, 100 % Branches, 100 % Funktionen; jede Ausnahme ist begründet.
+2. Node-Coverage der Main-/Preload-/Hilfsmodule und Scripts erreicht 100 % Lines/Branches/Functions nach denselben Regeln.
+3. Renderer-Coverage ist über Source Maps gemessen und erreicht 100 % Statements/Lines, Branches und Funktionen für alle TS/TSX-Quellen; reine CSS-/visuelle Lücken sind für Plan 2 explizit inventarisiert.
+4. Alle RPC-Methoden aus `engine/contracts/rpc.json` besitzen Positive-, ungültige-Parameter-, Fehler- und Dispatchtests; alle Vertragsschemata und Bridge-Whitelists sind abgedeckt.
+5. Alle Flow-IDs F01–F32 (Abschnitt 6) sind mit wiederholbaren automatisierten Tests belegt und mindestens einmal auf der jeweils relevanten finalen Build-Art (Quelle und installiertes Paket) gelaufen.
+6. Sämtliche neuen Tests, Fault-Injection- und Recovery-Szenarien sind im Plan-1-Testkatalog nachvollziehbar; es gibt keine ungeklärten Skips/XFAILs.
+7. Zwei aufeinanderfolgende vollständige Plan-1-Durchläufe („saubere Zyklen“) auf demselben eingefrorenen Stand liefern Exit 0, identische erwartete Testzahlen, keine neuen Defekte, keine Coverage-Regression und keine offenen Plan-1-Lücken. Ein Lauf mit einem einzigen neuen Befund setzt den Zähler auf null.
+8. Der Testkatalog ist gegen die Anforderungen/T-Kriterien abgeglichen; verbleibende menschliche Blocker sind ausdrücklich benannt.
+9. Danach wird Plan 2 für die echten Black Spots (manuelle/visuelle/akustische/explorative/Umgebungs-/Langzeit-/Angriffsflächen) neu geschrieben. Plan 2 wird separat bis zu zwei aufeinanderfolgenden befundfreien Läufen ausgeführt.
+
+## 2. Coverage-Werkzeuge, Konfiguration und Nachweise
+
+### 2.1 Python (Engine-Paket)
+- Werkzeug: `coverage.py` **7.18.0** (mit C-Extension), lokal in `.venv` aus `https://pypi.org/simple` installiert; Installationsbefehl: `uv pip install --python .venv/Scripts/python.exe --index-url https://pypi.org/simple coverage==7.18.0`.
+- Konfiguration: [`.coveragerc`](../.coveragerc) — `branch = True`, `source = foley_engine`, `parallel = True`.
+- Subprozess-Erfassung: lokaler Startup-Hook `.local/qa/coverage_site/sitecustomize.py` ruft `coverage.process_startup()` nur bei gesetztem `COVERAGE_PROCESS_START`. Er wird über `PYTHONPATH` auch an Controller-, Batch- und Crash-Kindprozesse vererbt; so werden echte `python -m foley_engine`-/Worker-Pfade gemessen. `COVERAGE_FILE` zeigt absolut auf das Zyklusverzeichnis.
+- Ein vollständiger Lauf: Umgebungen setzen, `pytest -p no:cacheprovider -o addopts="" -q --tb=short engine/tests scripts/test_toolchain.py scripts/test_win_metrics.py`, danach `coverage combine`, `coverage report --show-missing`, `coverage json`, `coverage html`.
+- Rohdaten: `.local/qa/coverage/cycle-N/`; die zusammengeführte JSON-/Text-/HTML-Ausgabe wird pro Zyklus aufbewahrt. Coverage.py-JSON liefert Funktionen/Klassen bereits mit; die Auswertung erzeugt `scripts/qa/coverage_functions.py` (Line-/Branch-/Funktionswerte und nicht ausgeführte Funktionen). Textliche Nachweise je Zyklus liegen unter `docs/qa/cycle-N/`.
+- Skripte unter `scripts/` werden separat über ihre Aufrufpfade und, wo importierbar/ausführbar, mit Coverage oder gezielten Subprozess-Instrumentierungen gemessen; PowerShell-Pfade werden zusätzlich über reale Aufrufe und Fehlerfälle (Exit-Codes, Inhalte, Idempotenz) abgedeckt.
+
+### 2.2 Node / Electron Main / Preload / Tests
+- Werkzeug: integriertes Node-v22.23.4-Testcoverage (`node --test --experimental-test-coverage`). Keine zusätzliche Bibliothek nötig.
+- Zielmodule: `apps/desktop/main/bridge.mjs`, `main/index.mjs`, `main/lib/*.mjs`, `preload/index.cjs`, ggf. weitere importierte Desktop-Module. Die bestehenden Node-Tests und neue Modul-/Vertragstests müssen alle Exporte und Fehlerzweige treffen.
+- Der integrierte Reporter listet **nur geladene Dateien**. Nicht importierte Module (z. B. `main/index.mjs` oder `preload/index.cjs`) gelten als ungemessen, nicht als abgedeckt; Testdateien zählen nicht zur Produktmetrik. Jede Modulzeile der Host-/Preload-/Hilfsmodule muss einzeln im Ledger erscheinen.
+- Zusätzlich: Electron-Start-/IPC-Integration mit echten Preload-/Renderer-Grenzen, damit keine ungetesteten Electron-API-Zweige als „nur im Main getestet“ durchgehen.
+
+### 2.3 Renderer (TS/TSX)
+- Aktueller blinder Fleck: Es gibt keine automatisierten Renderer-Komponenten-/Hook-Tests und keine TSX-Coverage. UI wurde bisher über Electron-E2E und gezielte Playwright-Probes geprüft.
+- Geplante Abdeckung: (a) Coverage-Build des Renderers mit Source Maps, (b) V8-JS-Coverage aus Electron-Playwright-Seiten über die DevTools-Protokoll-API, gemappt auf TS/TSX, (c) ergänzende Komponenten-/Hook-/Store-Tests mit einer lokalen offiziellen Testbibliothek, sobald als devDependency aus verifizierter Quelle installiert und im Ledger dokumentiert. Beide Messquellen werden zusammengeführt; die Abdeckung der Produktionsdateien zählt, nicht nur der Bundles.
+- Jede Datei aus `apps/desktop/renderer` (27 TS/TSX-Dateien, rund 9.000 Zeilen) wird einzeln bilanziert. CSS ist von der Code-Coverage ausgenommen, aber vollständig in der visuellen/Black-Spot-Matrix zu prüfen.
+
+### 2.4 End-to-End-/Flow-Coverage
+- Playwright-Electron mit Quell- und installiertem Build; `FOLEY_E2E_MULTI=1`-Mehrquellenmodus, installierter Lauf über `FOLEY_E2E_INSTALLED`, Skalenlauf über `FOLEY_LOAD_ID`.
+- Jeder Flow-Test hat einen festen Selektoren-/Rollenvertrag, prüft Daten in der flachen Ablage/DB und im UI, erfasst Page-Errors, Konsole, Netzwerk-/IPC-Fehler und die tatsächlichen Exit-Codes. UI-Prüfungen dürfen nicht nur „Button sichtbar“ prüfen; sie brauchen Persistenz- und Negativorakel.
+- Jede Runde erzeugt ein Flow-Abdeckungsprotokoll (welche Flow-ID, welcher Test, Exit, Build, Commit, Zeit, Link). Fehlende Flow-IDs sind ein Plan-1-Blocker, auch wenn die Code-Coverage 100 % zeigt.
+
+### 2.5 Weitere Messinstrumente
+- Mutationsprüfung (gezielte Mutanten in Engine-/Bridge-Kernlogik, mindestens: Vertauschung von Hashes/Vergleichen, Off-by-one in Bereichen/Seiten, übersprungene Validierungen, falsche Fehlercodes, entfernte Commit-/Rollback-Schritte).
+- Eigenschafts- und Differenztests für reine Funktionen (Pfade, Manifeste, Zeit/PCM, Review-Zusammenfassungen, Sortierung, Sidecar-Namen, ZIP-Regeln, RPC-Schemata).
+- Fault-Injection-/Crash-Matrix (Abschnitt 7) mit deterministischen Seeds und protokollierten Einfügepunkten.
+- Vertrags-/Schemafuzzing gegen `rpc.json`, Bridge-Whitelists und Markdown-/Request-Parser.
+- Statische Gates: `python -m compileall`, TypeScript `--noEmit`, `git diff --check`, JSON-/Schema-Validierung, reproduzierbare Build-/Inventar-Checks; später zusätzlich ein geeigneter dependency/security audit if a verified local tool is installed.
+- Paket-/Installationsprüfung: jeder neue Lauf wird in ein neues Paketverzeichnis gebaut und in ein **neues** Testinstallationsziel installiert; r2 und frühere Builds bleiben unverändert. Alte Build-Freigaben oder E2E-Ergebnisse werden nie wiederverwendet.
+
+## 3. Fehlerklassifikation, Triage und Nachweispflicht
+
+### 3.1 Schweregrade
+| Stufe | Bedeutung | Beispiele | Reaktion |
+|---|---|---|---|
+| S0 Blocker | Datenverlust, Sicherheitsgrenze verletzt, Release-/Gate-Fälschung, Start unmöglich | falscher Zielpfad gelöscht, Freigabe umgangen, Package-Hash gefälscht | sofort stoppen, Fix + Regression + vollständiger neuer Lauf |
+| S1 Kritisch | Kernflow unbenutzbar, falsche persistierte Daten, Recovery verliert/überschreibt Nutzerbytes | Import/Export/Review liefert falschen Zustand | Fix im nächsten Lauf, Regression, Neubau |
+| S2 Mittel | falsches Verhalten in Randfall/Teilpfad, fehlende Validierung, schlechter Fehlercode | UI-/Recovery-/Export-Randfall | Fix + Regression + gezielter Nachweis |
+| S3 Niedrig | Kosmetik/UX/Irreführung ohne Daten-/Funktionsverlust | Meldung/Reihenfolge/Tastaturdetail | Fix oder dokumentierte Entscheidung |
+| S4 Beobachtung | Verbesserung/Wartbarkeit/Testlücke ohne Fehlverhalten | fehlende Testabdeckung, Doku | Ticket/Ledger, kein Release-Blocker |
+
+Jeder Befund erhält eine ID (fortlaufend ab B81 für die QA-Phase), Schweregrad, Bereich, Repro-Schritte, erwartet/tatsächlich, Exit-Code, Logpfad, Commit, Build, Umgebung, erste vermutete Ursache, Fix, Regressionstest und Retest-Ergebnis. Ein Befund gilt erst als geschlossen, wenn der Regressionstest auf dem finalen Stand besteht und der vollständige relevante Lauf wiederholt wurde.
+
+### 3.2 Triage-Regeln
+- Neue Fehler werden nicht „flake“ genannt, solange nicht dieselbe Ursache auf demselben Stand mit mehreren Wiederholungen belegt und ein nicht deterministischer Umwelteinfluss sauber ausgeschlossen ist. Flakes erhalten eine eigene Untersuchung und dürfen nicht stillschweigend wiederholt werden, bis sie grün sind.
+- Ein Test, der einen bekannten Fehler nur markiert (skip/xfail), ist kein Fix. Bekannte Fehler dürfen nur mit dokumentierter Begründung und Ablaufdatum geparkt werden.
+- Jede Codeänderung braucht mindestens einen Test, der ohne Fix rot und mit Fix grün ist; bei Bugfixes ist der Vorher-Lauf nachweislich zu archivieren.
+- Coverage-Ausnahmen werden wie Codeänderungen geprüft und versioniert.
+
+## 4. Teststrategien für „paranoide“ Abdeckung
+
+1. **Äquivalenzklassen und Entscheidungstabellen** für jede Validierung, jeden Format-/Modus-/Ziel-/Aktionsparameter und jede UI-Sperre.
+2. **Grenzwertanalyse** an allen Zahlen: 0/1/n, negative Werte, int32-/int64-/float-Grenzen, Frame-/Sample-Grenzen, Zeitstempel, Seitengrößen, Dateigrößen, Zeichenkettenlängen, Array-Grenzen, Pfadlängen, `MAX_PATH`/Long-Path-Grenzen.
+3. **Zustandsübergangstests** für Projekt, Import, Batch/Worker, Kandidat/Review, Revision/Proposal, Export-Intent, Ledger/Baseline, Managed-Arbeit, Recovery und UI-Dialogzustände; unerlaubte Übergänge werden explizit versucht.
+4. **Paarweise/Kombinationslisten** für unabhängige Parameter (Exportart × Modus × Zielzustand × Berechtigung × Dateityp; Importquelle × Duplikatfall × Namensfall; Reviewentscheidung × Filter × Selektion; Recovery-Zustand × Aktion × Konflikt).
+5. **Property-based/differenzielle Tests** mit deterministischen Seeds für reine Logik: PCM-/Zeitkonvertierung, Cut-Bereiche, Namens-/Sidecar-Normalisierung, Pfad-/Manifest-Hashes, Review-Summen, ZIP-CRC/Doppelnamen, RPC-Schema-Validierung, Markdown-Mapping.
+6. **Fuzzing** von JSON-RPC-Nachrichten (Struktur, Typen, Größen, Unicode, NaN/Infinity, Duplikate, fehlende Felder, unbekannte Methoden), Request-Dateien (Markdown/Parser-Grenzen), Dateinamen (Casefold, Unicode-Normalisierung, führende Punkte, reservierte Windows-Namen, ADB, Gerätepfade, sehr lange Pfade), ZIP-/Manifest-Inhalten und UI-Eingaben.
+7. **Mutationsprüfung** der Kernentscheidungen; überlebende Mutanten werden als Testlücken behandelt. Für UI/TS: gezielte manuelle Mutanten in Store/API-Brücken.
+8. **Fault-Injection** auf Dateisystem-, DB- und Prozessebene: Validierungsfehler, `EACCES`, `ENOENT`, `ENOSPC`, `EEXIST`, `EBUSY`, `EPERM`, `EINTR`, Lock-/Sharing-Verletzungen, Lese-/Schreibabbrüche, Disk-/Speichergrenzen, Zeitüberschreitung, Prozess-Kill an definierten Punkten, SQLite-Busy/Full, korrupte DB/Manifeste/JSONL.
+9. **Crash-/Recovery-Matrix**: für jeden persistenten Schritt und jede sichtbare Dateioperation wird Kill vor/nach dem Schritt injiziert; danach werden alle erlaubten Recovery-Aktionen und unerlaubten Zustände geprüft. Kein automatisches Löschen fremder Dateien, keine falschen Erfolgsmeldungen.
+10. **Konkurrenz/Parallelität**: Doppelklicks, zwei Fenster/Controller, gleichzeitige Mutationen auf Kandidat/Ziel/Batch, parallele Imports, Recovery parallel zum normalen Start, Locking/Serialize-Regeln, LESEN während Publikation, Prozess-Kill bei gehaltenem Lock.
+11. **Idempotenz/Retry**: gleiche Mutation doppelt, abgelehnter Request wiederholt, Export/Recovery zweimal, Batch-Resume/Retry, abgebrochener Request, Wiederöffnen und Neustart; Zustands-/Dateibestand muss stabil bleiben.
+12. **Sicherheit/Isolation**: Pfadausbruch (absolut, `..`, Symlink/Junction, Device-Namespace, UNC/8.3, gemischte Separatoren, Case-Kollisionen), Token-/Projektbindung, Werkzeug-Hashes, Whitelists, IPC-Argument-Whitelist, CSP/Preload-Isolation, XSS in Markdown/Requests/Dateinamen, ZIP-Slip, Zip-Bomben, CRC-Fehler, doppelte Casefold-Namen, Manifest-/Media-Tampering, SQL-Injection-Versuche, unsichere Deserialisierung, Log-/Error-Leakage.
+13. **Datenintegrität**: Hashes an allen Grenzen, Sidecar-Paarung, keine halben Paare, atomare Manifeste, Transaktionen, Lösch-/Tombstone-Regeln, Provenience, Pfad-/ID-/Run-Bindung, unveränderliche Historie, kein stilles Überschreiben, Backup-/Rollback-Vollständigkeit.
+14. **Installation/Paket**: neues Zielverzeichnis, Manifest-/Tool-Hashes, Positive-/Negativdoctor, Offline-/Nicht-Administrator-Pfad (soweit lokal möglich), beschädigte Pakete, fehlende Tools, falsche Bits, Paketgrenzen, Start Menü-/Explorer-/Pfad-spezifische Aufrufe, Update-/Downgrade-Szenario, keine stillen Schreibzugriffe auf r2.
+15. **Performance/Stabilität**: 100/500-Video-Skalen, Speicher-/Handle-/CPU-Beobachtung, Responsivität, große Dateien/Zählungen, Import-/Export-Zeitbudgets, wiederholte Langläufe, Lock-/Log-Wachstum. Getrennt von Korrektheit bewertet.
+16. **Barrierefreiheit/UX**: Tastaturbedienung aller Aktionen, Fokusreihenfolge/-falle, Escape-Schließen, Screenreader-Namen/Rollen (sinnvolle ARIA-Prüfungen), Kontrast, Zoom/DPI, reduzierte Bewegung (falls relevant), Fehlermeldungsverständlichkeit, Live-Regionen, Doppelklick-Schutz, Zustandsfeedback, Deaktivierungsgründe.
+17. **Kompatibilität/Plattform**: Windows-Pfadkases, Unicode-Dateinamen, Laufwerks-/Netzwerkpfade (soweit lokal verfügbar), Zeitzonen/DST, Nicht-US-Zahlen-/Datumsformate, dpi, Prozess-/Dateilocks, lange Pfade, Umlaute, eingeschränkte Benutzerrechte.
+18. **Exploratory/Black Spots (Plan 2)**: visuelle Layout-/Textüberläufe, echte akustische Prüfung, manuelle Langzeit-/Speicher-Analyse, ungewöhnliche Hardware-/Audioausgänge, sehr große reale Medien, ungetestete OS-/Sprachkombinationen, Nutzerfehler außerhalb der Automationspfade, Code außerhalb der Plattform.
+
+## 5. Verbindliche Testumfangs-Inventare
+
+### 5.1 Python-Engine (20 Hauptmodule + 14 lib-Untermodule; 10.619 Statements, 707 Funktionen laut Coverage-JSON)
+| Modul | Verantwortung / besondere Risiken | Schwerpunkt der Tests |
+|---|---|---|
+| `__init__.py` | Paketkern/-version | Import, öffentliche Symbole, Fehlerfreier Start |
+| `__main__.py` | CLI-Controller/stdio, Args, Exitcodes | Jeder Unterbefehl/Optionspfad, ungültige Args, JSONL-Framing, Broken Pipe, Timeout/Shutdown, Exit-Codes, Subprozess-Coverage |
+| `batch.py` | Batch-Orchestrierung (Analyse→Proposals) | Anlegen/Status/Pause/Resume/Cancel/Retry/Recovery, Worker-Auswahl, Limits, Fortschritt, partielle Fehler, Leer-/Riesenfälle, Locking |
+| `controller.py` | Lifecycle, Dispatch, Schema-/Auth-Prüfung | Jede RPC-Methode, Parameter/Schema/Auth, Projektgrenzen, Request-ID/Typen, Fehlerhülle, Reihenfolge, Shutdown/Neustart, unbekannte Methoden |
+| `cuts.py` | Editor-Cut-/Proposal-Lebenszyklus | Frame-/Sample-Grenzen, Draft/Commit, Konflikte, Revisionsbindung, ungültige Bereiche, Undo-/Replace-Pfade, Provenance |
+| `delivery.py` | Produkt-Export-Pipeline, Ordner/ZIP/RPC | Preview/Start/Verify/Recover, Modi Neu/Delta/Voll, Ziele, ZIP-Sicherheit, Staging, Konflikte, Autorisierung, Crashs, kein Zweiterfolg, Tools-Fehler |
+| `export_managed.py` | Verwalteter Zielordner | Paar-/Manifest-/Backup-Regeln, Delta, Konflikte, Recovery ab jedem Publish-Schritt, Fremdbytes, fehlende/korrupte Manifeste, Auth-Snapshot, Legacy-Intents |
+| `extras.py` | Settings/Keymap, Separator-Gate, Kalibrierstatus | Persistenz, ungültige Settings, Defaults, Keymap-Konflikte, Gates, Reset, Fremddaten |
+| `ingest.py` | Import-Pipeline | Einzel-/Mehrfach-/Ordnerimport, Duplikate, Metadaten, Teilfehler, Umbenennung/Normalisierung, Cancel, Dateiformate, Subprozesse/Tools |
+| `ledger.py` | Per-Target/Kind-Ledger, Journal | Transaktionen, Baselines, Pending-Intents, Idempotenz, Korruption, Migration, parallele Zugriffe, Rollback-/Recovery-Ledger |
+| `library.py` | Katalog, Detail, Medien, Drafts | Projektwiedergabe, Suche/Sortierung/Paging, Kandidaten-/Revision-/Request-Auflösung, fehlende Artefakte, IDs, Filter |
+| `loops.py` | Loop-Vorschlag und Crossfade | Grenzen, Überlappung, Zero-/Max-Länge, ungeeignete Medien, Renderfehler, Proposal-/Cut-Bindung |
+| `manifest.py` | Manifest-Schema/Serialisierung/Verifikation | Schema-Validierung, unbekannte Felder, Unicode/Pfade, Hashes, fehlende/doppelte Einträge, ZIP-/Managed-Verifikation, Formatversionen |
+| `recovery.py` | Recovery/Publish-Journal | Alle Phasen, Pending-Zustände, Crash-Kombinationen, Rollback-Fehler, Idempotenz, konkurrierende Recovery |
+| `rendering.py` | DB-Adapter um Renderer/pure Helfer | Format-/PCM-/Cut-Konvertierung, Tool-Fehler, Cache/Temp, Fortschritt, Revisionsbindung, Exit-/Timeout-Pfade |
+| `requests.py` | Request-/Mapping-/Namensdienst | Markdown-Varianten, unbekannte/doppelte Einträge, IDs, Mapping/Unmapping, Groß-/Kleinschreibung, Unicode, Namen, Sidecar-Kollisionen, Persistenz |
+| `review.py` | Entscheidungen/Bulk/Undo | Einzel-/Bulk-Entscheidungen, Filter/Selektion, Undo-Grenzen, Warnbestätigung, Konflikte, Persistenz, gemischte Zustände |
+| `scheduler.py` | Ressourcen-/Kapazitätsplanung | Worker-Zahlen, Speicher-/CPU-Grenzen, Prioritäten, leere/überlastete Queues, deterministische Reihenfolge, Fehlerpfade |
+| `store.py` | SQLite-Projekt-Store | Schema/Migrationen, Transaktionen, Constraints, Korruption, WAL-Check, Backup, parallele Writer, Pfad-/Projektbindung, Recovery |
+| `workers.py` | Worker-Prozess Batch-Analyse | Start/Argumente/Umgebung, Fortschrittsmeldungen, Fehlerabbruch, Timeout/Kill, Parent-Tod, Lock-Freigabe, Ergebnisvalidierung |
+
+#### 5.1.1 lib-Untermodule (14 weitere zu messende Dateien)
+| Modul | Verantwortung / besondere Risiken | Schwerpunkt der Tests |
+|---|---|---|
+| `lib/contracts.py` | Vertrags-/Schema-Helfer (Draft-Validator, Fehler-/Policyprüfung) | Jeder Schematyp, unbekannte/falsche Felder, Version-/Policybindung, fehlende Abhängigkeiten, Validator-Fehler |
+| `lib/dsp.py` | PCM-/DSP-Bausteine | Grenzwerte, Clipping, Sample-Raten, Fenster, rundungs-/NaN-Fälle, deterministische Ausgabe |
+| `lib/features.py` | Audio-/Medienfeature-Berechnung | Kurze/lange/stumme Signale, extreme Werte, numerische Stabilität, deterministische Seeds |
+| `lib/features_validate.py` | Validierung von Feature-/Analyseergebnissen | Jede Invariante, fehlende/falsche Werte, NaN/Infinity, Schema-/Range-Fehler |
+| `lib/media.py` | Medienprobe/-decode/-range | Jedes Format, Korruption, leere/teilweise Dateien, Tool-/Exitfehler, Range-Grenzen, Unicode-Pfade |
+| `lib/provenance_p1.py` | Provenance-Daten/Rechenpfade (P1) | Vollständige Records, fehlende Felder, Hashes, Zeit/IDs, Alt-/Legacy-Pfade, Serialisierung |
+| `lib/publication.py` | Publikationshelfer (Baseline nur 19 % Line) | Erreichbarkeit/Legacy-Status klären; jeder Aufruf- und Fehlerpfad, Ziel-/Backup-/Konfliktfälle, ggf. toten Code entfernen |
+| `lib/render_media.py` | Render-Ausführung/Medienausgabe | Kommandogröße, Tool-Fehler/Timeout, Exitcodes, Ausgabeprüfung, Abbruch/Tempdateien, Formate |
+| `lib/render_recipe.py` | Render-Rezept/Ableitung | Jede Rezeptvariante, ungültige Parameter, deterministische Hashes, Provenance-Verknüpfung |
+| `lib/request_plan.py` | Request-Planungslogik | Leere/teilweise Requests, Reihenfolge, IDs, Mapping, Grenzen, Fehlerfälle |
+| `lib/rpc.py` | RPC-Framing/-Transport | Zeilengrenzen, Unicode/JSON-Fehler, unvollständige Nachrichten, Reader-/Writer-Abbruch, Timeout, Broken Pipe |
+| `lib/segment.py` | Segment-/Zeit-/Cut-Berechnung | Frame-/Sample-Konversion, Off-by-one, Überlappung, negative/riesige Bereiche, Format-/FPS-Grenzen |
+| `lib/verify_members.py` | ZIP-/Member-Verifikation | Zip-Slip, Casefold-Duplikate, CRC, Bombenlimits, fremde Member, Symlink-/Pfadangriffe, unvollständige Zentralverzeichnisse |
+| `lib/waveform.py` | Wellenformdaten | Leere/kleine/riesige Signale, Downsampling, numerische Grenzen, Determinismus |
+
+### 5.2 Controller-Vertrag und Desktop-Grenze
+- **Vertragsgesteuert:** Jede Methode aus `engine/contracts/rpc.json` erhält Tests für gültige Parameter, fehlende/falsche Typen, unbekannte Felder, Größen-/Formatgrenzen (sofern relevant), Projekt-/Tokenbindung, Dispatch, Ergebnis, jeden fachlichen Fehlercode und Fehlerhülle. Die Liste wird automatisch aus dem Vertrag generiert und im Ledger als Abdeckungstabelle geführt; neue Methoden sind sofort Plan-1-Lücken.
+- **Bridge/Main:** `apps/desktop/main/bridge.mjs`, `main/index.mjs`, `main/lib/{import_windows,keymap,media_adapter,media_registry,player,range,request_ast,rpc_client}.mjs`, `preload/index.cjs`. Tests für jeden Export, jede IPC-Methode, Fenster-/Dialogpfade, Token-Lebensdauer/-Widerruf, Whitelist-Umgehungsversuche, Pfadvalidierung, Umgebungs-/Tool-Start, Fehlerfortpflanzung, Datei-/Medien-Range, Request-AST, RPC-Client-Neustart, Renderer-Isolation.
+- **Renderer:** 27 TS/TSX-Dateien. Jede Komponente/jeder Hook/jeder Store-Pfad wird in die Coverage-Matrix aufgenommen: `src.tsx`, `state/*` (API, Provider, Store, State, Escape), `player/useMediaPlayer.ts`, Komponenten (Busy, Field, Format, Icon, Logo, Toasts, Wave) und Views (ActionRail, AppHeader, AppView, BatchPanel, CenterView, ExportDialog, FormatControls, ImportPanel, LoopPanel, RequestsPanel, RevisionTools, RightRail, SplashView). Tests decken Props-/Zustandsvarianten, Fehler-/Lade-/Leerzustände, verzögerte Antworten, Race-Guards, Fokus/Tastatur, Barrierefreiheit, alle UI-Texte/Selektoren und Zustands-Renderer ab.
+- **Skripte:** `scripts/package.py`, `inventory.py`, `license-audit.ps1`, `toolchain.py`, `local-tools.mjs`, `bootstrap.ps1`, `build.ps1`, `dev.ps1`, `doctor.ps1`, `package-install.ps1`, `test.ps1`, `benchmark.ps1`, `load_video.py`, `video_fixtures.py`, `win_metrics.py`, `test_toolchain.py`, `test_win_metrics.py`. Tests für Erfolgs-/Fehler-/Abbruchpfade, Argumentkombinationen, Hash-/Exit-Verträge, idempotente Installation und keine Seiteneffekte auf fremde Installationen.
+
+### 5.3 Ausgeschlossene/nicht anwendbare Teile (nur nach Ledger)
+- Echte akustische Hörprüfung, Geschmacks-/Mischurteile, rechtliche Lizenzfreigabe und kommerzielle Paketfreigabe sind nicht automatisierbar. Sie werden als menschliche Blocker geführt; die Code-/Flow-Abdeckung darf dadurch nicht schöngerechnet werden.
+- Reine Plattformzweige, die auf Windows 11 Pro x64 nachweislich unerreichbar sind (z. B. POSIX-only), können nur mit Begründung und Ablaufdatum ausgenommen werden. Besser ist ein plattformneutraler Test mit Mock plus expliziter Plattformdokumentation.
+- CSS-Text-/Layoutdetails sind nicht Teil der JS-Coverage, aber vollständig in der visuellen Matrix und Plan 2.
+
+## 6. Vollständige Flow-/E2E-Matrix (F01–F32)
+
+Jeder Flow erhält mindestens einen automatisierten Test mit Vorbedingung, Schritten, Datenorakel, Negativ-/Abbruchpfad, Persistenzprüfung und E2E-/UI-Nachweis; sofern relevant zusätzlich installierter Build. Die Kennungen werden im QA-Ledger mit Testnamen abgeglichen.
+
+| ID | Flow | Muss-Pfade / Grenzfälle |
+|---|---|---|
+| F01 | Projekt-Lifecycle | Anlegen, Öffnen, Schließen, Wiederöffnen, ungültiger/fehlender Pfad, bereits offen, anderes Projekt, Fehler beim Schließen, Datenpersistenz |
+| F02 | Import einzeln | Alle unterstützten Formate, Formate mit/ohne Audio, stumme/extrem kurze/lange Medien, fehlerhafte Dateien, Duplikat, Umbenennung, Teilfehler, Cancel |
+| F03 | Import mehrfach/Ordner | Viele Dateien, verschachtelte Ordner, gleiche Basen, Case-Kollisionen, leere Ordner, Fremddateien, Symlink/Junction, Duplikate, Re-Import, Fortschritt |
+| F04 | Bibliothek/Kandidaten | Suche, Filter, Sortierung, Paging, leere/korrupte Medien, Detailöffnung, fehlende Dateien, Mehrfachaktionen, Aktualisierung nach Import/Export |
+| F05 | Revisionen/Proposals | Vorschlagen, annehmen/ablehnen, Überschreiben/Verwerfen, Konflikte, veraltete Revision, Zwei-Fenster/Retry, Undo, Persistenz, Editor-Cut-Blöcke |
+| F06 | Review einzeln/Bulk | Akzeptieren/Ablehnen/Zurückstellen, Warnbestätigung, Filter+Selektion, „Alle gefilterten“, 201er-Mengen, Undo, Teilfehler, Persistenz |
+| F07 | Requests/Markdown/Mapping | Gültige/fragmentierte/fehlerhafte Requests, unbekannte/doppelte Referenzen, IDs, manuelles Mapping, Mapping aufheben, Import, Export/Report |
+| F08 | Namensgebung | Kandidaten-/Asset-Namen, Unicode, Leerzeichen, Sidecars, Kollisionen, Wiederholung, manuelle Namen, gesperrte Namen, Verzeichniswechsel |
+| F09 | Editor/Cuts | Start/Ende, Frame-/Sample-Grenzen, Überlappung, 0-Länge, Reihenfolge, Undo/Redo (soweit vorhanden), Commit, Konflikt, Player-Sync |
+| F10 | Loop-Modus | Vorschlag, Vorschau, Crossfade, Grenzen, Abbruch, ungeeignete Länge, Übernahme, Fehlerpfade, Persistenz |
+| F11 | Batch | Anlegen, Worker-/Queue-Verhalten, Pause/Resume, Cancel, Retry, Teilfehler, Projektwechsel, Neustart, Recovery, Lock-Konflikte |
+| F12 | Export-Vorschau | Neu/Delta/Voll, Ordner/ZIP, verwaltet/flach, Namen, Warnungen, blockierte Kandidaten, Ziel-/Berechtigungsprüfung, veraltete Freigabe, 0 akzeptierte |
+| F13 | Export-Start/Erfolg | Jeder Modus, Ziele, Teil-/Mehrfachdateien, Manifest/Verify, Ledger, Kollisionen, externe Dateiänderung, Toolfehler, Disk-/Rechtefehler, Zeitbudget |
+| F14 | Export-Recovery | Pending prepared/prepared-Staging/publishing/rolling_back; Finish/Rollback/Verwerfen; fehlende/korrupte/fremde Dateien/Manifeste; Backup fehlt; Authorization stale; Ziel extern verändert |
+| F15 | Export-Verifikation/ZIP | CRC, doppelte Casefold-Namen, Zip-Slip, Bombenlimits, fremde Members, fehlende Dateien, Manifest-Schema, Hash-/Größenfehler, Range-/Teilbytes |
+| F16 | Managed Target | Bestehende Paare, Delta, Änderungen, Namen, Fremddateien, unveränderte Baseline, fehlende Baseline, Manifest-Historie/-Backup, Publish-Crashs, Recovery |
+| F17 | Player/Medien | Abspielen/Pause/Stop, Ende, Quell-/Variantenwechsel, Löschen/Entfernen, Formate, fehlende/korrupte Dateien, Audioausgang fehlt, Dauer/Position, mehrfache Play-Aufrufe |
+| F18 | Einstellungen/Keymap | Speichern/Laden, Defaults, ungültige Werte, Konflikt bei Kürzeln, Tastatur-/Schleifen-/Separator-Gates, Neustartpersistenz, Reset |
+| F19 | Tastatur/Fokus/Dialoge | Jede Tastenkombination, Eingabefelder, Escape, Tab-Falle, Modal-/Busy-Zustände, Fokus nach Schließen, Versehen/Double-Tap, Barrierefreiheitsnamen |
+| F20 | Fehler-/Busy-Zustände | Ladeindikatoren, deaktivierte Aktionen mit Begründung, Fehlermeldungen, Retry, Timeout, verlorene IPC-/Controller-Verbindung, Neustart nach Absturz |
+| F21 | Schließen/Neustart | Fenster schließen während Busy/Export/Batch/Import, Wiedereröffnen, Pending-Recovery, keine halben Dateien, keine verlorenen Einstellungen, Doppelstart |
+| F22 | Parallelität/Races | Zwei Fenster/Controller, widersprüchliche Mutationen, gleiche Kandidaten/Ziele, Doppelklick, verspätete Antworten, parallele Imports/Exports, Lock-Freigabe nach Kill |
+| F23 | Paket/Installation | Neues Paket bauen, Manifest prüfen, neues Ziel installieren, Start, Doctor positiv/negativ, fehlende/falsche Tools, beschädigtes Paket, keine Schreibzugriffe auf r2 |
+| F24 | Große Daten/Performance | 100/500 Quellen, 201 Exportvarianten, große Warteschlangen, viele UI-Zeilen, Paging/Filter, Speicher/Handles, nutzbare Antwortzeiten, keine stillen Grenzreduktionen |
+| F25 | Datenintegrität | Hashes/Paare/Sidecars/IDs an jeder Grenze, Transaktionen, keine halben Zustände, Wiederverwendung von Fremdbytes, Backup-Vollständigkeit, Ziel-/Projektbindung |
+| F26 | Sicherheit/Isolation | Path Traversal, Symlink/Junction/UNC/8.3, ZIP-Slip/-Bombe, Manifest-Fälschung, Tool-/Hash-Manipulation, RPC-/Bridge-Whitelist, Schema-Fuzz, IPC-Origin, XSS/Markdown, Informationsleck |
+| F27 | externe Dateisysteme | Berechtigungen, Read-only, Locks, Datei während Betrieb geändert/gelöscht, Wechseldatenträger, auf externem Pfad geöffneter Export, Ziel extern befüllt |
+| F28 | Recovery nach Prozess-Kill | Kill an jedem Journal-/Publish-/Import-/Review-/Batch-Schritt, Neustart, alle zulässigen Aktionen, keine automatische Fremdlöschung, korrekter Pending-/Terminal-Status |
+| F29 | Tool-/CLI-Fehler | Fehlende/falsche ffmpeg/ffprobe/SQLite-Versionen, kaputte Pfade, unerwartete Tool-Ausgaben, Timeout, Exit-Code, keine Freigabe bei ungeprüften Tools |
+| F30 | Installation/Umgebung | Leer-/Langpfad, Leerzeichen/Unicode im Pfad, eingeschränkte Rechte, Offline, parallele Starts, alte Daten, Upgrade/Downgrade, Deinstallation/Restspuren (soweit implementiert) |
+| F31 | Recovery-/Fixture-Wiederholbarkeit | Testläufe erzeugen reproduzierbare Daten, räumen sicher auf, verändern weder r2 noch andere Projekt-/Zielordner, starten aus sauberem Zustand neu |
+| F32 | Regression/Negativpfade | Jeder historisch behobene Fehler B01–B80+ besitzt einen Regressionstest; jeder T-/Akzeptanzfall hat Positiv- und Negativbeleg oder dokumentierten Blocker |
+
+## 7. Daten- und Zustandsmatrizen (Muss kombiniert werden)
+
+### 7.1 Import/Medien
+- Dateitypen: alle unterstützten Video-/Audio-Container/Codecs; Formate ohne Audio, korrupt, leer, nur Audio, langer/stummer Track, variable Bildrate, 8K/kleine Auflösung, Bitraten-/Sampleraten-Grenzen.
+- Quellen: Einzeldatei, mehrere, Ordner, verschachtelt, Symlink/Junction, Read-only, UNC/Netzwerk (lokal verfügbar), lange Pfade, Unicode/Case-Kollision, gleichnamige Dateien, Datei ändert sich während Import.
+- Mengen: 0, 1, 2, 10, 100, 500+, 100-Seiten-Grenzen, große Dateizahl, Speicher-/Handle-Grenzen.
+
+### 7.2 Review/Revision/Requests
+- Kandidaten mit/ohne Warnung, abgelehnt/akzeptiert/zurückgestellt/offen, einzeln/Bulk, Filter aktiv/inaktiv, Auswahl über Seiten, Undo teilweise/komplett.
+- Revisionen: aktueller Status, veraltet, Konflikt, Vorschlag angenommen/abgelehnt/verworfen, Cut gebunden, gleichzeitige Änderung, fehlende Medien.
+- Requests: leere/teilweise/überlange Requests, vorhandene und unbekannte IDs, Duplikate, Unicode, Mapping vorhanden/aufgehoben, Markdown-Syntaxfehler, Einfügen nachträglich.
+
+### 7.3 Export/Recovery
+- Exportart × Modus × Zieltyp × Zielzustand × Autorisierung × Toolstatus × Dateisystemfehler × Recovery-Zeitpunkt. 
+- Zielfälle: leer, bestehendes fremdes Paar, bestehendes eigenes Paar, nur Audio/nur Sidecar, falscher Hash, Manifest fehlt/korrupt/fremd, altes Backup fehlt, Staging unvollständig, voll veröffentlicht, Ziel auf anderem Laufwerk/Netzwerk.
+- Recovery: Zustand prepared/publishing/rolling_back, Aktion Finish/Rollback/Verwerfen/Status, Wiederholung derselben Aktion, Aktion nach Teil-Erfolg, Aktion in falschem Zustand, Aktion mit veralteter Freigabe, Prozess-Kill zwischen jeder Dateioperation.
+- Auth-/Kandidatenfälle: Änderung zwischen Preview und Start, zwischen Start und Recovery, gelöschter/neu angelegter Kandidat, geänderte Bytes, geänderte Namen, Ziel-/Tokenwechsel.
+- Manifest-/Verify-Fälle: Schemafehler, unbekannte Felder, doppelte IDs/Pfade, Hash-/Größenabweichung, Header-/Range-Fehler, Unicode, Casefold, ZIP-Encryption, CRC, Bomben, Zip-Slip, Fremdmember.
+
+### 7.4 Persistenz/Konkurrenz
+- SQLite: leere DB, Migration, halb migriert, korrupt, Read-only, Lock/Busy, Disk full, WAL/SHM-Zustand, gleichzeitige Writer, Backup/Restore, Prozess-Kill mitten in Transaktion.
+- Dateisystem/Konkurrenz: gleicher Kandidat doppelt entschieden, Export/Recovery parallel, Ziel gleichzeitig extern/extern durch zweites Fenster geändert, Batch/Retry doppelt, Fenster während Busy geschlossen.
+- Wiederholbarkeit: jede Mutation mit derselben ID/demselben Token doppelt (sofern Idempotenz zugesichert), Retry nach Timeout, Neustart zwischen Request und Antwort, verlorene Antwort.
+
+## 8. Testdaten, Fixtures und Reproduzierbarkeit
+- Ausschließlich generierte, nicht-musikalische Testmedien (Farben/Töne, FFmpeg-Synthese) und synthetische kleine Dateien für Grenzfälle; keine fremden urheberrechtlichen Inhalte.
+- Jeder Test erzeugt eigene temporäre Projekt-/Arbeits-/Zielordner unter kontrollierten Wurzeln, protokolliert Seeds/Pfade und räumt nur seine eigenen Artefakte ab. Keine Tests schreiben in r2, in frühere Installs oder in fremde Nutzerordner.
+- Testdaten-Generatoren werden versioniert/beschrieben; deterministische Seeds für Fuzzing. Grenzwert-Fixtures (lange Pfade, Unicode, Symlinks/Junctions, ZIPs) werden programmatisch erzeugt und im Ledger als solche gekennzeichnet.
+- Fixtures dürfen nicht von vorherigen Testläufen abhängen; Wiederholung auf leerem `.local`-Unterordner muss dasselbe Ergebnis liefern (Fresh-Environment-Nachweis pro Plan-1-Zyklus).
+- E2E-/Installationsläufe verwenden isolierte Kopien und eindeutige Testprojekt-IDs. Ein Lauf darf keine fremden Dateien ändern; vor/nach dem Lauf wird ein Ist-Snapshot verglichen.
+
+## 9. Ausführungszyklus, Rollen und Nachweise
+
+### 9.1 Zyklusdefinition
+- **Cycle 0 (Baseline):** werkzeuge einrichten, vollständige vorhandene Suiten laufen lassen, Coverage messen, keine Produktänderung. Ergebnis dient als Ausgangspunkt und wird nicht als Freigabe gewertet.
+- **Plan-1-Zyklus N:** Stand einfrieren → Plan-1-Restliste bestimmen → fehlende Tests/Instrumentierung ergänzen → gefundene Defekte reproduzieren und fixen → betroffene Tests, vollständige Python-Suite, Node-Suite, Electron-E2E, Coverage, Paket/Installation (wenn Produktcode geändert) und Doctor/Verify ausführen → Bug-/Coverage-Ledger aktualisieren → Zyklusabschluss.
+- Jeder Zyklus beginnt mit dem letzten Ledger und endet mit einer konkreten Restliste/Next Action. Unerledigtes wird nicht als erledigt markiert.
+- Nach jeder Produktänderung werden alte Testergebnisse/Builds verworfen und neu erhoben; keine Wiederverwendung früherer Freigaben. Kein Push; alle Commits bleiben lokal.
+
+### 9.2 Pflichtkommandos (Kurzreferenz)
+```powershell
+# Python-Coverage mit Subprozessen (aus dem Repo-Root)
+$cov = "$pwd\.local\qa\coverage\cycle-N"
+New-Item -ItemType Directory $cov -Force | Out-Null
+$env:PYTHONPATH = "$pwd\engine;$pwd\.local\qa\coverage_site"
+$env:PYTHONUTF8 = '1'
+$env:COVERAGE_PROCESS_START = "$pwd\.coveragerc"
+$env:COVERAGE_FILE = "$cov\.coverage"
+.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -o addopts="" -q --tb=short engine/tests scripts/test_toolchain.py scripts/test_win_metrics.py
+$code = $LASTEXITCODE
+Remove-Item Env:COVERAGE_PROCESS_START
+.venv\Scripts\python.exe -B -m coverage combine --rcfile=.coveragerc
+.venv\Scripts\python.exe -B -m coverage report --rcfile=.coveragerc --show-missing
+.venv\Scripts\python.exe -B -m coverage json --rcfile=.coveragerc -o "$cov\coverage.json"
+.venv\Scripts\python.exe -B -m coverage html --rcfile=.coveragerc -d "$cov\html"
+# Node-Coverage
+node --test --experimental-test-coverage apps/desktop/tests/*.test.mjs
+# E2E (getrennt, nicht parallel zur vollen Python-Suite)
+$env:FOLEY_E2E_MULTI = '1'; node apps/desktop/tests/product.e2e.mjs
+```
+- Vollständige E2E-/Installationsbefehle stehen in [QA.md](QA.md); für jeden finalen Produktstand gilt die dort beschriebene neue Ziel-/Installationskette. Bei Coverage-Läufen dürfen keine normalen `.coverage`-Dateien im Projektwurzelverzeichnis verbleiben.
+
+### 9.3 Nachweisablage und Pflichtfelder
+- Pro Zyklus: `.local/qa/coverage/cycle-N/` (Rohdaten, kombinierte Daten, Text-/JSON-/HTML-Report, pytest-Log, Node-Log).
+- Bug-ledger und Coverage-Fortschritt: [QA_CAMPAIGN.md](QA_CAMPAIGN.md) mit Commit, Build, Datum, Branch, Statement-/Branch-/Function-Zahlen je Modul, Flow-Abdeckung, neuen/geschlossenen Defekten, offenen Blockerpunkten, Testzahlen und Exit-Codes.
+- Jeder Plan-1-Lauf erhält eine eindeutige Run-ID und einen Commit-Hash; unversionierte lokale Zwischenstände werden nicht als Nachweis geführt.
+- Die Akzeptanz-/T-Matrix wird aus `docs/acceptance.json` und den Testberichten abgeglichen; ein T-ID-Status ohne verlinkten Beleg bleibt `not_run`/`blocked`.
+
+## 10. Übergang zu Plan 2 (Black Spots)
+
+Plan 2 wird **erst nach** der ersten Plan-1-Sättigung neu geschrieben. Er muss die dann noch nicht oder nur strukturell abgedeckten Bereiche gezielt angreifen, mindestens:
+- visuelle Layout-, Text-, Überlauf-, Zoom-/DPI-/Theme-/Kontrast- und Fokusdarstellung;
+- echte akustische Prüfung/Wiedergabe (soweit nicht menschlich blockiert), Audioausgänge/Gerätewechsel;
+- manuelle explorative Bedienung abseits der Automationspfade, unerwartete Nutzerfolgen, lange Bediensitzungen, Fehlerkommunikation;
+- reale/heterogene Mediendateien und ungewöhnliche Container-/Codec-Kombinationen;
+- länger laufende Soak-/Ressourcen-/Speicher-/Handle-Tests, parallele Nutzung, Neustart-/Upgrade-Szenarien über mehrere Zyklen;
+- Sicherheitsangriffe und Missbrauchsszenarien jenseits der weißen Pfadtests, inklusive nativer/Windows-spezifischer Angriffsflächen;
+- Umgebungs-/Hardware-/Netzwerkpfade, nicht getestete Sprach-/Locale-/Zeitzonenkombinationen, Berechtigungs-/Offline-/Clean-Machine-Szenarien;
+- Code außerhalb der Plan-1-Scope-Metrik (z. B. dynamisch generierte Bundles, native/third-party-Tools) und alle begründeten Coverage-Ausnahmen.
+Plan 2 hat eigene Black-Spot-IDs, eigene Oracles (inklusive subjektiver/manueller Protokolle), eigene Exit-Kriterien und denselben Zwei-Läufe-ohne-Befund-Standard. Plan 1 und Plan 2 werden nicht vermischt; ihre Läufe sind getrennt zu protokollieren.
+
+## 11. Aktueller Stand (Cycle 0 abgeschlossen, Stand 2026-12-17)
+- Ausgangsstand: Commit `e8f97fd…`, Produktlaufzeit `6309dad…`, Paket `20261216-214157`; bestehende Suite: 264 Python-Tests (260 pass/4 skip), 32 Node-Tests, 35-Schritt-E2E, Scale-E2E, 201er-UI-Probes. In Cycle 0 wurde **kein Produktcode** geändert; der Produktstand und das Paket bleiben unverändert.
+- **Python-Baseline (coverage.py 7.18.0, Branch, Subprozesserfassung):** 10.619 Statements, 7.645 ausgeführt = **71,99 % Line**; 2.628/4.564 Branches = **57,58 % Branch**; **609/707 Funktionen = 86,14 %**; Klassen 10/15; kombinierte Coverage 67,66 %. 260 Tests bestanden, 4 übersprungen; 19 Prozess-Datendateien wurden kombiniert. Rohdaten: `.local/qa/coverage/cycle-0/`; Nachweise: [python-coverage.txt](qa/cycle-0/python-coverage.txt), [python-function-coverage.md](qa/cycle-0/python-function-coverage.md).
+- **Größte Python-Lücken für Cycle 1:** `lib/publication.py` (19,28 % Line/2,50 % Branch/1 von 9 Funktionen), `lib/verify_members.py` (19,61/10,53/50 %), `recovery.py` (40,00/16,67/28,57 %), `__main__.py` (43,84/22,41/65 %), `lib/provenance_p1.py` (49,02/28,38/100 %), danach `rendering.py`, `workers.py`, `requests.py`, `library.py`, `batch.py`. Erreichbarkeit/Legacy-Status von `recovery.py` und `lib/publication.py` ist vor dem Testen zu klären; `verify_members.py` ist sicherheitskritisch.
+- **Node-Baseline (Cycle 0):** 32/32 Tests bestanden, Exit 0. Geladene Produktionsmodule: `bridge.mjs` 86,99 %/55,52 %/85,00 %; `import_windows.mjs` 97,22/82,93/100; `media_registry.mjs` 100/34,15/80; `range.mjs` 100/26,67/100; `request_ast.mjs` 68,83/40,91/83,33 % (Line/Branch/Funktion). Noch nicht geladen/ungemessen: `main/index.mjs`, `preload/index.cjs`, `main/lib/keymap.mjs`, `media_adapter.mjs`, `player.mjs`, `rpc_client.mjs`. Renderer (27 TS/TSX, 9.004 Zeilen) hat noch keine Coverage-Messung. Nachweis: [node-coverage.txt](qa/cycle-0/node-coverage.txt).
+- **Ausnahmen-Audit:** 54 bestehende `excluded_lines` in 10 Dateien wurden sichtbar gemacht; jede muss in Cycle 1 auf Legitimität/Befristung geprüft oder durch Tests entfernt werden. Siehe [excluded-lines-audit.txt](qa/cycle-0/excluded-lines-audit.txt).
+- **Renderer/Main/Skripte:** keine TSX-Coverage, keine Komponenten-/Hook-Suite, keine vollständige Main-/Preload-/Skript-Matrix; diese Instrumentierung ist Cycle-1-Arbeit.
+- **Weitere noch offene Plan-1-Punkte:** RPC-Vertragsmatrix, Flow-Matrix F01–F32, Property-/Fuzz-/Mutations-/Fault-Injection-/Crash-/Konkurrenz-/Sicherheits-/Installations-/Performance-/Barrierefreiheitstests, Black-Spot-Planung (Plan 2) erst nach Plan-1-Sättigung.
+- Der aktuelle Coverage-/Bug-Fortschritt wird ausschließlich in [QA_CAMPAIGN.md](QA_CAMPAIGN.md) fortgeschrieben; dieses Dokument bleibt die Plan-1-Spezifikation.

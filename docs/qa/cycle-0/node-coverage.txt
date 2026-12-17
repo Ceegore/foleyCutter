@@ -1,0 +1,222 @@
+TAP version 13
+# Subtest: channel name is stable
+ok 1 - channel name is stable
+  ---
+  duration_ms: 37.7762
+  type: 'test'
+  ...
+# Subtest: unknown method rejected
+ok 2 - unknown method rejected
+  ---
+  duration_ms: 132.9027
+  type: 'test'
+  ...
+# Subtest: choose create only succeeds on empty directory
+ok 3 - choose create only succeeds on empty directory
+  ---
+  duration_ms: 49.8436
+  type: 'test'
+  ...
+# Subtest: create rejects non-empty directory
+ok 4 - create rejects non-empty directory
+  ---
+  duration_ms: 114.7481
+  type: 'test'
+  ...
+# Subtest: project.create resolves token to absolute root and clears tokens on open
+ok 5 - project.create resolves token to absolute root and clears tokens on open
+  ---
+  duration_ms: 79.5513
+  type: 'test'
+  ...
+# Subtest: preview/start reuse: same target token, project switch revokes it
+ok 6 - preview/start reuse: same target token, project switch revokes it
+  ---
+  duration_ms: 61.833
+  type: 'test'
+  ...
+# Subtest: long-running export calls use the extended bounded timeout
+ok 7 - long-running export calls use the extended bounded timeout
+  ---
+  duration_ms: 242.5017
+  type: 'test'
+  ...
+# Subtest: zip export sends target directory and zip_name separately
+ok 8 - zip export sends target directory and zip_name separately
+  ---
+  duration_ms: 214.3088
+  type: 'test'
+  ...
+# Subtest: markdown is converted to the AST input for parse and commit
+ok 9 - markdown is converted to the AST input for parse and commit
+  ---
+  duration_ms: 348.0826
+  type: 'test'
+  ...
+# Subtest: import.preview substitutes paths from token, refuses arbitrary path
+ok 10 - import.preview substitutes paths from token, refuses arbitrary path
+  ---
+  duration_ms: 71.5247
+  type: 'test'
+  ...
+# Subtest: drop resolves trusted absolute paths only
+ok 11 - drop resolves trusted absolute paths only
+  ---
+  duration_ms: 57.25
+  type: 'test'
+  ...
+# Subtest: media URL: single flight, revoked on switch, rejects unknown fields
+ok 12 - media URL: single flight, revoked on switch, rejects unknown fields
+  ---
+  duration_ms: 98.146
+  type: 'test'
+  ...
+# Subtest: media info mismatch (wrong artifact_id) rejected
+ok 13 - media info mismatch (wrong artifact_id) rejected
+  ---
+  duration_ms: 152.3088
+  type: 'test'
+  ...
+# Subtest: media info invalid descriptor (bad sha256) rejected
+ok 14 - media info invalid descriptor (bad sha256) rejected
+  ---
+  duration_ms: 117.4344
+  type: 'test'
+  ...
+# Subtest: media path outside opened project root rejected
+ok 15 - media path outside opened project root rejected
+  ---
+  duration_ms: 145.0454
+  type: 'test'
+  ...
+# Subtest: raw root rejected by schema gate (no path passthrough)
+ok 16 - raw root rejected by schema gate (no path passthrough)
+  ---
+  duration_ms: 384.9639
+  type: 'test'
+  ...
+# Subtest: schema failure is surfaced, not silently accepted
+ok 17 - schema failure is surfaced, not silently accepted
+  ---
+  duration_ms: 98.2335
+  type: 'test'
+  ...
+# Subtest: no project: methods that need one are denied
+ok 18 - no project: methods that need one are denied
+  ---
+  duration_ms: 319.1879
+  type: 'test'
+  ...
+# Subtest: freeze blocks subsequent calls including media
+ok 19 - freeze blocks subsequent calls including media
+  ---
+  duration_ms: 131.0459
+  type: 'test'
+  ...
+# Subtest: real registry: media.url + handleMedia 206 partial content and revoke on project.close
+ok 20 - real registry: media.url + handleMedia 206 partial content and revoke on project.close
+  ---
+  duration_ms: 417.2293
+  type: 'test'
+  ...
+# Subtest: files import.commit chunked by 16 with stable deterministic tokens
+ok 21 - files import.commit chunked by 16 with stable deterministic tokens
+  ---
+  duration_ms: 9.9914
+  type: 'test'
+  ...
+# Subtest: files import.preview chunked by 16 and returns aggregate
+ok 22 - files import.preview chunked by 16 and returns aggregate
+  ---
+  duration_ms: 0.9526
+  type: 'test'
+  ...
+# Subtest: too many file paths rejected with TOO_MANY_PATHS
+ok 23 - too many file paths rejected with TOO_MANY_PATHS
+  ---
+  duration_ms: 9.0049
+  type: 'test'
+  ...
+# Subtest: folder paging: first call carries file_limit/file_offset, later carries listing_id
+ok 24 - folder paging: first call carries file_limit/file_offset, later carries listing_id
+  ---
+  duration_ms: 1.5571
+  type: 'test'
+  ...
+# Subtest: folder empty enumeration (file_total 0) returns immediately
+ok 25 - folder empty enumeration (file_total 0) returns immediately
+  ---
+  duration_ms: 1.0345
+  type: 'test'
+  ...
+# Subtest: folder missing listing_id => BAD_RESULT on first page
+ok 26 - folder missing listing_id => BAD_RESULT on first page
+  ---
+  duration_ms: 1.2859
+  type: 'test'
+  ...
+# Subtest: folder changed listing_id => IMPORT_PARTIAL
+ok 27 - folder changed listing_id => IMPORT_PARTIAL
+  ---
+  duration_ms: 0.8589
+  type: 'test'
+  ...
+# Subtest: missing mutation_token on files => BAD_PARAMS from validator
+ok 28 - missing mutation_token on files => BAD_PARAMS from validator
+  ---
+  duration_ms: 0.6476
+  type: 'test'
+  ...
+# Subtest: late RPC failure => IMPORT_PARTIAL
+ok 29 - late RPC failure => IMPORT_PARTIAL
+  ---
+  duration_ms: 2.3544
+  type: 'test'
+  ...
+# Subtest: first page timeout => STATUS_UNKNOWN
+ok 30 - first page timeout => STATUS_UNKNOWN
+  ---
+  duration_ms: 1.0596
+  type: 'test'
+  ...
+# Subtest: guard is called before and after each RPC and its error propagates
+ok 31 - guard is called before and after each RPC and its error propagates
+  ---
+  duration_ms: 2.2327
+  type: 'test'
+  ...
+# Subtest: results are aggregated and no internal fields leak into params
+ok 32 - results are aggregated and no internal fields leak into params
+  ---
+  duration_ms: 1.6605
+  type: 'test'
+  ...
+1..32
+# tests 32
+# suites 0
+# pass 32
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 6323.497
+# start of coverage report
+# ------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# file                        | line % | branch % | funcs % | uncovered lines
+# ------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# apps                        |        |          |         | 
+#  desktop                    |        |          |         | 
+#   main                      |        |          |         | 
+#    bridge.mjs               |  86.99 |    55.52 |   85.00 | 59-68 218-220 237-238 289-300 309 369-377 397-398 400-403 406 408-416 424-428 482-484 518-520 542-551
+#    lib                      |        |          |         | 
+#     import_windows.mjs      |  97.22 |    82.93 |  100.00 | 44-45
+#     media_registry.mjs      | 100.00 |    34.15 |   80.00 | 
+#     range.mjs               | 100.00 |    26.67 |  100.00 | 
+#     request_ast.mjs         |  68.83 |    40.91 |   83.33 | 14 20-22 24-27 45-50 54-55 58-60 68-72
+#   tests                     |        |          |         | 
+#    bridge.test.mjs          | 100.00 |    85.93 |   93.83 | 
+#    import_windows.test.mjs  |  99.59 |    96.72 |   94.55 | 185
+# ------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# all files                   |  92.81 |    64.62 |   90.91 | 
+# ------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# end of coverage report
