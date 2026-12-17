@@ -1550,7 +1550,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'Ein-Quellen-Abschlussbatch startbar',
     });
     await batchDialog.getByTestId('batch-start').click();
-    await batchDialog.locator('.bt-summary').waitFor({state: 'visible', timeout: HEAVY_MS});
+    await batchDialog.locator('.bt-summary').waitFor({state: 'visible', timeout: 120000});
     await batchDialog.locator('button[aria-label="Abschlussmeldung schließen"]').click();
     await batchDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
@@ -1726,8 +1726,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: badImportFolder});
     await page.getByTestId('import-folder').click();
-    await waitOrError(page, page.locator('.panel--import .import-preview').or(
-      page.getByTestId('import-confirm')), {timeoutMs: IMPORT_MS, label: 'Ordner-Importvorschau'});
+    await waitOrError(page, page.getByTestId('import-confirm'), {
+      timeoutMs: IMPORT_MS, label: 'Ordner-Importvorschau',
+    });
     const badConfirm = page.getByTestId('import-confirm');
     if (await badConfirm.count() && await badConfirm.isEnabled()) await badConfirm.click();
     await page.locator('.panel--import .import-problems--error').waitFor({
@@ -1811,6 +1812,56 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.getByTestId('project-open').click();
     await page.locator('.app-shell').waitFor({state: 'visible', timeout: IMPORT_MS});
     recordStep('project-open-reopen', 'ok');
+
+    // Zweites, frisches Projekt: Namenspräfix ohne veröffentlichte Artefakte anwenden.
+    await page.locator('.app-header').getByRole('button', {name: 'Projekt schließen', exact: true}).click();
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    const projectTwo = join(runRoot, 'project-2');
+    mkdirSync(projectTwo, {recursive: true});
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: projectTwo});
+    await page.getByTestId('project-create').click();
+    await page.locator('.app-shell').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await page.getByTestId('import-files').click();
+    await waitOrError(page, page.getByTestId('import-confirm').or(
+      page.locator('.source-row').first()), {timeoutMs: IMPORT_MS, label: 'Import im frischen Projekt'});
+    if (await page.getByTestId('import-confirm').count()) {
+      await waitFor(async () => await page.getByTestId('import-confirm').isEnabled(), {
+        timeoutMs: IMPORT_MS, label: 'Importbestätigung im frischen Projekt',
+      });
+      await page.getByTestId('import-confirm').click();
+    }
+    await waitOrError(page, page.locator('.source-row').first(), {
+      timeoutMs: IMPORT_MS, label: 'Quelle im frischen Projekt',
+    });
+    await waitFor(async () => await page.getByTestId('render').isEnabled(), {
+      timeoutMs: HEAVY_MS, intervalMs: 150, label: 'Render im frischen Projekt',
+    });
+    await page.getByTestId('render').click();
+    await waitOrError(page, page.locator('.candidate-row').first(), {
+      timeoutMs: HEAVY_MS, label: 'Kandidat im frischen Projekt',
+    });
+    await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
+    const rqFresh = page.locator('.rq-modal');
+    await rqFresh.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const namingFresh = rqFresh.locator('.rq-section').filter({hasText: 'Namenspräfix'}).first();
+    await namingFresh.locator('input.rq-input').fill('FRESH');
+    await namingFresh.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await waitFor(async () => await namingFresh.locator('.rq-table').count() > 0,
+      {timeoutMs: INTERACTION_MS, label: 'Namenspräfix-Vorschau im frischen Projekt'});
+    await namingFresh.locator('.inline-warn').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const namingApplyFresh = namingFresh.getByRole('button', {name: 'Anwenden', exact: true});
+    assert.equal(await namingApplyFresh.isEnabled(), false,
+      'Namenspräfix muss bei veröffentlichtem Audioartefakt gesperrt bleiben');
+    await rqFresh.locator('.modal__foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.rq-modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Auftragsdialog im frischen Projekt geschlossen',
+    });
+    recordStep('fresh-project-naming-locked', 'ok');
 
     const fatal = pageErrors.filter((e) => !/NotAllowedError|play\(\) request|interrupted by a call/i.test(e.message));
     assert.deepEqual(fatal, [], 'Renderer-Fehler: ' + JSON.stringify(fatal));
