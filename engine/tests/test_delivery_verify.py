@@ -78,6 +78,7 @@ def test_verify_folder_issue_paths(tmp_path, monkeypatch):
     (folder3 / "manifest.json").write_bytes(raw)
     (folder3 / "a_v001.wav").write_bytes(AUDIO)
     (folder3 / "a_v001.wav.provenance.json").write_bytes(SIDECAR)
+    (folder3 / "subdir").mkdir()
 
     real_ensure = delivery._ensure_regular
 
@@ -134,6 +135,10 @@ def test_verify_zip_real_error_paths(tmp_path, monkeypatch):
                       {**files, "a_v001.wav": b"longer"})
     report = delivery.verify_export(wrong_size)
     assert any(i["code"] == "size_mismatch" for i in report["issues"])
+
+    bad_manifest = _zip(tmp_path / "badmanifest.zip", {"manifest.json": b"{"})
+    report = delivery.verify_export(bad_manifest)
+    assert report["issues"][0]["code"] == "MANIFEST_INVALID"
 
     real_open = zipfile.ZipFile.open
     monkeypatch.setattr(zipfile.ZipFile, "testzip", lambda self: None)

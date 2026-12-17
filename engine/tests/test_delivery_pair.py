@@ -171,6 +171,10 @@ def test_resolve_baseline_state(monkeypatch, tmp_path):
                         lambda *a: {"published_physical_ref": "ref",
                                     "target_root_absolute": str(root)})
     assert delivery._resolve_baseline_state(None, baseline, "folder") == {}
+    both = {**baseline,
+            "c2": {"run_id": "r1", "logical_path": "a.wav",
+                   "audio_sha256": _sha(b"audio")}}
+    assert delivery._resolve_baseline_state(None, both, "folder") == {}
 
     monkeypatch.setattr(delivery.ledger, "load_intent",
                         lambda *a: (_ for _ in ()).throw(
@@ -193,6 +197,16 @@ def test_resolve_baseline_state(monkeypatch, tmp_path):
                                     "target_root_absolute": str(zip_root)})
     assert delivery._resolve_baseline_state(
         None, zip_baseline, "zip") == {}
+    missing_zip_root = tmp_path / "emptyzip"
+    missing_zip_root.mkdir()
+    monkeypatch.setattr(delivery.ledger, "load_intent",
+                        lambda *a: {"published_physical_ref": "ref",
+                                    "target_root_absolute": str(
+                                        missing_zip_root)})
+    assert delivery._resolve_baseline_state(
+        None, zip_baseline, "zip") == {"c1": "missing"}
+    assert delivery._resolve_baseline_state(
+        None, baseline, "weird") == {"c1": "missing"}
 
     monkeypatch.setattr(delivery.ledger, "load_intent",
                         lambda *a: {"published_physical_ref": "ref",

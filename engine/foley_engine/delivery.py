@@ -500,8 +500,6 @@ def _resolve_pair(p: Project, tools: dict, dto: dict, artifact: sqlite3.Row,
     if not _PAIR_NAME_RE.match(name.lower()):
         raise ExportError("BAD_AUDIO_NAME")
     mf.check_pair_names(name)
-    if unicodedata.normalize("NFC", name) != name:
-        raise ExportError("BAD_AUDIO_NAME")
     format_policy, output = _policy_from_sidecar(_read_sidecar(sidecar_path))
     expected_ext = "." + format_policy["container"]
     if not name.lower().endswith(expected_ext):

@@ -57,6 +57,10 @@ def test_reparse_and_filesystem_helpers(monkeypatch, tmp_path):
                                          st_file_attributes=0x400)))
     monkeypatch.setattr(delivery, "_IS_WINDOWS", True)
     assert delivery._is_reparse("x") is True
+    monkeypatch.setattr(delivery, "os", SimpleNamespace(
+        lstat=lambda _p: SimpleNamespace(st_mode=stat.S_IFREG,
+                                         st_file_attributes=0)))
+    assert delivery._is_reparse("x") is False
     monkeypatch.setattr(delivery, "_IS_WINDOWS", False)
     assert delivery._is_reparse("x") is False
 
