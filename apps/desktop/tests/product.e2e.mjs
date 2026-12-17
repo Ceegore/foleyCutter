@@ -280,6 +280,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       dialog.showOpenDialog = async (...args) => {
         const next = queue.shift();
         if (!next) return original(...args);
+        if (next.throw) throw new Error(String(next.throw));
         return {canceled: !!next.canceled, filePaths: Array.isArray(next.paths) ? next.paths : []};
       };
       globalThis.__e2eQueue = queue;
@@ -2091,6 +2092,69 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     await page.getByTestId('import-preflight').check();
     recordStep('importpanel-partial-commit-error', 'ok');
+    const activeImportSource = (await page.locator('.source-row.is-active .source-row__name').innerText()).trim();
+    const activeImportAssignment = await page.evaluate(async ({name}) => {
+      const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
+      const found = (Array.isArray(res?.items) ? res.items : [])
+        .find((item) => item.basename === name);
+      return found ? found.assignment_id : null;
+    }, {name: activeImportSource});
+    assert.ok(activeImportAssignment, 'Aktive Quelle für Import-Commit-Fehlerantwort nicht gefunden');
+    await page.getByTestId('import-preflight').uncheck();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {
+      method: 'import.commit', kind: 'response',
+      value: {
+        items: [{assignment_id: activeImportAssignment}],
+        errors: [{basename: 'partial.wav', code: 'E2E_COMMIT_PARTIAL'}],
+      },
+    });
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'partial.wav',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.locator('.panel--import .import-problems--error').filter({
+      hasText: 'E2E_COMMIT_PARTIAL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.getByTestId('import-preflight').check();
+    recordStep('importpanel-commit-response-errors', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {
+      method: 'import.preview', kind: 'response', value: {items: [], errors: []},
+    });
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .import-preview').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await page.locator('.panel--import .import-preview__stats').filter({
+      hasText: '0 Dateien',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    assert.equal(await page.locator('.panel--import .import-preview__list').count(), 0,
+      'Leere Importvorschau darf keine Quellenliste zeigen');
+    recordStep('importpanel-preview-empty', 'ok');
+    const importCancelEmpty = page.getByTestId('import-cancel');
+    if (await importCancelEmpty.count() && await importCancelEmpty.isEnabled()) await importCancelEmpty.click();
+    await waitFor(async () => await page.locator('.panel--import .import-preview').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Leere Importvorschau abgebrochen',
+    });
+
+    await app.evaluate(() => globalThis.__e2eQueue.push({throw: 'E2E_PICK_FILES_THROW'}));
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'INTERNAL_ERROR',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('importpanel-pick-files-throw', 'ok');
+    await app.evaluate(() => globalThis.__e2eQueue.push({throw: 'E2E_PICK_FOLDER_THROW'}));
+    await page.getByTestId('import-folder').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'INTERNAL_ERROR',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('importpanel-pick-folder-throw', 'ok');
     await page.locator('.dropzone').evaluate((el) => {
       const dt = new DataTransfer();
       dt.items.add(new File(['keine mediendatei'], 'drop-probe.wav', {type: 'audio/wav'}));
@@ -3364,6 +3428,12 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await invokeReactOnClick(page.getByTestId('export'), 'Export-Trigger ohne Annahme');
       const exportNoAccept = page.locator('.modal');
       await exportNoAccept.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await app.evaluate(() => globalThis.__e2eQueue.push({throw: 'E2E_EXPORT_TARGET_THROW'}));
+      await exportNoAccept.locator('button', {hasText: 'Ziel wählen'}).click();
+      await exportNoAccept.locator('.inline-error').filter({
+        hasText: 'INTERNAL_ERROR',
+      }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+      recordStep('whitebox-export-target-throw', 'ok');
       await pushGuardTarget();
       await exportNoAccept.locator('button', {hasText: 'Ziel wählen'}).click();
       await waitFor(async () => (await exportNoAccept.locator('.field__path').first().innerText())
