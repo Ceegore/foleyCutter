@@ -864,6 +864,14 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await waitFor(async () => (await activeSourceLabel()).includes(basenameOf(arrowNext.assignment_id)), {
         timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle nach Pfeiltastenwechsel',
       });
+      await page.keyboard.press('ArrowUp');
+      await waitFor(async () => (await page.locator('.candidate-detail__name').innerText()).includes(arrowStart.name), {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'vorherige Variante per Pfeiltaste',
+      });
+      await waitFor(async () => (await activeSourceLabel()).includes(basenameOf(arrowStart.assignment_id)), {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle nach Aufwärtspfeil',
+      });
+      recordStep('arrow-cross-source-up', 'ok');
       recordStep('arrow-cross-source', 'ok');
       const playbackCandidate = bridgeRoute.candidates.find((c) => c.decision !== 'rejected');
       assert.ok(playbackCandidate, 'Keine nicht abgelehnte Variante fuer die Wiedergabepruefung');
@@ -2864,6 +2872,51 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Tracks-Total geschlossen',
     });
     recordStep('ipc-batch-tracks-total', 'ok');
+
+    await page.getByTestId('batch-trigger').click();
+    const batchPollDialog = page.locator('.bt-dialog');
+    await batchPollDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchPollTrack = batchPollDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchPollTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Poll Quelle geladen',
+    });
+    await batchPollTrack.check();
+    const batchPollStart = batchPollDialog.getByTestId('batch-start');
+    await waitFor(async () => await batchPollStart.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Poll Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-poll-batch', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-poll-batch', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true,
+      value: {
+        batch_id: 'e2e-poll-batch', state: 'running', total: 1, succeeded: 0, failed: 0,
+        items: [],
+      },
+    });
+    await batchPollStart.click();
+    await batchPollDialog.locator('.bt-status .bt-state').filter({
+      hasText: 'Läuft',
+    }).first().waitFor({state: 'visible', timeout: HEAVY_MS});
+    await page.waitForTimeout(400);
+    await clearIpcFaults(app);
+    await ipcFault(app, {method: 'batch.status', kind: 'error', code: 'E2E_BATCH_POLL_FAIL'});
+    await batchPollDialog.locator('.inline-error').filter({
+      hasText: 'E2E_BATCH_POLL_FAIL',
+    }).waitFor({state: 'visible', timeout: HEAVY_MS});
+    recordStep('ipc-batch-poll-error', 'ok');
+    await clearIpcFaults(app);
+    await batchPollDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Poll-Fehler geschlossen',
+    });
 
     await ipcFault(app, {method: 'request.list', kind: 'error', code: 'E2E_REQUEST_LIST_FAIL'});
     await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
