@@ -106,6 +106,14 @@ class Sampling(unittest.TestCase):
     def test_critical_invalidates_even_advisory(self):
         b=batch();p=sampling_plan(b);j=judgments(p);j[0]['verdict']='critical'
         r=sample_gate(b,p,H(p),j,mode='advisory',certificate_valid=True);self.assertFalse(r['passed']);self.assertTrue(r['invalidate_certificate'])
+    def test_unacceptable_verdict_marks_failed_without_invalidation(self):
+        b=batch();p=sampling_plan(b);j=judgments(p);j[0]['verdict']='unacceptable'
+        r=sample_gate(b,p,H(p),j,mode='required',certificate_valid=True)
+        self.assertEqual(r['failed'],[j[0]['id']])
+        self.assertFalse(r['invalidate_certificate'])
+        self.assertTrue(r['pause_auto_for_drift'])
+        self.assertFalse(r['passed'])
+
     def test_changed_artifact_and_plan(self):
         b=batch();p=sampling_plan(b);j=judgments(p);b['candidates'][0]['artifact_sha']=H('changed')
         with self.assertRaisesRegex(ValueError,'SAMPLE_STALE'):sample_gate(b,p,H(p),j,mode='required',certificate_valid=True)

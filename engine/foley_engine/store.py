@@ -672,8 +672,7 @@ def _split_sql(script: str) -> list[str]:
         buf.append(line)
         if stripped.endswith(";"):
             stmt = "\n".join(buf).strip()
-            if stmt.endswith(";"):
-                stmt = stmt[:-1]
+            stmt = stmt.removesuffix(";")
             if stmt:
                 out.append(stmt)
             buf = []

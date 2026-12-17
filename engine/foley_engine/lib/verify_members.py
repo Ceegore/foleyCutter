@@ -40,7 +40,8 @@ def verify_zip(path, expected, *, max_members=30001, max_total=64*1024**3):
     if total>max_total: raise ValueError('TOTAL_LIMIT')
     with zipfile.ZipFile(path) as archive:
         entries=archive.infolist()
-        if len(entries)!=len(expected): raise ValueError('MEMBER_COUNT')
+        if len(entries)!=len(expected):
+            raise ValueError('MEMBER_COUNT')
         seen=set()
         for entry in entries:
             name=entry.orig_filename
@@ -51,13 +52,15 @@ def verify_zip(path, expected, *, max_members=30001, max_total=64*1024**3):
             mode=(entry.external_attr>>16)&0xffff
             if entry.is_dir() or stat.S_IFMT(mode) not in (0,stat.S_IFREG) or entry.flag_bits&1 or entry.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED):
                 raise ValueError('UNSUPPORTED_MEMBER')
-            if entry.file_size!=expected[name]['size_bytes']: raise ValueError('SIZE_MISMATCH')
+            if entry.file_size!=expected[name]['size_bytes']:
+                raise ValueError('SIZE_MISMATCH')
         for entry in entries:
             h=hashlib.sha256(); size=0
             with archive.open(entry) as stream:
                 while chunk:=stream.read(1024*1024):
                     size+=len(chunk)
-                    if size>entry.file_size: raise ValueError('SIZE_MISMATCH')
+                    if size>entry.file_size:
+                        raise ValueError('SIZE_MISMATCH')
                     h.update(chunk)
             if size!=entry.file_size or h.hexdigest()!=expected[entry.filename]['sha256']:
                 raise ValueError('HASH_MISMATCH')

@@ -88,6 +88,12 @@ class TestMatching(unittest.TestCase):
         result = bc.match_events(events, candidates, 8000, 7, 7)
         self.assertEqual(result, {"a": "e2", "b": "e1"})
 
+    def test_shared_event_exhausts_visited_owner(self) -> None:
+        events = [event("e1")]
+        candidates = [candidate("a"), candidate("b")]
+        self.assertEqual(bc.match_events(events, candidates, 8000, 10, 10),
+                         {"a": "e1"})
+
     def test_invalid_inputs_and_duplicate_ids(self) -> None:
         with self.assertRaises(ValueError) as ctx:
             bc.match_events([event("e"), event("e")], [], 8000, 10, 10)
