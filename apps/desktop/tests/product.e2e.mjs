@@ -2191,6 +2191,18 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     const loopRender = loopDialog.getByTestId('loop-render');
     await loopDialog.getByLabel('Crossfade-Frames für Render').fill('0');
+    const loopEndFrame = loopDialog.getByLabel('End-Frame (exklusiv)', {exact: true});
+    const loopEndMax = Number(await loopEndFrame.getAttribute('max'));
+    await loopEndFrame.fill(String(loopEndMax + 1));
+    await waitFor(async () => await loopRender.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Loop-Render für Bounds-Guard aktiv',
+    });
+    await loopRender.click();
+    await loopDialog.locator('.inline-error').filter({
+      hasText: 'Start/Ende ungültig für diesen Track.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('looppanel-bounds-guard', 'ok');
+    await loopEndFrame.fill(String(loopEndMax));
     await waitFor(async () => await loopRender.isEnabled(), {
       timeoutMs: INTERACTION_MS, label: 'Loop-Render gültig konfiguriert',
     });
@@ -2257,6 +2269,53 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.waitForTimeout(300);
     recordStep('ipc-rightrail-row-defer', 'ok');
 
+    const markClear = railFault.locator('.rr-bulk__mark-actions button').filter({hasText: 'Leeren'});
+    if (await markClear.isEnabled()) await markClear.click();
+    await railFault.getByRole('tab', {name: 'Abgelehnt', exact: true}).click();
+    const rejectedRows = railFault.locator('.rr-row');
+    await waitFor(async () => await rejectedRows.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'abgelehnte RightRail-Zeilen vorhanden',
+    });
+    const railSequence = railFault.locator('.rr-seqbtn').filter({hasText: 'Sequenz'});
+    await waitFor(async () => await railSequence.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Sequenz bei abgelehntem Filter aktiv',
+    });
+    await railSequence.click();
+    await page.locator('.toast').filter({
+      hasText: 'Keine abspielbaren Varianten in der aktuellen Auswahl.',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-rightrail-sequence-empty', 'ok');
+    await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
+    await railFault.getByLabel('Varianten durchsuchen').fill('');
+    if (await markClear.isEnabled()) await markClear.click();
+    await waitFor(async () => await railSequence.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Sequenz bei voller Liste aktiv',
+    });
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'error', code: 'E2E_SEQUENCE_FAIL', persistent: true,
+    });
+    await railSequence.click();
+    await page.locator('.toast--error').filter({
+      hasText: 'E2E_SEQUENCE_FAIL',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    recordStep('ipc-rightrail-sequence-error', 'ok');
+
+    const markAllButton = railFault.locator('.rr-bulk__mark-actions button')
+      .filter({hasText: 'Alle gefilterten'});
+    await waitFor(async () => await markAllButton.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Alle-gefilterten Markieren aktiv',
+    });
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'error', code: 'E2E_MARK_ALL_FAIL', persistent: true,
+    });
+    await markAllButton.click();
+    await railFault.locator('.rr-bulk .inline-error').filter({
+      hasText: 'E2E_MARK_ALL_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    recordStep('ipc-rightrail-mark-all-error', 'ok');
+
     const bulkRow = railFault.locator('.rr-row')
       .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
     await bulkRow.locator('.rr-row__mark input[type="checkbox"]').check();
@@ -2285,6 +2344,33 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       state: 'visible', timeout: HEAVY_MS,
     });
     recordStep('ipc-rightrail-undo-error', 'ok');
+    const conflictRow = railFault.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    const conflictMark = conflictRow.locator('.rr-row__mark input[type="checkbox"]');
+    if (!(await conflictMark.isChecked())) await conflictMark.check();
+    await waitFor(async () => await bulkReject.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Sammelablehnung für Konflikt bereit',
+    });
+    await bulkReject.click();
+    await railFault.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'review.bulk', kind: 'response',
+      value: {
+        action_id: null,
+        results: [{status: 'conflict', code: 'E2E_BULK_CONFLICT'}],
+        counts: {applied: 0, skipped: 0, conflict: 1, total: 1},
+        applied_ids: [],
+      },
+    });
+    await railFault.getByTestId('rr-bulk-confirm').click();
+    await railFault.locator('.rr-bulk .inline-error').filter({
+      hasText: 'Konflikte: E2E_BULK_CONFLICT',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.locator('.toast--error').filter({
+      hasText: 'nicht übernommen',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-rightrail-bulk-conflict', 'ok');
+
     await ipcFault(app, {method: 'review.set', kind: 'error', code: 'E2E_RR_ACTION_FAIL'});
     await railFault.locator('.rr-action--bad').first().click();
     await page.locator('.toast--error').filter({
