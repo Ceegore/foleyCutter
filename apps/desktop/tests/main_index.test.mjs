@@ -1,0 +1,223 @@
+import {test, mock} from 'node:test';
+import assert from 'node:assert/strict';
+
+const appEvents = new Map();
+const protocolSchemes = [];
+const protocolHandlers = new Map();
+let webRequestHandler = null;
+let ipcHandler = null;
+let ipcRemoved = 0;
+let exitCodes = [];
+let startupResolve;
+const startup = new Promise((resolve) => {startupResolve = resolve;});
+const windows = [];
+const sessions = [];
+const rpcClients = [];
+const dialogCalls = [];
+
+const app = {
+  on(event, fn) {
+    if (!appEvents.has(event)) appEvents.set(event, []);
+    appEvents.get(event).push(fn);
+  },
+  async whenReady() {},
+  exit(code) {exitCodes.push(code);},
+};
+
+const dialogs = {
+  async showOpenDialog(...args) {dialogCalls.push(['open', ...args]); return {canceled: true, filePaths: []};},
+  async showSaveDialog(...args) {dialogCalls.push(['save', ...args]); return {canceled: true, filePath: ''};},
+  async showMessageBox(...args) {dialogCalls.push(['message', ...args]); return {response: 0, checkboxChecked: false};},
+};
+
+class FakeWebContents {
+  constructor() {
+    this.handlers = new Map();
+    this.mainFrame = {url: 'app://studio/index.html'};
+    this.openHandler = null;
+    this.stops = 0;
+    this.reloads = 0;
+  }
+  setWindowOpenHandler(fn) {this.openHandler = fn;}
+  on(event, fn) {
+    if (!this.handlers.has(event)) this.handlers.set(event, []);
+    this.handlers.get(event).push(fn);
+  }
+  stop() {this.stops++;}
+  reload() {this.reloads++;}
+}
+
+class FakeBrowserWindow {
+  constructor(options) {
+    this.options = options;
+    this.webContents = new FakeWebContents();
+    this.shown = 0;
+    this.loaded = null;
+    this.onceHandlers = new Map();
+    windows.push(this);
+  }
+  once(event, fn) {
+    if (!this.onceHandlers.has(event)) this.onceHandlers.set(event, []);
+    this.onceHandlers.get(event).push(fn);
+  }
+  show() {this.shown++;}
+  reload() {this.reloads = (this.reloads || 0) + 1;}
+  async loadURL(url) {this.loaded = url; startupResolve(this);}
+}
+
+const protocol = {
+  registerSchemesAsPrivileged(schemes) {protocolSchemes.push(schemes);},
+};
+
+const session = {
+  fromPartition(partition) {
+    const s = {
+      partition,
+      permissionRequest: null,
+      permissionCheck: null,
+      devicePermission: null,
+      spellCheck: null,
+      protocol: {
+        handle(scheme, fn) {protocolHandlers.set(scheme, fn);},
+      },
+      webRequest: {
+        onBeforeRequest(fn) {webRequestHandler = fn;},
+      },
+      setPermissionRequestHandler(fn) {s.permissionRequest = fn;},
+      setPermissionCheckHandler(fn) {s.permissionCheck = fn;},
+      setDevicePermissionHandler(fn) {s.devicePermission = fn;},
+      setSpellCheckerEnabled(v) {s.spellCheck = v;},
+    };
+    sessions.push(s);
+    return s;
+  },
+};
+
+const ipcMain = {
+  handle(channel, fn) {ipcHandler = {channel, fn};},
+  removeHandler(channel) {if (ipcHandler?.channel === channel) ipcRemoved++;},
+};
+
+class FakeRpcClient {
+  constructor(options) {
+    this.options = options;
+    this.calls = [];
+    this.closeCode = null;
+    rpcClients.push(this);
+  }
+  async call(method, params, timeout) {
+    this.calls.push({method, params, timeout});
+    if (method === 'hello') {
+      return {protocol_version: 1, epoch: 'e-main', build: 'test', features: []};
+    }
+    if (method === 'shutdown') return {ok: true};
+    return {};
+  }
+  async close(grace) {this.closeCode = grace; return {code: 0};}
+}
+
+mock.module('electron', {
+  namedExports: {
+    app,
+    BrowserWindow: FakeBrowserWindow,
+    dialog: dialogs,
+    ipcMain,
+    protocol,
+    session,
+  },
+});
+mock.module('../main/lib/rpc_client.mjs', {namedExports: {RpcClient: FakeRpcClient}});
+mock.module('../../../scripts/local-tools.mjs', {
+  namedExports: {loadTools: () => new Map([['python', 'C:\\fake\\python.exe']])},
+});
+
+await import('../main/index.mjs');
+const win = await startup;
+const contents = win.webContents;
+const ses = sessions[0];
+const rpc = rpcClients[0];
+
+test('main starts one trusted window and registers all handlers', async () => {
+  assert.equal(windows.length, 1);
+  assert.equal(win.loaded, 'app://studio/index.html');
+  assert.equal(win.shown, 0);
+  win.onceHandlers.get('ready-to-show')[0]();
+  assert.equal(win.shown, 1);
+  assert.equal(win.webContents.openHandler().action, 'deny');
+  assert.deepEqual(protocolSchemes[0].map((x) => x.scheme), ['app', 'foley']);
+  assert.equal(protocolHandlers.get('app') instanceof Function, true);
+  assert.equal(protocolHandlers.get('foley') instanceof Function, true);
+  assert.equal(typeof webRequestHandler, 'function');
+  assert.equal(ses.spellCheck, false);
+  assert.equal(ses.permissionRequest(null, null, () => {}), undefined);
+  assert.equal(ses.permissionCheck(), false);
+  assert.equal(ses.devicePermission(), false);
+  assert.equal(ses.permissionRequest, ses.permissionRequest);
+  assert.equal(ipcHandler.channel, 'studio:call');
+
+  const appResponse = await protocolHandlers.get('app')(
+    new Request('app://studio/index.html'));
+  assert.equal(appResponse.status, 200);
+  assert.match(appResponse.headers.get('Content-Type'), /text\/html/);
+  assert.equal(appResponse.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal((await protocolHandlers.get('app')(
+    new Request('app://studio/index.html', {method: 'POST'}))).status, 405);
+  assert.equal((await protocolHandlers.get('app')(
+    new Request('app://other/index.html'))).status, 404);
+  assert.equal((await protocolHandlers.get('app')(
+    new Request('app://studio/not-allowed.js'))).status, 404);
+  assert.equal((await protocolHandlers.get('foley')(
+    new Request('foley://other/asset/' + 'a'.repeat(64)))).status, 404);
+
+  const requestCalls = [];
+  webRequestHandler({url: 'app://studio/index.html'}, (v) => requestCalls.push(v));
+  webRequestHandler({url: 'https://example.com/x'}, (v) => requestCalls.push(v));
+  assert.deepEqual(requestCalls, [{cancel: false}, {cancel: true}]);
+
+  let prevented = false;
+  appEvents.get('web-contents-created')[0]({}, {
+    on(event, fn) {if (event === 'will-attach-webview') fn({preventDefault: () => {prevented = true;}});},
+  });
+  assert.equal(prevented, true);
+
+  const untrusted = await ipcHandler.fn(
+    {sender: {}, senderFrame: contents.mainFrame}, {method: 'hello'});
+  assert.deepEqual(untrusted, {ok: false, code: 'UNTRUSTED_SENDER'});
+  contents.mainFrame.url = 'app://other';
+  const badOrigin = await ipcHandler.fn(
+    {sender: contents, senderFrame: contents.mainFrame}, {method: 'hello'});
+  assert.deepEqual(badOrigin, {ok: false, code: 'UNTRUSTED_ORIGIN'});
+  contents.mainFrame.url = 'app://studio/index.html';
+  const chosen = await ipcHandler.fn(
+    {sender: contents, senderFrame: contents.mainFrame},
+    {method: 'os.choose', kind: 'create'});
+  assert.deepEqual(chosen, {ok: true, value: null});
+  assert.ok(dialogCalls.some((call) => call[0] === 'open' && call[1] === win));
+  const hello = await ipcHandler.fn(
+    {sender: contents, senderFrame: contents.mainFrame},
+    {method: 'hello', params: {protocol_version: 1}});
+  assert.equal(hello.ok, true);
+  assert.equal(hello.value.protocol_version, 1);
+  const denied = await ipcHandler.fn(
+    {sender: contents, senderFrame: contents.mainFrame},
+    {method: 'os.execute'});
+  assert.deepEqual(denied, {ok: false, code: 'UNKNOWN_METHOD'});
+
+  contents.handlers.get('will-navigate')[0]({preventDefault() {this.prevented = true;}});
+  contents.handlers.get('will-redirect')[0]({preventDefault() {}});
+  contents.handlers.get('did-start-navigation')[0]({}, 'app://studio/index.html', false, true);
+  contents.handlers.get('unresponsive')[0]();
+  contents.handlers.get('render-process-gone')[0]();
+  assert.equal(win.reloads, 1);
+
+  let quitPrevented = false;
+  appEvents.get('before-quit')[0]({preventDefault() {quitPrevented = true;}});
+  assert.equal(quitPrevented, true);
+  await new Promise((resolve) => setImmediate(resolve));
+  appEvents.get('window-all-closed')[0]();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(exitCodes.at(-1), 0);
+  assert.equal(ipcRemoved, 1);
+  assert.equal(rpc.closeCode, 3000);
+  assert.ok(rpc.calls.some((call) => call.method === 'shutdown'));
+});

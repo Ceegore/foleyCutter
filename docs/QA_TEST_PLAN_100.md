@@ -43,11 +43,11 @@ Plan 1 gilt erst als gesättigt, wenn **alle** Punkte gleichzeitig erfüllt sind
 - Skripte unter `scripts/` werden separat über ihre Aufrufpfade und, wo importierbar/ausführbar, mit Coverage oder gezielten Subprozess-Instrumentierungen gemessen; PowerShell-Pfade werden zusätzlich über reale Aufrufe und Fehlerfälle (Exit-Codes, Inhalte, Idempotenz) abgedeckt.
 
 ### 2.2 Node / Electron Main / Preload / Tests
-- Werkzeug: integriertes Node-v22.23.4-Testcoverage (`node --test --experimental-test-coverage`). Keine zusätzliche Bibliothek nötig.
+- Werkzeug: integriertes Node-v22.23.4-Testcoverage (`node --experimental-test-module-mocks --test --experimental-test-coverage`; Modul-Mocks für den Electron-Import von `main/index.mjs`). Keine zusätzliche Bibliothek nötig.
 - Zielmodule: `apps/desktop/main/bridge.mjs`, `main/index.mjs`, `main/lib/*.mjs`, `preload/index.cjs`, ggf. weitere importierte Desktop-Module. Die bestehenden Node-Tests und neue Modul-/Vertragstests müssen alle Exporte und Fehlerzweige treffen.
 - Der integrierte Reporter listet **nur geladene Dateien**. Nicht importierte Module (z. B. `main/index.mjs` oder `preload/index.cjs`) gelten als ungemessen, nicht als abgedeckt; Testdateien zählen nicht zur Produktmetrik. Jede Modulzeile der Host-/Preload-/Hilfsmodule muss einzeln im Ledger erscheinen.
 - Zusätzlich: Electron-Start-/IPC-Integration mit echten Preload-/Renderer-Grenzen, damit keine ungetesteten Electron-API-Zweige als „nur im Main getestet“ durchgehen.
-- Zwischenstand 17.12.2026: 111 Node-Tests; gemessene Produktmodule 100 % Lines; Bridge 100 % Lines/Funktionen, Preload 100 % Lines/Branches/Funktionen; `main/index.mjs`/Renderer noch ungemessen; 18 neue Tests. Offen: Branch-Vollständigkeit, Funktionslücken `media_registry`/`rpc_client`, Main-/Renderer-/Script-Coverage.
+- Zwischenstand 17.12.2026: 115 Node-Tests; alle gemessenen Produktmodule 100 % Lines; `main/index.mjs` 86,36 % Functions / 68,61 % Branches; Bridge 100 % Lines/Funktionen, Preload 100 % Lines/Branches/Funktionen; 22 neue Tests. Offen: Branch-Vollständigkeit, Funktionslücken `main`/`media_registry`/`rpc_client`, Renderer-/Script-Coverage.
 
 ### 2.3 Renderer (TS/TSX)
 - Aktueller blinder Fleck: Es gibt keine automatisierten Renderer-Komponenten-/Hook-Tests und keine TSX-Coverage. UI wurde bisher über Electron-E2E und gezielte Playwright-Probes geprüft.

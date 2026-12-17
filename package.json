@@ -13,7 +13,7 @@
     "tools:show": "node scripts/local-tools.mjs show",
     "renderer:build": "vite build --config apps/desktop/vite.config.ts",
     "renderer:typecheck": "tsc --noEmit -p apps/desktop/tsconfig.json",
-    "test:node": "node --test apps/desktop/tests/*.test.mjs",
+    "test:node": "node --experimental-test-module-mocks --test apps/desktop/tests/*.test.mjs",
     "test:python": "node scripts/local-tools.mjs run-python -- -m pytest -c engine/pyproject.toml engine/tests scripts/test_toolchain.py scripts/test_win_metrics.py",
     "start": "electron ."
   },
