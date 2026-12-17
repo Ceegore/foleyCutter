@@ -158,7 +158,6 @@ function buildValidators(contractDoc){
     validateSchema:true,discriminator:false,
   });
   ajv.addFormat('uuid',/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/);
-  ajv.addFormat('date-time',(v)=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&/[tT]/.test(v));
   const compiled=new Map();
   for(const [m,spec] of Object.entries(contractDoc)){
     for(const label of ['params','result']){
@@ -217,8 +216,6 @@ async function start(){
     validateResult:(method,result)=>validators.check(`${method}.result`,result,`${method}.result`),
     dialogs:{
       show:(view,opts)=>win?dialog.showOpenDialog(win,opts):Promise.resolve({canceled:true,filePaths:[]}),
-      save:(opts)=>win?dialog.showSaveDialog(win,opts):Promise.resolve({canceled:true,filePath:''}),
-      message:(opts)=>win?dialog.showMessageBox(win,opts):Promise.resolve({response:0,checkboxChecked:false}),
     },
   });
 

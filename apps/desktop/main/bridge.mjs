@@ -178,7 +178,7 @@ export function createBridge(opts){
     client,compiled,dialogs,validateParams,validateResult,
   }=opts;
   if(!client||typeof client.call!=='function')throw new Error('BRIDGE_NO_CLIENT');
-  if(!dialogs||typeof dialogs.show!=='function'||typeof dialogs.save!=='function')throw new Error('BRIDGE_NO_DIALOGS');
+  if(!dialogs||typeof dialogs.show!=='function')throw new Error('BRIDGE_NO_DIALOGS');
   if(typeof validateParams!=='function'||typeof validateResult!=='function')throw new Error('BRIDGE_NO_VALIDATOR');
   if(!compiled||typeof compiled!=='object')throw new Error('BRIDGE_NO_CONTRACT');
 

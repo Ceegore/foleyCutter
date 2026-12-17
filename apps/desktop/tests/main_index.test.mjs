@@ -1,5 +1,12 @@
 import {test, mock} from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtemp, writeFile, realpath, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+const UUID = '00000000-0000-4000-8000-000000000001';
+let mediaInfo = null;
 
 const appEvents = new Map();
 const protocolSchemes = [];
@@ -111,6 +118,13 @@ class FakeRpcClient {
       return {protocol_version: 1, epoch: 'e-main', build: 'test', features: []};
     }
     if (method === 'shutdown') return {ok: true};
+    if (method === 'project.create') {
+      return {project_id: UUID, name: 'demo', epoch: 'e-1', schema_version: 1};
+    }
+    if (method === 'media.info' && mediaInfo) {
+      return {artifact_id: mediaInfo.artifact_id, path: mediaInfo.path,
+        sha256: mediaInfo.sha256};
+    }
     return {};
   }
   async close(grace) {this.closeCode = grace; return {code: 0};}
@@ -131,7 +145,13 @@ mock.module('../../../scripts/local-tools.mjs', {
   namedExports: {loadTools: () => new Map([['python', 'C:\\fake\\python.exe']])},
 });
 
+const uncaughtBefore = new Set(process.listeners('uncaughtException'));
+const rejectionBefore = new Set(process.listeners('unhandledRejection'));
 await import('../main/index.mjs');
+const mainCrashHandlers = process.listeners('uncaughtException').filter(
+  (fn) => !uncaughtBefore.has(fn) && /MAIN_CRASH/.test(Function.prototype.toString.call(fn)));
+const mainRejectionHandlers = process.listeners('unhandledRejection').filter(
+  (fn) => !rejectionBefore.has(fn) && /MAIN_REJECTION/.test(Function.prototype.toString.call(fn)));
 const win = await startup;
 const contents = win.webContents;
 const ses = sessions[0];
@@ -203,6 +223,30 @@ test('main starts one trusted window and registers all handlers', async () => {
     {method: 'os.execute'});
   assert.deepEqual(denied, {ok: false, code: 'UNKNOWN_METHOD'});
 
+  const projectRoot = await realpath(await mkdtemp(join(tmpdir(), 'foley-main-')));
+  try {
+    dialogs.showOpenDialog = async () => ({canceled: false, filePaths: [projectRoot]});
+    const selected = await ipcHandler.fn(
+      {sender: contents, senderFrame: contents.mainFrame}, {method: 'os.choose', kind: 'create'});
+    assert.equal(selected.ok, true);
+    const created = await ipcHandler.fn(
+      {sender: contents, senderFrame: contents.mainFrame},
+      {method: 'project.create', params: {path_token: selected.value.token}});
+    assert.equal(created.ok, true);
+    const mediaPath = join(projectRoot, 'art-1.wav');
+    const payload = Buffer.from('RIFF....WAVE');
+    await writeFile(mediaPath, payload);
+    mediaInfo = {artifact_id: UUID, path: await realpath(mediaPath),
+      sha256: createHash('sha256').update(payload).digest('hex')};
+    const media = await ipcHandler.fn(
+      {sender: contents, senderFrame: contents.mainFrame},
+      {method: 'media.url', artifact_id: UUID});
+    assert.equal(media.ok, true);
+    assert.match(media.value.url, /^foley:\/\/media\/asset\/[a-f0-9]{64}$/);
+  } finally {
+    await rm(projectRoot, {recursive: true, force: true});
+  }
+
   contents.handlers.get('will-navigate')[0]({preventDefault() {this.prevented = true;}});
   contents.handlers.get('will-redirect')[0]({preventDefault() {}});
   contents.handlers.get('did-start-navigation')[0]({}, 'app://studio/index.html', false, true);
@@ -220,4 +264,8 @@ test('main starts one trusted window and registers all handlers', async () => {
   assert.equal(ipcRemoved, 1);
   assert.equal(rpc.closeCode, 3000);
   assert.ok(rpc.calls.some((call) => call.method === 'shutdown'));
+  assert.ok(mainCrashHandlers.length >= 1);
+  assert.ok(mainRejectionHandlers.length >= 1);
+  for (const handler of mainCrashHandlers) handler(new Error('crash'));
+  for (const handler of mainRejectionHandlers) handler(new Error('rejection'), Promise.resolve());
 });
