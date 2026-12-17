@@ -1623,6 +1623,20 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     const active = await page.locator('.candidate-row.is-active').count();
     assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');
 
+    await page.getByTestId('recovery').click();
+    const recoveryDialog = page.locator('.modal');
+    await recoveryDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await recoveryDialog.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Wiederherstellungsdialog geschlossen',
+    });
+    recordStep('recovery-dialog-cover', 'ok');
+
+    await page.getByRole('button', {name: 'Projekt schließen', exact: true}).click();
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    recordStep('project-close-cover', 'ok');
+    await shot('09-project-closed.png');
+
     const fatal = pageErrors.filter((e) => !/NotAllowedError|play\(\) request|interrupted by a call/i.test(e.message));
     assert.deepEqual(fatal, [], 'Renderer-Fehler: ' + JSON.stringify(fatal));
     log('screenshots', {dir: dirs.shots});
