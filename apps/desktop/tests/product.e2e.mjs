@@ -1498,6 +1498,51 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('batch-controls-cover', 'ok');
 
+    // RequestsPanel: Formate, Warnung, Commit, Fehler, Leeren und Namenspräfix.
+    await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
+    const rq = page.locator('.rq-modal');
+    await rq.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const importSec = rq.locator('.rq-section').first();
+    await importSec.getByRole('tab', {name: 'JSON', exact: true}).click();
+    await importSec.getByRole('tab', {name: 'TXT', exact: true}).click();
+    await importSec.getByRole('tab', {name: 'Markdown', exact: true}).click();
+    await importSec.getByRole('tab', {name: 'TXT', exact: true}).click();
+    const rqText = importSec.locator('.rq-text');
+    await rqText.fill('ID: E2E-TXT-75\nDateiname: `e2e-txt-75.wav`\n');
+    await importSec.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await waitFor(async () => await importSec.locator('.rq-table-wrap').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'TXT-Request-Vorschau',
+    });
+    await importSec.getByLabel('Warnungen bestätigt').check();
+    await importSec.getByRole('button', {name: 'Übernehmen', exact: true}).click();
+    await waitFor(async () => await importSec.locator('.inline-success').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'TXT-Request-Commit',
+    });
+    await importSec.getByRole('tab', {name: 'JSON', exact: true}).click();
+    await rqText.fill('{');
+    await importSec.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await rq.locator('.inline-error').first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await rq.locator('.modal__foot button').filter({hasText: 'Leeren'}).click();
+    const namingSec = rq.locator('.rq-section').filter({hasText: 'Namenspräfix'}).first();
+    await namingSec.locator('input.rq-input').fill('E2E');
+    await namingSec.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await waitFor(async () => await namingSec.locator('.rq-table').count() > 0
+      || await namingSec.locator('.rq-empty').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Namenspräfix-Vorschau',
+    });
+    const namingApply = namingSec.getByRole('button', {name: 'Anwenden', exact: true});
+    if (await namingApply.isEnabled()) {
+      await namingApply.click();
+      await waitFor(async () => await namingSec.locator('.inline-success').count() > 0, {
+        timeoutMs: INTERACTION_MS, label: 'Namenspräfix angewendet',
+      });
+    }
+    await rq.locator('.modal__foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.rq-modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Auftragsdialog nach Zusatzblock geschlossen',
+    });
+    recordStep('requests-controls-cover', 'ok');
+
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
     assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');
