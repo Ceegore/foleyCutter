@@ -1124,6 +1124,12 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       assert.equal(await ambInput.isEnabled(), true, 'Ambigues Zuordnungsfeld gesperrt');
       assert.equal(await ambAssign.isEnabled(), true, 'Zuordnen bei ambiguer Quelle gesperrt');
       await ambInput.fill('AMB-A');
+      await ipcFault(app, {method: 'request.assign', kind: 'error', code: 'E2E_REQUEST_ASSIGN_FAIL'});
+      await ambAssign.click();
+      await rq.locator('.inline-error').filter({
+        hasText: 'E2E_REQUEST_ASSIGN_FAIL',
+      }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await clearIpcFaults(app);
       await ambAssign.click();
       await waitFor(async () => {
         const t = await ambRow.innerText();
@@ -1638,6 +1644,12 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'TXT-Request-Vorschau',
     });
     await importSec.getByLabel('Warnungen bestätigt').check();
+    await ipcFault(app, {method: 'request.commit', kind: 'error', code: 'E2E_REQUEST_COMMIT_FAIL'});
+    await importSec.getByRole('button', {name: 'Übernehmen', exact: true}).click();
+    await rq.locator('.inline-error').filter({
+      hasText: 'E2E_REQUEST_COMMIT_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
     await importSec.getByRole('button', {name: 'Übernehmen', exact: true}).click();
     await waitFor(async () => await importSec.locator('.inline-success').count() > 0, {
       timeoutMs: INTERACTION_MS, label: 'TXT-Request-Commit',
@@ -1646,6 +1658,12 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await rqText.fill('{');
     await importSec.getByRole('button', {name: 'Vorschau', exact: true}).click();
     await rq.locator('.inline-error').first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await rq.locator('.modal__foot button').filter({hasText: 'Leeren'}).click();
+    await rqText.fill('x'.repeat(4 * 1024 * 1024 + 1));
+    await importSec.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await rq.locator('.inline-error').filter({
+      hasText: 'EINGABE_ZU_GROSS',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     await rq.locator('.modal__foot button').filter({hasText: 'Leeren'}).click();
     const namingSec = rq.locator('.rq-section').filter({hasText: 'Namenspräfix'}).first();
     await namingSec.locator('input.rq-input').fill('E2E');
@@ -2637,8 +2655,14 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       name: 'Unterbrochenen Export verwerfen', exact: true,
     });
     await genericDiscard.waitFor({state: 'visible', timeout: INTERACTION_MS});
-    await ipcFault(app, {method: 'export.recover', kind: 'error', code: 'E2E_RECOVER_FAIL'});
+    await ipcFault(app, {
+      method: 'export.recover', kind: 'response',
+      value: {status: 'ok', recovered: true, action: 'rollback'},
+    });
     await genericDiscard.click();
+    await exportFault.locator('.inline-success').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
     await page.waitForTimeout(300);
     await exportFault.locator('button[aria-label="Export schließen"]').click();
     await waitFor(async () => await page.locator('.modal').count() === 0, {
@@ -2675,7 +2699,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       name: 'Unterbrochenen Export abschließen', exact: true,
     });
     await managedFinish.waitFor({state: 'visible', timeout: INTERACTION_MS});
-    await ipcFault(app, {method: 'export.recover', kind: 'error', code: 'E2E_RECOVER_FAIL'});
+    await ipcFault(app, {method: 'export.recover', kind: 'error', code: 'AUTHORIZATION_STALE'});
     await managedFinish.click();
     const managedRollback = exportFaultManaged.getByRole('button', {
       name: 'Unterbrochenen Export zurückrollen', exact: true,
@@ -2689,6 +2713,84 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'Export-Faultdialog (verwaltet) geschlossen',
     });
     recordStep('ipc-export-recovery-managed', 'ok');
+
+    await page.getByTestId('export').click();
+    const exportRecoverySuccess = page.locator('.modal');
+    await exportRecoverySuccess.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportRecoverySuccess.locator('.seg__btn').filter({hasText: /^Ordner$/}).click();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: faultFolderTarget});
+    await exportRecoverySuccess.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportRecoverySuccess.locator('.field__path').first().innerText())
+      .includes(basename(faultFolderTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'Recovery-Erfolgsziel gewählt',
+    });
+    await ipcFault(app, {
+      method: 'export.status', kind: 'response', value: {kind: 'folder', pending: true},
+    });
+    await exportRecoverySuccess.getByTestId('inspect-recovery').click();
+    const recoverySuccessResolve = exportRecoverySuccess.getByRole('button', {
+      name: 'Unterbrochenen Export auflösen', exact: true,
+    });
+    await recoverySuccessResolve.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'export.recover', kind: 'response', value: {status: 'invalid'},
+    });
+    await recoverySuccessResolve.click();
+    await exportRecoverySuccess.locator('.inline-error').filter({
+      hasText: 'nicht automatisch aufgelöst',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {method: 'export.recover', kind: 'response', value: {}});
+    await recoverySuccessResolve.click();
+    await exportRecoverySuccess.locator('.inline-error').filter({
+      hasText: 'wurde nicht aufgelöst',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'export.recover', kind: 'response',
+      value: {status: 'ok', recovered: true, action: 'finish', entries: 2},
+    });
+    await recoverySuccessResolve.click();
+    await exportRecoverySuccess.locator('.inline-success').filter({
+      hasText: 'Unterbrochener Export abgeschlossen',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportRecoverySuccess.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Recovery-Erfolgsdialog geschlossen',
+    });
+    recordStep('ipc-export-recovery-success', 'ok');
+
+    await page.getByTestId('export').click();
+    const exportRecoveryNoChanges = page.locator('.modal');
+    await exportRecoveryNoChanges.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: faultFolderTarget});
+    await exportRecoveryNoChanges.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportRecoveryNoChanges.locator('.field__path').first().innerText())
+      .includes(basename(faultFolderTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'No-Changes-Recoveryziel gewählt',
+    });
+    await ipcFault(app, {
+      method: 'export.status', kind: 'response', value: {kind: 'folder', pending: true},
+    });
+    await exportRecoveryNoChanges.getByTestId('inspect-recovery').click();
+    const recoveryNoChangesResolve = exportRecoveryNoChanges.getByRole('button', {
+      name: 'Unterbrochenen Export auflösen', exact: true,
+    });
+    await recoveryNoChangesResolve.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'export.recover', kind: 'response', value: {status: 'no_changes'},
+    });
+    await recoveryNoChangesResolve.click();
+    await exportRecoveryNoChanges.locator('.inline-success').filter({
+      hasText: 'Kein unterbrochener Export mehr vorhanden',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportRecoveryNoChanges.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'No-Changes-Recoverydialog geschlossen',
+    });
+    recordStep('ipc-export-recovery-no-changes', 'ok');
 
     const faultUxTarget = join(runRoot, 'fault-export-ux');
     mkdirSync(faultUxTarget, {recursive: true});
