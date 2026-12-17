@@ -229,7 +229,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       dialog.showOpenDialog = async (...args) => {
         const next = queue.shift();
         if (!next) return original(...args);
-        return {canceled: false, filePaths: next.paths};
+        return {canceled: !!next.canceled, filePaths: Array.isArray(next.paths) ? next.paths : []};
       };
       globalThis.__e2eQueue = queue;
     }, {queue: [{paths: [dirs.project]}, {paths: [folderMode ? dirs.input : fixture]}, {paths: [dirs.export]}]});
@@ -1779,6 +1779,38 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('importpanel-invalid-file', 'ok');
 
+    await app.evaluate(() => {
+      globalThis.__e2eQueue.push({canceled: true});
+    });
+    await page.getByTestId('import-files').click();
+    await page.waitForTimeout(300);
+    recordStep('importpanel-dialog-cancel', 'ok');
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {method: 'import.preview', kind: 'error', code: 'E2E_IMPORT_PREVIEW_FAIL'});
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'E2E_IMPORT_PREVIEW_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('importpanel-preview-error', 'ok');
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await page.getByTestId('import-files').click();
+    await waitOrError(page, page.getByTestId('import-confirm'), {
+      timeoutMs: IMPORT_MS, label: 'Importvorschau vor Commit-Fehler',
+    });
+    await waitFor(async () => await page.getByTestId('import-confirm').isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Importbestätigung vor Commit-Fehler',
+    });
+    await ipcFault(app, {method: 'import.commit', kind: 'error', code: 'E2E_IMPORT_COMMIT_FAIL'});
+    await page.getByTestId('import-confirm').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'E2E_IMPORT_COMMIT_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('importpanel-commit-error', 'ok');
+
     // Letzte CenterView-/Media-Handler: Reset auf letzten Render, Media-Events, Ablehnen.
     await page.getByLabel('Präfix', {exact: true}).fill('e2e');
     await page.getByLabel('Präfix', {exact: true}).fill('');
@@ -1907,6 +1939,33 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await historyBack.click();
     await clearIpcFaults(app);
     await batchFaultDialog.locator('.bt-history-head button').click();
+    await batchFaultDialog.locator('.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]')
+      .first().check();
+    await waitFor(async () => await batchFaultDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Start für Create-Fehler bereit',
+    });
+    await ipcFault(app, {method: 'batch.create', kind: 'error', code: 'E2E_BATCH_CREATE_FAIL'});
+    await batchFaultDialog.getByTestId('batch-start').click();
+    await batchFaultDialog.locator('.inline-error').filter({
+      hasText: 'E2E_BATCH_CREATE_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-batch-create-error', 'ok');
+    await ipcFault(app, {method: 'batch.status', kind: 'error', code: 'E2E_BATCH_STATUS_FAIL'});
+    await batchFaultDialog.locator('.bt-history__row').first().click();
+    await batchFaultDialog.locator('.inline-error').filter({
+      hasText: 'E2E_BATCH_STATUS_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-batch-status-error', 'ok');
+    const completedHistory = batchFaultDialog.locator('.bt-history__row').filter({
+      hasText: 'Abgeschlossen',
+    }).first();
+    if (await completedHistory.count()) {
+      await completedHistory.click();
+      await batchFaultDialog.locator('.bt-summary').waitFor({
+        state: 'visible', timeout: INTERACTION_MS,
+      });
+      await batchFaultDialog.locator('button[aria-label="Abschlussmeldung schließen"]').click();
+    }
     await batchFaultDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Fault-Phase geschlossen',
@@ -2127,11 +2186,43 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('recovery-dialog-cover', 'ok');
 
+    await ipcFault(app, {method: 'project.close', kind: 'error', code: 'E2E_PROJECT_CLOSE_FAIL'});
+    await page.getByRole('button', {name: 'Projekt schließen', exact: true}).click();
+    await page.locator('.toast--error').filter({
+      hasText: 'Projekt schließen fehlgeschlagen',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    await waitFor(async () => await page.getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }).isEnabled(), {timeoutMs: INTERACTION_MS, label: 'Projekt schließen nach Fehler bereit'});
     await page.getByRole('button', {name: 'Projekt schließen', exact: true}).click();
     await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
-    recordStep('project-close-cover', 'ok');
-    await shot('09-project-closed.png');
+    recordStep('project-close-error-cover', 'ok');
 
+    // Dialog-Abbruch im Splash.
+    await app.evaluate(() => {
+      globalThis.__e2eQueue.push({canceled: true});
+    });
+    await waitFor(async () => await page.getByTestId('project-open').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Projekt öffnen nach Fehler bereit',
+    });
+    await page.getByTestId('project-open').click();
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator('.splash').count(), 1, 'Splash muss nach Abbruch bleiben');
+    recordStep('project-open-cancel-cover', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await ipcFault(app, {method: 'project.open', kind: 'error', code: 'E2E_PROJECT_OPEN_FAIL'});
+    await page.getByTestId('project-open').click();
+    await page.locator('.splash .inline-error').filter({
+      hasText: 'E2E_PROJECT_OPEN_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    await waitFor(async () => await page.getByTestId('project-open').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Projekt öffnen nach Fehler erneut bereit',
+    });
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: dirs.project});
@@ -2144,6 +2235,32 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
     const projectTwo = join(runRoot, 'project-2');
     mkdirSync(projectTwo, {recursive: true});
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: projectTwo});
+    await ipcFault(app, {method: 'project.create', kind: 'response', value: {name: 'ungueltig'}});
+    await page.getByTestId('project-create').click();
+    await page.locator('.splash .inline-error').filter({
+      hasText: 'Controller lieferte keine gültige Projekt-ID.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('project-create-invalid-id', 'ok');
+    await clearIpcFaults(app);
+    await waitFor(async () => await page.getByTestId('project-create').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Projekt anlegen nach Fehler bereit',
+    });
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: projectTwo});
+    await ipcFault(app, {method: 'project.create', kind: 'error', code: 'E2E_PROJECT_CREATE_FAIL'});
+    await page.getByTestId('project-create').click();
+    await page.locator('.splash .inline-error').filter({
+      hasText: 'E2E_PROJECT_CREATE_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('project-create-error', 'ok');
+    await clearIpcFaults(app);
+    await waitFor(async () => await page.getByTestId('project-create').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Projekt anlegen nach Fehler bereit',
+    });
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: projectTwo});
