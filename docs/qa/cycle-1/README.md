@@ -1,6 +1,6 @@
 # QA Cycle 1 — Zwischenstand (2026-12-17, in Arbeit)
 
-**Produktstand:** Quellstand `f116363…` (B81-Bridge-Fix in `af8de03…`, B82-Request-Parser-Fix, Library-Cleanup); letzter Standard-Produktbuild `20261216-214157` (B80). Sauberer QA-Verifikationsbuild auf D:: `D:\Projects\FoleyCutter\foley-sound-studio\out\Studio-Windows-x64-20261217-050111` (B82), installiert unter `D:\Projects\FoleyCutter\Studio-Test-20261217-050111`; der frühere B81-QA-Build und alle C:-QA-Bestände wurden entfernt, der B81-Fix ist im B82-Paket enthalten (nicht in den Produkt-Release-Dokumenten). Kein Release, kein Push. Ziel: Lücken aus der korrigierten Baseline schließen und Defekte suchen. Vollständiger Cycle-1-Abschluss (Full Coverage, übrige Flows) steht noch aus.
+**Produktstand:** Quellstand `faa6232…` (B81-Bridge-Fix in `af8de03…`, B82-Request-Parser-Fix, Library-Cleanup, B83-Editor-Commit-Replay-Fix); letzter Standard-Produktbuild `20261216-214157` (B80). Sauberer QA-Verifikationsbuild auf D:: `D:\Projects\FoleyCutter\foley-sound-studio\out\Studio-Windows-x64-20261217-050111` (B82), installiert unter `D:\Projects\FoleyCutter\Studio-Test-20261217-050111`; der frühere B81-QA-Build und alle C:-QA-Bestände wurden entfernt, der B81-Fix ist im B82-Paket enthalten (nicht in den Produkt-Release-Dokumenten). Kein Release, kein Push. Ziel: Lücken aus der korrigierten Baseline schließen und Defekte suchen. Vollständiger Cycle-1-Abschluss (Full Coverage, übrige Flows) steht noch aus.
 
 ## Neue Tests
 - **Python (378 neue Tests):**
