@@ -120,6 +120,31 @@ def test_mkdir_private_and_same_volume(monkeypatch, tmp_path):
     assert em._same_volume(tmp_path, tmp_path) is True
 
 
+def test_validate_args_success_and_target_token(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    target = tmp_path / "target"
+    target.mkdir()
+    work = tmp_path / "work"
+    work.mkdir()
+    p = SimpleNamespace(root=project)
+    monkeypatch.setattr(em, "_same_volume", lambda _a, _b: True)
+    result = em._validate_args(p, {"target": str(target),
+                                   "work_root": str(work),
+                                   "candidate_ids": ["c1"]},
+                               need_work_root=True)
+    assert result["preview_args"]["work_root"] == str(work)
+    result2 = em._validate_args(p, {"target": str(target),
+                                    "candidate_ids": []},
+                                need_work_root=False)
+    assert result2["work_root"] is None
+    assert em._target_token(target) != em._target_token(target, work)
+
+
+def test_cleanup_missing_stage(tmp_path):
+    em._cleanup({"staged": tmp_path / "missing"})
+
+
 def test_validate_args_errors(monkeypatch, tmp_path):
     project = tmp_path / "project"
     project.mkdir()

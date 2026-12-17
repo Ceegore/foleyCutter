@@ -9,6 +9,10 @@ import pytest
 from foley_engine import export_managed as em
 
 
+def _sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def _layout(tmp_path):
     base = tmp_path / "work"
     staged = base / "stage"
@@ -40,6 +44,22 @@ def test_publish_unchanged_and_missing_live(tmp_path, monkeypatch):
     em._publish({}, [], [{"candidate_id": "c1", "action": "new",
                           "before": _before()}], target2, layout)
     assert (target2 / "manifest.json").exists()
+
+
+def test_publish_old_live_missing_then_publish(tmp_path, monkeypatch):
+    layout = _layout(tmp_path)
+    target = tmp_path / "target"
+    target.mkdir()
+    layout["staged_manifest"].write_bytes(b"{}")
+    (layout["staged"] / "a.wav").write_bytes(b"x")
+    (layout["staged"] / "a.wav.provenance.json").write_bytes(b"s")
+    monkeypatch.setattr(em.mf, "expected_members", lambda _doc: {
+        "a.wav": {"sha256": _sha(b"x")},
+        "a.wav.provenance.json": {"sha256": _sha(b"s")}})
+    entry = {"candidate_id": "c1", "action": "new", "name": "a.wav"}
+    items = [{"candidate_id": "c1", "action": "new", "before": _before()}]
+    em._publish({}, [entry], items, target, layout)
+    assert (target / "a.wav").read_bytes() == b"x"
 
 
 def test_publish_foreign_before_none(tmp_path, monkeypatch):
