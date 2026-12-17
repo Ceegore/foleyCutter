@@ -1825,6 +1825,17 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await loopDialog.locator('.inline-error').first().waitFor({
       state: 'visible', timeout: INTERACTION_MS,
     });
+    const loopRender = loopDialog.getByTestId('loop-render');
+    await loopDialog.getByLabel('Crossfade-Frames für Render').fill('0');
+    await waitFor(async () => await loopRender.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Loop-Render gültig konfiguriert',
+    });
+    await ipcFault(app, {method: 'loop.render', kind: 'error', code: 'E2E_LOOP_RENDER'});
+    await loopRender.click();
+    await loopDialog.locator('.inline-error').filter({
+      hasText: 'E2E_LOOP_RENDER',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('looppanel-render-error', 'ok');
     await page.locator('.lp-backdrop').click({position: {x: 5, y: 5}});
     await waitFor(async () => await page.locator('.lp-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Loop-Dialog per Backdrop geschlossen',
@@ -1902,6 +1913,18 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('ipc-batch-pager', 'ok');
 
+    await ipcFault(app, {method: 'request.list', kind: 'error', code: 'E2E_REQUEST_LIST_FAIL'});
+    await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
+    const rqListFault = page.locator('.rq-modal');
+    await rqListFault.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await rqListFault.locator('.inline-error').first().waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await rqListFault.locator('.modal__foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.rq-modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Auftragsdialog nach Listenfehler geschlossen',
+    });
+    recordStep('ipc-requests-list-error', 'ok');
     await ipcFault(app, {method: 'request.list', kind: 'transform', total: 201, persistent: true});
     await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
     const rqFault = page.locator('.rq-modal');
@@ -1919,13 +1942,19 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await ordersBack.click();
     recordStep('ipc-requests-pager', 'ok');
 
-    await ipcFault(app, {
-      method: 'naming.preview', kind: 'transform', total: 201, unlock: true, persistent: true,
-    });
+    await ipcFault(app, {method: 'naming.preview', kind: 'error', code: 'E2E_NAMING_PREVIEW_FAIL'});
     const namingFault = rqFault.locator('.rq-section').filter({
       hasText: 'Namenspräfix',
     }).first();
     await namingFault.locator('input.rq-input').fill('IPC');
+    await namingFault.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await rqFault.locator('.inline-error').first().waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    recordStep('ipc-naming-preview-error', 'ok');
+    await ipcFault(app, {
+      method: 'naming.preview', kind: 'transform', total: 201, unlock: true, persistent: true,
+    });
     await namingFault.getByRole('button', {name: 'Vorschau', exact: true}).click();
     await waitFor(async () => await namingFault.locator('.rq-table').count() > 0, {
       timeoutMs: INTERACTION_MS, label: 'Namenspräfix-Vorschau Fault',
@@ -1940,12 +1969,18 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'Namenspräfix vorherige Seite',
     });
     await namingBack.click();
-    await ipcFault(app, {
-      method: 'naming.apply', kind: 'response', value: {committed: [], count: 1},
-    });
+    await ipcFault(app, {method: 'naming.apply', kind: 'error', code: 'E2E_NAMING_APPLY_FAIL'});
     const namingApplyFault = namingFault.getByRole('button', {name: 'Anwenden', exact: true});
     await waitFor(async () => await namingApplyFault.isEnabled(), {
       timeoutMs: INTERACTION_MS, label: 'Namenspräfix Fault anwendbar',
+    });
+    await namingApplyFault.click();
+    await rqFault.locator('.inline-error').first().waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    recordStep('ipc-naming-apply-error', 'ok');
+    await ipcFault(app, {
+      method: 'naming.apply', kind: 'response', value: {committed: [], count: 1},
     });
     await namingApplyFault.click();
     await namingFault.locator('.inline-success').waitFor({
@@ -1957,6 +1992,31 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'Auftragsdialog nach Fault-Phase geschlossen',
     });
     recordStep('ipc-naming-pager-apply', 'ok');
+
+    // CenterView: Render- und Entscheidungsfehler.
+    await page.getByLabel('Start (Frame)').fill('1000');
+    await page.getByLabel('Ende (exklusiv)').fill('5000');
+    await ipcFault(app, {method: 'editor.commit', kind: 'error', code: 'E2E_RENDER_FAIL'});
+    await page.getByTestId('render').click();
+    await page.locator('.inline-error').filter({hasText: 'E2E_RENDER_FAIL'}).waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    const centerAcks = await page.locator('input[data-testid^="ack-"]').all();
+    for (const cb of centerAcks) if (!(await cb.isChecked())) await cb.check();
+    await ipcFault(app, {method: 'review.set', kind: 'error', code: 'E2E_REVIEW_FAIL'});
+    await ipcFault(app, {method: 'review.set', kind: 'error', code: 'E2E_REVIEW_FAIL'});
+    await ipcFault(app, {method: 'review.set', kind: 'error', code: 'E2E_REVIEW_FAIL'});
+    const acceptCenter = page.getByTestId('accept');
+    if (await acceptCenter.isEnabled()) await acceptCenter.click();
+    await page.waitForTimeout(300);
+    await page.locator('.candidate-detail__actions')
+      .getByRole('button', {name: 'Ablehnen', exact: true}).click();
+    await page.waitForTimeout(300);
+    await page.locator('.candidate-detail__actions')
+      .getByRole('button', {name: 'Zurückstellen', exact: true}).click();
+    await page.waitForTimeout(300);
+    await clearIpcFaults(app);
+    recordStep('centerview-error-sweep', 'ok');
 
     if (!(await page.getByTestId('export').isEnabled())) {
       const openFaultRow = page.locator('.rr-row')
