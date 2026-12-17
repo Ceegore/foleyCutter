@@ -1461,6 +1461,43 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('rightrail-bulk-undo', 'ok');
 
+    // BatchPanel: Profil, Quellen-Auswahl, Seitenwechsel, Verlauf und Schließen.
+    await page.getByTestId('batch-trigger').click();
+    const batchDialog = page.locator('.bt-dialog');
+    await batchDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    if (await batchDialog.locator('.bt-summary').count()) {
+      await batchDialog.locator('button[aria-label="Abschlussmeldung schließen"]').click();
+    }
+    const profileButtons = await batchDialog.locator('.bt-seg__btn').all();
+    for (const button of profileButtons) await button.click();
+    await batchDialog.locator('.bt-tracks__nav button').filter({hasText: 'Neu laden'}).click();
+    await waitFor(async () => await batchDialog.locator('.bt-list .bt-row:not(.bt-row--head)').count() > 0, {
+      timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Batch-Quellen neu geladen',
+    });
+    await batchDialog.locator('button').filter({hasText: /^Alle auswählen$/}).click();
+    await batchDialog.locator('button').filter({hasText: /^Auswahl leeren$/}).click();
+    const selectPage = batchDialog.getByLabel('Alle Quellen dieser Seite auswählen');
+    await selectPage.check();
+    await selectPage.uncheck();
+    const nextPage = batchDialog.locator('.bt-pager button[aria-label="Nächste Seite"]');
+    if (await nextPage.isEnabled()) {
+      await nextPage.click();
+      const previousPage = batchDialog.locator('.bt-pager button[aria-label="Vorherige Seite"]');
+      if (await previousPage.isEnabled()) await previousPage.click();
+    }
+    await batchDialog.locator('.bt-history-head button').click();
+    await page.waitForTimeout(300);
+    const historyRow = batchDialog.locator('.bt-history__row').first();
+    if (await historyRow.count()) {
+      await historyRow.click();
+      await batchDialog.locator('.bt-status').waitFor({state: 'visible', timeout: IMPORT_MS});
+    }
+    await batchDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Zusatzblock geschlossen',
+    });
+    recordStep('batch-controls-cover', 'ok');
+
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
     assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');
