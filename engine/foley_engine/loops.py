@@ -302,8 +302,6 @@ def _render(p: Any, tools: Mapping[str, Any], q: Mapping[str, Any]) -> dict[str,
         n_effective = int(round(n_effective * out_rate / rate))
     if crossfade and not (2 <= crossfade and 2 * crossfade < n_effective):
         raise ValueError("BAD_CROSSFADE")
-    if crossfade and (n_effective - crossfade) < 1:
-        raise ValueError("BAD_CROSSFADE")
 
     recipe_params = {
         "mode": "loop",
