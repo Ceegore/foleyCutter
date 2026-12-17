@@ -10,7 +10,6 @@ export interface PlayRange {
 }
 
 export interface PlayerHandle {
-  playOne(artifact_id: string, range?: PlayRange): Promise<void>;
   playList(
     ids: string[],
     mode: PlayerMode,
@@ -235,13 +234,6 @@ export function useSharedMediaPlayer(opts: UsePlayerOptions): PlayerHandle {
     [invalidate, emit, playOneInternal],
   );
 
-  const playOne = useCallback(
-    async (artifact_id: string, range?: PlayRange) => {
-      await playList([artifact_id], 'single', range);
-    },
-    [playList],
-  );
-
   const pause = useCallback(() => {
     audioRef.current?.pause();
     emit({ status: 'paused' });
@@ -278,7 +270,7 @@ export function useSharedMediaPlayer(opts: UsePlayerOptions): PlayerHandle {
   // Stable handle: callers may keep it in effect dependency lists without
   // triggering cleanup on every render.
   return useMemo(
-    () => ({ playOne, playList, pause, resume, stop, isActive }),
-    [playOne, playList, pause, resume, stop, isActive],
+    () => ({ playList, pause, resume, stop, isActive }),
+    [playList, pause, resume, stop, isActive],
   );
 }

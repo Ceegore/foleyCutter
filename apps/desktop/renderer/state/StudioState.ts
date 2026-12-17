@@ -1,10 +1,5 @@
 import type { Candidate, ImportedItem, PeaksResult } from './studio-api';
 
-export interface SessionSummary {
-  imported: number;
-  errors: number;
-}
-
 export interface StudioSnapshot {
   projectId: string | null;
   projectName: string;
@@ -23,7 +18,6 @@ export interface StudioSnapshot {
   playheadFrame: number | null;
   selection: { start: number; end: number } | null;
   lastRender: Candidate | null;
-  lastImport: SessionSummary | null;
 }
 
 export const initialSnapshot: StudioSnapshot = {
@@ -44,5 +38,4 @@ export const initialSnapshot: StudioSnapshot = {
   playheadFrame: null,
   selection: null,
   lastRender: null,
-  lastImport: null,
 };

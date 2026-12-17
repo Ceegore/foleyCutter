@@ -1920,7 +1920,17 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       .filter({hasText: 'Verwerfen'}).count() > 0, {
       timeoutMs: HEAVY_MS, intervalMs: 150, label: 'neuer Vorschlag zum Verwerfen',
     });
-    await rv.locator('.rv-item button').filter({hasText: 'Verwerfen'}).first().click();
+    const finalDismiss = rv.locator('.rv-item button').filter({hasText: 'Verwerfen'}).first();
+    await ipcFault(app, {
+      method: 'proposal.dismiss', kind: 'response',
+      value: {candidate_id: 'wrong', revision_id: 'wrong', state_version: -1},
+    });
+    await finalDismiss.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'Ungültige Antwort beim Verwerfen',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    await finalDismiss.click();
     await page.waitForTimeout(500);
     await rv.locator('button[aria-label="Vorschlagsdialog schließen"]').click();
     await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
@@ -2070,6 +2080,17 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     await page.getByTestId('import-preflight').check();
     recordStep('importpanel-direct-commit-error', 'ok');
+    await page.getByTestId('import-preflight').uncheck();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {method: 'import.commit', kind: 'error', code: 'IMPORT_PARTIAL'});
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'Der Import wurde nur teilweise ausgeführt',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.getByTestId('import-preflight').check();
+    recordStep('importpanel-partial-commit-error', 'ok');
     await page.locator('.dropzone').evaluate((el) => {
       const dt = new DataTransfer();
       dt.items.add(new File(['keine mediendatei'], 'drop-probe.wav', {type: 'audio/wav'}));

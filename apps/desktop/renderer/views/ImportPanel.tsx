@@ -145,6 +145,10 @@ function codeOf(err: unknown): string | undefined {
     const code = (err as { code?: unknown }).code;
     if (typeof code === 'string') return code;
   }
+  // Bridge-Fehler verlieren beim contextBridge das custom-Feld `code`;
+  // die Preload-Schicht setzt den Code als Error.message. Nur reine Codes
+  // uebernehmen, keine menschlichen Fehlertexte.
+  if (err instanceof Error && /^[A-Z0-9_]{1,80}$/.test(err.message)) return err.message;
   return undefined;
 }
 

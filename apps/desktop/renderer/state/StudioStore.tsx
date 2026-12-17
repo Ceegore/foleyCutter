@@ -15,7 +15,7 @@ import {
   type Studio,
 } from './studio-api';
 import { useStudio } from './StudioProvider';
-import { initialSnapshot, type SessionSummary, type StudioSnapshot } from './StudioState';
+import { initialSnapshot, type StudioSnapshot } from './StudioState';
 
 type Action =
   | { type: 'project/open'; id: string; name: string; root: string }
@@ -34,9 +34,7 @@ type Action =
   | { type: 'peaks/error'; message: string }
   | { type: 'playhead/set'; frame: number | null }
   | { type: 'selection/set'; start: number; end: number } | { type: 'selection/clear' }
-  | { type: 'render/done'; candidate: Candidate }
-  | { type: 'candidates/total'; total: number }
-  | { type: 'import/summary'; summary: SessionSummary };
+  | { type: 'render/done'; candidate: Candidate };
 
 function reducer(state: StudioSnapshot, action: Action): StudioSnapshot {
   switch (action.type) {
@@ -88,8 +86,6 @@ function reducer(state: StudioSnapshot, action: Action): StudioSnapshot {
       return { ...state, candidatesLoading: true, candidatesError: null };
     case 'candidates/loaded':
       return { ...state, candidatesLoading: false, candidatesError: null, candidates: action.items };
-    case 'candidates/total':
-      return { ...state };
     case 'candidates/error':
       return { ...state, candidatesLoading: false, candidatesError: action.message };
     case 'candidates/select':
@@ -115,8 +111,6 @@ function reducer(state: StudioSnapshot, action: Action): StudioSnapshot {
       return { ...state, selection: null };
     case 'render/done':
       return { ...state, lastRender: action.candidate };
-    case 'import/summary':
-      return { ...state, lastImport: action.summary };
     default:
       return state;
   }
@@ -133,7 +127,6 @@ export interface StudioStoreValue {
   setSelection(start: number, end: number): void;
   clearSelection(): void;
   setPlayhead(frame: number | null): void;
-  refreshPeaks(assignmentId: string, artifactId: string, frames?: number): Promise<void>;
   commitRender(args: {
     assignmentId: string;
     trackId: string;
@@ -269,7 +262,6 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
     try {
       const items = await fetchAllPages<Candidate>(studio, 'candidates.list');
       dispatch({ type: 'candidates/loaded', items });
-      dispatch({ type: 'candidates/total', total: items.length });
     } catch (err) {
       dispatch({ type: 'candidates/error', message: errorText(err) });
     }
@@ -310,15 +302,6 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
   const setPlayhead = useCallback((frame: number | null) => {
     dispatch({ type: 'playhead/set', frame });
   }, []);
-
-  const refreshPeaks = useCallback(
-    async (assignmentId: string, artifactId: string, frames?: number) => {
-      const item = stateRef.current.items.find((i) => i.assignment_id === assignmentId);
-      const total = frames ?? item?.frames ?? stateRef.current.peaks?.frames ?? 0;
-      await loadPeaksInternal(artifactId, assignmentId, total);
-    },
-    [loadPeaksInternal],
-  );
 
   const commitRender = useCallback(
     async (args: {
@@ -443,7 +426,6 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
       setSelection,
       clearSelection,
       setPlayhead,
-      refreshPeaks,
       commitRender,
       setDecision,
       selectCandidate,
@@ -460,7 +442,6 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
       setSelection,
       clearSelection,
       setPlayhead,
-      refreshPeaks,
       commitRender,
       setDecision,
       selectCandidate,

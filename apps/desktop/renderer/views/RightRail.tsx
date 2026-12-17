@@ -80,17 +80,10 @@ async function newMutationToken(): Promise<string> {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function decisionLabel(decision: Candidate['decision']): string {
-  switch (decision) {
-    case 'accepted':
-      return 'Akzeptiert';
-    case 'rejected':
-      return 'Abgelehnt';
-    case 'deferred':
-      return 'Zurückgestellt';
-    default:
-      return 'Ungeprüft';
-  }
+function decisionLabel(decision: 'accepted' | 'rejected' | 'deferred'): string {
+  if (decision === 'accepted') return 'Akzeptiert';
+  if (decision === 'rejected') return 'Abgelehnt';
+  return 'Zurückgestellt';
 }
 
 function warningKey(c: Candidate, code: string): string {
@@ -277,7 +270,6 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
       nextOffset += page.length;
       if (page.length < PAGE_LIMIT) break;
       if (typeof res?.total === 'number' && nextOffset >= res.total) break;
-      if (page.length === 0) break;
     }
     return all;
   }, [studio, decisionParam, trimmedSearch, filter]);
