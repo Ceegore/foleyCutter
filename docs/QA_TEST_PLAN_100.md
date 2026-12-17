@@ -47,7 +47,7 @@ Plan 1 gilt erst als gesättigt, wenn **alle** Punkte gleichzeitig erfüllt sind
 - Zielmodule: `apps/desktop/main/bridge.mjs`, `main/index.mjs`, `main/lib/*.mjs`, `preload/index.cjs`, ggf. weitere importierte Desktop-Module. Die bestehenden Node-Tests und neue Modul-/Vertragstests müssen alle Exporte und Fehlerzweige treffen.
 - Der integrierte Reporter listet **nur geladene Dateien**. Nicht importierte Module (z. B. `main/index.mjs` oder `preload/index.cjs`) gelten als ungemessen, nicht als abgedeckt; Testdateien zählen nicht zur Produktmetrik. Jede Modulzeile der Host-/Preload-/Hilfsmodule muss einzeln im Ledger erscheinen.
 - Zusätzlich: Electron-Start-/IPC-Integration mit echten Preload-/Renderer-Grenzen, damit keine ungetesteten Electron-API-Zweige als „nur im Main getestet“ durchgehen.
-- Zwischenstand 17.12.2026: 106 Node-Tests; gemessene Produktmodule 100 % Lines; Bridge 100 % Lines/Funktionen, 79,31 % Branches; `main/index.mjs`/Preload noch ungemessen; 13 neue Tests. Offen: Branch-Vollständigkeit, Funktionslücken `media_registry`/`rpc_client`, Main-/Preload-/Renderer-Coverage.
+- Zwischenstand 17.12.2026: 111 Node-Tests; gemessene Produktmodule 100 % Lines; Bridge 100 % Lines/Funktionen, Preload 100 % Lines/Branches/Funktionen; `main/index.mjs`/Renderer noch ungemessen; 18 neue Tests. Offen: Branch-Vollständigkeit, Funktionslücken `media_registry`/`rpc_client`, Main-/Renderer-/Script-Coverage.
 
 ### 2.3 Renderer (TS/TSX)
 - Aktueller blinder Fleck: Es gibt keine automatisierten Renderer-Komponenten-/Hook-Tests und keine TSX-Coverage. UI wurde bisher über Electron-E2E und gezielte Playwright-Probes geprüft.

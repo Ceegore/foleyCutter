@@ -1,0 +1,153 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import Module from 'node:module';
+import {createRequire} from 'node:module';
+
+let api;
+let invocations = [];
+let invokeImpl = async () => ({ok: true, value: null});
+let pathImpl = () => '';
+
+const originalLoad = Module._load;
+let exposedName;
+const fakeElectron = {
+  contextBridge: {
+    exposeInMainWorld(name, value) {
+      exposedName = name;
+      api = value;
+    },
+  },
+  ipcRenderer: {
+    invoke(channel, body) {
+      invocations.push({channel, body});
+      return invokeImpl(channel, body);
+    },
+  },
+  webUtils: {getPathForFile(file) { return pathImpl(file); }},
+};
+Module._load = function (request, parent, isMain) {
+  if (request === 'electron') return fakeElectron;
+  return originalLoad.call(this, request, parent, isMain);
+};
+try {
+  createRequire(import.meta.url)('../preload/index.cjs');
+} finally {
+  Module._load = originalLoad;
+}
+
+const code = (name) => (e) => e.code === name;
+const setInvoke = (fn) => {invokeImpl = fn;};
+const setPath = (fn) => {pathImpl = fn;};
+const token = 'a'.repeat(64);
+
+test('preload exposes a frozen studio API only', () => {
+  assert.equal(exposedName, 'studio');
+  assert.equal(typeof api.call, 'function');
+  assert.equal(typeof api.choose, 'function');
+  assert.equal(typeof api.drop, 'function');
+  assert.equal(typeof api.media, 'function');
+  assert.ok(Object.isFrozen(api));
+});
+
+test('call validates method and params and unwraps IPC results', async () => {
+  setInvoke(async () => ({ok: true, value: {ok: 1}}));
+  assert.deepEqual(await api.call('hello', {x: 1}), {ok: 1});
+  assert.deepEqual(await api.call('hello', null), {ok: 1});
+  assert.equal(invocations[0].body.params.x, 1);
+  await assert.rejects(() => api.call('bad.method', {}), code('BAD_METHOD'));
+  await assert.rejects(() => api.call(5, {}), code('BAD_METHOD'));
+  for (const bad of [[], new Date(), 'x', 1, true]) {
+    await assert.rejects(() => api.call('hello', bad), code('BAD_ARGS'));
+  }
+  assert.deepEqual(await api.call('hello', Object.create(null)), {ok: 1});
+  setInvoke(async () => ({ok: false, code: 'E_DENIED'}));
+  await assert.rejects(() => api.call('hello'), code('E_DENIED'));
+  for (const res of [{ok: false, code: 'bad-code'}, {ok: false}, null, {}]) {
+    setInvoke(async () => res);
+    await assert.rejects(() => api.call('hello'), code('INTERNAL_ERROR'));
+  }
+  setInvoke(async () => {throw new Error('pipe');});
+  await assert.rejects(() => api.call('hello'), code('IPC_FAILED'));
+});
+
+test('choose validates kind and result envelopes', async () => {
+  await assert.rejects(() => api.choose('bad'), code('BAD_KIND'));
+  for (const res of [{ok: true, value: null}, {ok: true, value: undefined}]) {
+    setInvoke(async () => res);
+    assert.equal(await api.choose('open'), null);
+  }
+  setInvoke(async () => ({ok: true, value: {token, names: ['a']}}));
+  const selected = await api.choose('folder');
+  assert.equal(selected.token, token);
+  assert.deepEqual(selected.names, ['a']);
+  assert.notEqual(selected.names, invocations.at(-1).body.names);
+  for (const value of [1, {token: 'bad', names: []}, {token, names: 'x'},
+                       {token, names: [1]}, {token, names: ['']},
+                       {token, names: ['x'.repeat(512)]},
+                       {token: [...Array(257)].map(() => 'a')}]) {
+    setInvoke(async () => ({ok: true, value}));
+    await assert.rejects(() => api.choose('create'),
+      e => e.code === 'BAD_OS_RESULT' || e.code === 'BAD_TOKEN'
+        || e.code === 'BAD_ARGS');
+  }
+  setInvoke(async () => null);
+  await assert.rejects(() => api.choose('target'), code('INTERNAL_ERROR'));
+  setInvoke(async () => ({ok: false, code: 'E_CHOOSE'}));
+  await assert.rejects(() => api.choose('target'), code('E_CHOOSE'));
+  setInvoke(async () => {throw new Error('pipe');});
+  await assert.rejects(() => api.choose('create'), code('IPC_FAILED'));
+});
+
+test('drop checks File objects, paths and IPC results', async () => {
+  for (const bad of ['x', [], [...Array(501)].map(() => new File(['x'], 'a.wav'))]) {
+    await assert.rejects(() => api.drop(bad), code('BAD_DROP'));
+  }
+  for (const bad of ['x', 1, null, {}]) {
+    await assert.rejects(() => api.drop([bad]), code('BAD_DROP'));
+  }
+  const file = new File(['x'], 'a.wav');
+  setPath(() => {throw new Error('gone');});
+  await assert.rejects(() => api.drop([file]), code('DROP_EMPTY_PATH'));
+  for (const p of ['', 'a\0b', null, 1]) {
+    setPath(() => p);
+    await assert.rejects(() => api.drop([file]), code('DROP_EMPTY_PATH'));
+  }
+  setPath(() => 'C:\\work\\a.wav');
+  setInvoke(async () => ({ok: true, value: {token, names: ['a.wav']}}));
+  const dropped = await api.drop([file]);
+  assert.equal(dropped.token, token);
+  assert.deepEqual(dropped.names, ['a.wav']);
+  assert.equal(invocations.at(-1).body.paths[0], 'C:\\work\\a.wav');
+  setInvoke(async () => ({ok: false, code: 'E_DROP'}));
+  await assert.rejects(() => api.drop([file]), code('E_DROP'));
+  setInvoke(async () => ({ok: true, value: {token: 'bad', names: []}}));
+  await assert.rejects(() => api.drop([file]), code('BAD_TOKEN'));
+  setInvoke(async () => ({ok: true, value: {token, names: 'x'}}));
+  await assert.rejects(() => api.drop([file]), code('BAD_ARGS'));
+  setInvoke(async () => null);
+  await assert.rejects(() => api.drop([file]), code('INTERNAL_ERROR'));
+  setInvoke(async () => {throw new Error('pipe');});
+  await assert.rejects(() => api.drop([file]), code('IPC_FAILED'));
+});
+
+test('media validates artifact ids and returned URLs', async () => {
+  for (const bad of ['', 'a/b', 'a b', 'x'.repeat(201), 1, null]) {
+    await assert.rejects(() => api.media(bad), code('BAD_ARTIFACT_ID'));
+  }
+  const good = `foley://media/asset/${token}`;
+  setInvoke(async () => ({ok: true, value: {url: good}}));
+  assert.equal(await api.media('art-1'), good);
+  for (const value of [null, {}, {url: 1}, {url: 'x'.repeat(513)},
+                       {url: 'not-a-url'}, {url: 'http://media/asset/' + token},
+                       {url: 'foley://other/asset/' + token},
+                       {url: good + '?x=1'}, {url: good + '#x'},
+                       {url: 'foley://u:p@media/asset/' + token},
+                       {url: 'foley://media/other/' + token}]) {
+    setInvoke(async () => ({ok: true, value}));
+    await assert.rejects(() => api.media('art-1'), code('BAD_MEDIA_URL'));
+  }
+  setInvoke(async () => ({ok: false, code: 'E_MEDIA'}));
+  await assert.rejects(() => api.media('art-1'), code('E_MEDIA'));
+  setInvoke(async () => {throw new Error('pipe');});
+  await assert.rejects(() => api.media('art-1'), code('IPC_FAILED'));
+});

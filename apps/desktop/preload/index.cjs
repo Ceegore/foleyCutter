@@ -34,7 +34,7 @@ const MEDIA_URL_RE=/^foley:\/\/media\/asset\/[a-f0-9]{64}$/;
 function err(code){const e=new Error(code);e.code=code;return e;}
 
 function callSafe(method,params){
-  return ipcRenderer.invoke(CHANNEL,{method,params:params??{}}).then(res=>{
+  return ipcRenderer.invoke(CHANNEL,{method,params}).then(res=>{
     if(res&&res.ok===true)return res.value;
     const code=(res&&typeof res.code==='string'&&/^[A-Z0-9_]{1,80}$/.test(res.code))?res.code:'INTERNAL_ERROR';
     throw err(code);
