@@ -1543,6 +1543,43 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('requests-controls-cover', 'ok');
 
+    // RevisionTools: Formulare, Entwurf, Vorschlagsliste und Alternativaktionen.
+    await page.getByTestId('revision-tools-trigger').click();
+    const rv = page.locator('.rv-dialog');
+    await rv.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await rv.getByLabel('Vorschlagziel').selectOption('existing');
+    await rv.getByLabel('Vorschlagziel').selectOption('new');
+    await rv.getByLabel('Herkunft des Vorschlags').selectOption('manual');
+    await rv.getByLabel('Herkunft des Vorschlags').selectOption('editor');
+    await rv.getByLabel('Basisname').fill('e2e-rv');
+    await rv.getByLabel('Basisname').fill('');
+    await rv.getByLabel('Namenspräfix').fill('rv');
+    await rv.getByLabel('Namenspräfix').fill('');
+    const draftReset = rv.getByTestId('draft-reset');
+    if (await draftReset.isEnabled()) {
+      await draftReset.click();
+      await page.waitForTimeout(300);
+    }
+    await rv.locator('.rv-headrow button').filter({hasText: 'Aktualisieren'}).click();
+    await page.waitForTimeout(300);
+    const listenButton = rv.getByLabel('Vorschlag anhören').first();
+    if (await listenButton.count() && await listenButton.isEnabled()) await listenButton.click();
+    const dismissButton = rv.locator('.rv-item button').filter({hasText: 'Verwerfen'}).first();
+    if (await dismissButton.count()) {
+      await dismissButton.click();
+      await page.waitForTimeout(500);
+    }
+    const adoptOnly = rv.locator('.rv-item button').filter({hasText: 'Nur übernehmen'}).first();
+    if (await adoptOnly.count()) {
+      await adoptOnly.click();
+      await page.waitForTimeout(500);
+    }
+    await rv.locator('button[aria-label="Vorschlagsdialog schließen"]').click();
+    await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach Zusatzblock geschlossen',
+    });
+    recordStep('revision-tools-extra', 'ok');
+
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
     assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');
