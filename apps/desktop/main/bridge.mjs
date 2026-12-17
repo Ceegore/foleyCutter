@@ -50,11 +50,10 @@ const REGISTRY_MEDIA_RE=/^foley-media:\/\/asset\/([a-f0-9]{64})$/;
 const FORBIDDEN_PARAM_KEYS=new Set(['path','root_path','target_path','files','root','paths','target']);
 const MARKDOWN_METHODS=new Set(['request.parse','request.commit']);
 
-function sepFor(){return process.platform==='win32'?'\\':'/';}
 function insidePath(root,path){
   const norm=(p)=>p.replace(/[\\/]+$/,'').toLowerCase();
   const r=norm(root),p=norm(path);
-  return p===r||p.startsWith(r+sepFor());
+  return p===r||p.startsWith(r+sep);
 }
 function mapMediaError(e){
   const m=typeof e?.message==='string'?e.message:e?.code;
@@ -153,13 +152,12 @@ function sanitizeName(value){
 function sanitizeZipName(value){
   const name=sanitizeName(value);
   if(!name)return null;
-  if(/(^|[\\/])\.\.?([\\/]|$)/.test(name))return null;
   if(!/\.zip$/i.test(name))return null;
   return name;
 }
 
 function isAudioArtifactPath(path){
-  const m=/\.(wav|flac)$/i.exec(typeof path==='string'?path:'');
+  const m=/\.(wav|flac)$/i.exec(path);
   return Boolean(m);
 }
 function buildPublicUrl(token){
