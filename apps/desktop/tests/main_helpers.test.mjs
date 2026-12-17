@@ -66,6 +66,7 @@ test('inlineCandidateRefs walks arrays/objects and strips nested ids', () => {
         type: 'object',
         properties: {
           candidate: {$ref: 'foley.candidate.dto'},
+          extraCandidate: {$ref: 'foley.candidate.dto', extra: true},
           nested: {$id: 'x', type: 'string'},
         },
       },
@@ -127,6 +128,13 @@ test('buildValidators checks params/results and reports schema errors', () => {
   assert.throws(() => check('missing', {}, 'missing'), (e) => e.code === 'SCHEMA_VIOLATION');
   assert.throws(() => main.buildValidators({
     broken: {params: {type: 'not-a-type'}, result: {type: 'object'}},
+  }), (e) => e.code === 'SCHEMA_COMPILE');
+  const throwing = new Proxy({}, {get(_target, key) {
+    if (key === 'type') throw 'not-an-error';
+    return undefined;
+  }});
+  assert.throws(() => main.buildValidators({
+    broken: {params: throwing, result: {type: 'object'}},
   }), (e) => e.code === 'SCHEMA_COMPILE');
 });
 

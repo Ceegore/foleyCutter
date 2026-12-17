@@ -228,6 +228,12 @@ test('main starts one trusted window and registers all handlers', async () => {
     {sender: contents, senderFrame: contents.mainFrame},
     {method: 'os.execute'});
   assert.deepEqual(denied, {ok: false, code: 'UNKNOWN_METHOD'});
+  const throwingPayload = Object.defineProperty({}, 'method', {
+    get() {throw new Error('boom');},
+  });
+  const internal = await ipcHandler.fn(
+    {sender: contents, senderFrame: contents.mainFrame}, throwingPayload);
+  assert.deepEqual(internal, {ok: false, code: 'INTERNAL_ERROR'});
 
   const projectRoot = await realpath(await mkdtemp(join(tmpdir(), 'foley-main-')));
   try {

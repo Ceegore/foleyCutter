@@ -56,7 +56,7 @@ function fatal(code){
   if(fatalCode)return;
   fatalCode=code;
   process.stderr.write(`MAIN_FATAL ${code}\n`);
-  try{bridge?.freeze(code);}catch{/*ignore*/}
+  bridge?.freeze(code);
   void shutdown(1);
 }
 
@@ -175,7 +175,7 @@ function buildValidators(contractDoc){
     const fn=compiled.get(name);
     if(!fn){const e=new Error('SCHEMA_VIOLATION');e.code='SCHEMA_VIOLATION';throw e;}
     if(fn(value))return;
-    const first=(fn.errors&&fn.errors[0])||{instancePath:'',keyword:'invalid'};
+    const first=fn.errors[0];
     const e=new Error(`SCHEMA ${label} ${first.instancePath||'/'} ${first.keyword}`);
     e.code='SCHEMA_VIOLATION';e.validationPath=first.instancePath;e.keyword=first.keyword;
     throw e;
@@ -259,12 +259,12 @@ async function start(){
   wc.on('will-redirect',(e)=>e.preventDefault());
   const blockRendererGone=()=>{
     if(shuttingDown)return;
-    try{bridge?.resetRenderer();}catch{/*ignore*/}
+    bridge?.resetRenderer();
     // Kein Reload-Loop: nach Renderercrash nur autoritativer Reset.
     win?.webContents.stop();
   };
   wc.on('render-process-gone',()=>{blockRendererGone();win?.reload();});
-  wc.on('did-start-navigation',(_e,_url,isInPlace,isMainFrame)=>{if(isMainFrame&&!isInPlace){try{bridge?.resetRenderer();}catch{/*ignore*/}}});
+  wc.on('did-start-navigation',(_e,_url,isInPlace,isMainFrame)=>{if(isMainFrame&&!isInPlace)bridge?.resetRenderer();});
   wc.on('unresponsive',()=>{try{win?.webContents.stop();}catch{/*ignore*/}});
 
   ses.webRequest.onBeforeRequest((details,callback)=>{
@@ -291,8 +291,8 @@ async function start(){
 async function shutdown(exitCode=0){
   if(shuttingDown)return;
   shuttingDown=true;
-  try{ipcMain.removeHandler(CHANNEL);}catch{/*ignore*/}
-  try{bridge?.close();}catch{/*ignore*/}
+  ipcMain.removeHandler(CHANNEL);
+  bridge?.close();
   if(client){
     try{
       await Promise.race([client.call('shutdown',{},4000),new Promise(r=>setTimeout(r,4500))]);
