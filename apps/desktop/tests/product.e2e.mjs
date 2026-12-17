@@ -4281,6 +4281,80 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     if (await stopNoSelection.isEnabled()) await stopNoSelection.click();
     recordStep('centerview-play-source-no-selection', 'ok');
 
+    const wav44Path = join(runRoot, 'e2e-44100-noise.wav');
+    const wav44Rate = 44100;
+    const wav44Samples = wav44Rate;
+    const wav44 = Buffer.alloc(44 + wav44Samples * 2);
+    wav44.write('RIFF', 0);
+    wav44.writeUInt32LE(36 + wav44Samples * 2, 4);
+    wav44.write('WAVE', 8);
+    wav44.write('fmt ', 12);
+    wav44.writeUInt32LE(16, 16);
+    wav44.writeUInt16LE(1, 20);
+    wav44.writeUInt16LE(1, 22);
+    wav44.writeUInt32LE(wav44Rate, 24);
+    wav44.writeUInt32LE(wav44Rate * 2, 28);
+    wav44.writeUInt16LE(2, 32);
+    wav44.writeUInt16LE(16, 34);
+    wav44.write('data', 36);
+    wav44.writeUInt32LE(wav44Samples * 2, 40);
+    let wav44Seed = 0x12345678;
+    for (let i = 0; i < wav44Samples; i += 1) {
+      wav44Seed = (Math.imul(wav44Seed, 1664525) + 1013904223) >>> 0;
+      const sample = ((wav44Seed >>> 16) & 0xffff) - 32768;
+      // -12 dBFS: volle 16-Bit-Aussteuerung wuerde beim 48-kHz-Resampling die
+      // PCM-Grenze ueberschreiten und vom Produkt korrekt mit OVER_RANGE
+      // abgelehnt; hier soll der Rate-/Crossfade-Pfad geprueft werden.
+      wav44.writeInt16LE(Math.round(sample * 0.25), 44 + i * 2);
+    }
+    writeFileSync(wav44Path, wav44);
+    const preflight44 = page.getByTestId('import-preflight');
+    if (!(await preflight44.isChecked())) await preflight44.check();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: wav44Path});
+    await page.getByTestId('import-files').click();
+    const import44Confirm = page.getByTestId('import-confirm');
+    await import44Confirm.waitFor({state: 'visible', timeout: IMPORT_MS});
+    await waitFor(async () => await import44Confirm.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: '44,1-kHz-Import bestätigbar',
+    });
+    await import44Confirm.click();
+    const source44 = page.locator('.source-row').filter({hasText: 'e2e-44100-noise.wav'});
+    await source44.waitFor({state: 'visible', timeout: IMPORT_MS});
+    await source44.click();
+    await waitFor(async () => (await page.locator('.source-row.is-active').innerText())
+      .includes('e2e-44100-noise.wav'), {
+      timeoutMs: INTERACTION_MS, label: '44,1-kHz-Quelle aktiv',
+    });
+    const importedRate44 = await page.evaluate(async (name) => {
+      const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
+      const found = (Array.isArray(res?.items) ? res.items : [])
+        .find((track) => track.basename === name);
+      return found ? found.rate : null;
+    }, 'e2e-44100-noise.wav');
+    assert.equal(importedRate44, 44100, '44,1-kHz-Quelle nicht mit 44100 Hz importiert');
+    await page.locator('.app-header').getByRole('button', {name: 'Loop', exact: true}).click();
+    const loop44 = page.locator('.lp-dialog');
+    await loop44.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const crossfade44 = loop44.getByLabel('Crossfade-Frames für Render', {exact: true});
+    await waitFor(async () => (await crossfade44.inputValue()) === '1103', {
+      timeoutMs: INTERACTION_MS, label: 'Default-Crossfade bei 44,1 kHz',
+    });
+    const loop44Render = loop44.getByTestId('loop-render');
+    await waitFor(async () => await loop44Render.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Loop-Render 44,1 kHz aktiv',
+    });
+    await loop44Render.click();
+    await waitOrError(page, loop44.locator('.lp-success'), {
+      timeoutMs: HEAVY_MS, label: 'Loop-Erfolg bei 44,1 kHz',
+    });
+    recordStep('loop-44100-render', 'ok');
+    await loop44.getByRole('button', {name: 'Loop-Dialog schließen', exact: true}).click();
+    await waitFor(async () => await page.locator('.lp-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: '44,1-kHz-Loopdialog geschlossen',
+    });
+
     const fatal = pageErrors.filter((e) => !/NotAllowedError|play\(\) request|interrupted by a call/i.test(e.message));
     assert.deepEqual(fatal, [], 'Renderer-Fehler: ' + JSON.stringify(fatal));
     log('screenshots', {dir: dirs.shots});

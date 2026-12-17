@@ -1,0 +1,21 @@
+Loop 44,1 kHz — R112 (17.12.2026)
+
+Neuer E2E-Pfad: Generierung einer deterministischen 1-s-Noise-WAV mit
+44.100 Hz, 1 Kanal, 16 Bit im Testlauf; Import in das frische Projekt;
+Auswahl; Oeffnen des Loop-Dialogs; Default-Crossfade 1103 Frames;
+Loop-Render. Ergebnis: Erfolg (156 Schritte, Exit 0). Abgedeckt:
+LoopPanel Zeilen 179 (effektive N bei abweichender Rate) und 233
+(Crossfade-Validierung), CenterView Ratepfad.
+
+Erster Versuch mit voller 16-Bit-Aussteuerung (+/-32768) ergab im
+Renderer eine Inline-Fehlermeldung OVER_RANGE. Ursache: Beim Resampling
+auf 48 kHz ueberschreitet ein voll ausgesteuertes Noise-Signal die
+PCM-Grenze; die Engine lehnt das gemaess ihrer dokumentierten
+PCM-Grenzpolitik ab (siehe test_pcm.py). Kein Rate-/Loop-Defekt.
+Fixture auf -12 dBFS reduziert; Wiederholung bestand. Kein
+Produktcode geaendert.
+
+Offen fuer Plan 2: UX-Bewertung der Fehlermeldung OVER_RANGE im
+Loop-Dialog bei voll ausgesteuerten Quellen; Test mit 44,1-kHz-
+Stereomaterial, weiteren Raten (z. B. 32 kHz/96 kHz) und
+Loop-Vorschlag (nicht nur Render).
