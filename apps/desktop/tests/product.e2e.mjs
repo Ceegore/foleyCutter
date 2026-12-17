@@ -98,6 +98,19 @@ const HEAVY_MS = 35000;
 const IMPORT_MS = 60000;
 const MULTI_FIXTURE_TOTAL = 17;
 
+async function ipcFault(app, fault) {
+  await app.evaluate((_electron, f) => {
+    if (!globalThis.__e2eIpc) throw new Error('E2E-IPC-Wrapper fehlt');
+    globalThis.__e2eIpc.faults.push(f);
+  }, fault);
+}
+
+async function clearIpcFaults(app) {
+  await app.evaluate(() => {
+    if (globalThis.__e2eIpc) globalThis.__e2eIpc.faults = [];
+  });
+}
+
 async function waitOrError(page, locator, {timeoutMs = INTERACTION_MS, label = 'Selektor'} = {}) {
   const errorLoc = page.locator('.inline-error[role="alert"]');
   const deadline = Date.now() + timeoutMs;
@@ -222,6 +235,36 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }, {queue: [{paths: [dirs.project]}, {paths: [folderMode ? dirs.input : fixture]}, {paths: [dirs.export]}]});
 
     page = await app.firstWindow({timeout: 60000});
+    // Kontrollierte Fehler-/Dateninjektion am IPC-Rand (nur Testharness).
+    await app.evaluate(({ipcMain}) => {
+      const channel = 'studio:call';
+      const handlers = ipcMain._invokeHandlers;
+      const original = handlers && typeof handlers.get === 'function' ? handlers.get(channel) : null;
+      if (typeof original !== 'function') throw new Error('Originaler IPC-Handler fehlt');
+      globalThis.__e2eIpc = {original, faults: []};
+      ipcMain.removeHandler(channel);
+      ipcMain.handle(channel, async (event, payload) => {
+        const holder = globalThis.__e2eIpc;
+        const method = payload && typeof payload.method === 'string' ? payload.method : '';
+        const index = holder.faults.findIndex((f) => f && f.method === method);
+        if (index < 0) return holder.original(event, payload);
+        const fault = holder.faults[index];
+        if (!fault.persistent) holder.faults.splice(index, 1);
+        if (fault.kind === 'error') return {ok: false, code: fault.code || 'E2E_FAULT'};
+        if (fault.kind === 'response') return {ok: true, value: fault.value};
+        if (fault.kind === 'transform') {
+          const res = await holder.original(event, payload);
+          if (!res || res.ok !== true || !res.value || typeof res.value !== 'object') return res;
+          const value = structuredClone(res.value);
+          if (typeof fault.total === 'number') value.total = fault.total;
+          if (fault.unlock && Array.isArray(value.items)) {
+            value.items = value.items.map((item) => ({...item, locked: false}));
+          }
+          return {ok: true, value};
+        }
+        return holder.original(event, payload);
+      });
+    });
     page.on('pageerror', (e) => {
       pageErrors.push({kind: 'pageerror', message: String(e?.message || e)});
       log('pageerror', {message: String(e?.message || e)});
@@ -1791,6 +1834,229 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
     assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');
+
+    // Kontrollierte IPC-Fault-Injection: Fehlerhelfer, Pager und Naming-Apply-UI.
+    await clearIpcFaults(app);
+    const railFault = page.locator('.rr-panel');
+    const railRefresh = railFault.getByRole('button', {name: 'Varianten aktualisieren', exact: true});
+    await ipcFault(app, {method: 'candidates.list', kind: 'error', code: 'E2E_CANDIDATES_FAIL'});
+    await ipcFault(app, {method: 'candidates.list', kind: 'error', code: 'E2E_CANDIDATES_FAIL'});
+    await railRefresh.click();
+    await railFault.locator('.inline-error').first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-store-rightrail-error', 'ok');
+    await waitFor(async () => await railRefresh.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'RightRail-Refresh nach Fehler bereit',
+    });
+    await railRefresh.click();
+    await waitFor(async () => await railFault.locator('.inline-error').count() === 0
+      && await railRefresh.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'RightRail-Fehler zurückgesetzt',
+    });
+    await ipcFault(app, {method: 'candidates.list', kind: 'transform', total: 201, persistent: true});
+    await railRefresh.click();
+    const railNext = railFault.getByRole('button', {name: 'Nächste Seite', exact: true});
+    await waitFor(async () => await railNext.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'RightRail nächste Seite',
+    });
+    await railNext.click();
+    const railPrev = railFault.getByRole('button', {name: 'Vorherige Seite', exact: true});
+    await waitFor(async () => await railPrev.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'RightRail vorherige Seite',
+    });
+    await railPrev.click();
+    await waitFor(async () => await railRefresh.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'RightRail nach Pager bereit',
+    });
+    await clearIpcFaults(app);
+    await railRefresh.click();
+    recordStep('ipc-rightrail-pager', 'ok');
+
+    await page.getByTestId('batch-trigger').click();
+    const batchFaultDialog = page.locator('.bt-dialog');
+    await batchFaultDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    if (await batchFaultDialog.locator('.bt-summary').count()) {
+      await batchFaultDialog.locator('button[aria-label="Abschlussmeldung schließen"]').click();
+    }
+    await ipcFault(app, {method: 'batch.list', kind: 'error', code: 'E2E_BATCH_FAIL'});
+    await batchFaultDialog.locator('.bt-history-head button').click();
+    await batchFaultDialog.locator('.inline-error').first().waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    recordStep('ipc-batch-error', 'ok');
+    await ipcFault(app, {method: 'batch.list', kind: 'transform', total: 51, persistent: true});
+    await batchFaultDialog.locator('.bt-history-head button').click();
+    const historyPager = batchFaultDialog.locator(
+      '.bt-tracks__nav[aria-label="Stapelverlauf-Seiten"]');
+    await historyPager.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await historyPager.getByRole('button', {name: 'Weiter', exact: true}).click();
+    const historyBack = historyPager.getByRole('button', {name: 'Zurück', exact: true});
+    await waitFor(async () => await historyBack.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batchverlauf zurück',
+    });
+    await historyBack.click();
+    await clearIpcFaults(app);
+    await batchFaultDialog.locator('.bt-history-head button').click();
+    await batchFaultDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Fault-Phase geschlossen',
+    });
+    recordStep('ipc-batch-pager', 'ok');
+
+    await ipcFault(app, {method: 'request.list', kind: 'transform', total: 201, persistent: true});
+    await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
+    const rqFault = page.locator('.rq-modal');
+    await rqFault.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const ordersSection = rqFault.locator('.rq-section').filter({hasText: 'Aufträge'}).first();
+    const ordersNext = ordersSection.getByRole('button', {name: 'Weiter', exact: true});
+    await waitFor(async () => await ordersNext.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Auftragsliste nächste Seite',
+    });
+    await ordersNext.click();
+    const ordersBack = ordersSection.getByRole('button', {name: 'Zurück', exact: true});
+    await waitFor(async () => await ordersBack.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Auftragsliste vorherige Seite',
+    });
+    await ordersBack.click();
+    recordStep('ipc-requests-pager', 'ok');
+
+    await ipcFault(app, {
+      method: 'naming.preview', kind: 'transform', total: 201, unlock: true, persistent: true,
+    });
+    const namingFault = rqFault.locator('.rq-section').filter({
+      hasText: 'Namenspräfix',
+    }).first();
+    await namingFault.locator('input.rq-input').fill('IPC');
+    await namingFault.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await waitFor(async () => await namingFault.locator('.rq-table').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Namenspräfix-Vorschau Fault',
+    });
+    const namingNext = namingFault.getByRole('button', {name: 'Weiter', exact: true});
+    await waitFor(async () => await namingNext.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Namenspräfix nächste Seite',
+    });
+    await namingNext.click();
+    const namingBack = namingFault.getByRole('button', {name: 'Zurück', exact: true});
+    await waitFor(async () => await namingBack.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Namenspräfix vorherige Seite',
+    });
+    await namingBack.click();
+    await ipcFault(app, {
+      method: 'naming.apply', kind: 'response', value: {committed: [], count: 1},
+    });
+    const namingApplyFault = namingFault.getByRole('button', {name: 'Anwenden', exact: true});
+    await waitFor(async () => await namingApplyFault.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Namenspräfix Fault anwendbar',
+    });
+    await namingApplyFault.click();
+    await namingFault.locator('.inline-success').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await clearIpcFaults(app);
+    await rqFault.locator('.modal__foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.rq-modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Auftragsdialog nach Fault-Phase geschlossen',
+    });
+    recordStep('ipc-naming-pager-apply', 'ok');
+
+    if (!(await page.getByTestId('export').isEnabled())) {
+      const openFaultRow = page.locator('.rr-row')
+        .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+      await openFaultRow.locator('.candidate-row__name').click();
+      await waitFor(async () => await page.locator('.candidate-row.is-active').count() === 1, {
+        timeoutMs: INTERACTION_MS, label: 'aktive Variante für Export-Faults',
+      });
+      const faultAcks = await page.locator('input[data-testid^="ack-"]').all();
+      for (const cb of faultAcks) if (!(await cb.isChecked())) await cb.check();
+      await page.getByTestId('accept').click();
+      await waitFor(async () => await page.getByTestId('export').isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Export für Faults aktiv',
+      });
+    }
+    const faultFolderTarget = join(runRoot, 'fault-export-folder');
+    const faultManagedTarget = join(runRoot, 'fault-export-managed');
+    const faultWorkTarget = join(runRoot, 'fault-export-work');
+    mkdirSync(faultFolderTarget, {recursive: true});
+    mkdirSync(faultManagedTarget, {recursive: true});
+    mkdirSync(faultWorkTarget, {recursive: true});
+
+    await page.getByTestId('export').click();
+    const exportFault = page.locator('.modal');
+    await exportFault.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportFault.locator('.seg__btn').filter({hasText: /^Ordner$/}).click();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: faultFolderTarget});
+    await exportFault.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportFault.locator('.field__path').first().innerText())
+      .includes(basename(faultFolderTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'Fault-Ordnerziel gewählt',
+    });
+    await exportFault.locator('button').filter({hasText: /^Vorschau$/}).click();
+    await exportFault.locator('.preview-list').waitFor({state: 'visible', timeout: HEAVY_MS});
+    await ipcFault(app, {method: 'export.start', kind: 'error', code: 'DELIVERY_PENDING'});
+    await exportFault.getByTestId('confirm-export').click();
+    const genericResolve = exportFault.getByRole('button', {
+      name: 'Unterbrochenen Export auflösen', exact: true,
+    });
+    await genericResolve.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {method: 'export.recover', kind: 'error', code: 'AUTHORIZATION_STALE'});
+    await genericResolve.click();
+    const genericDiscard = exportFault.getByRole('button', {
+      name: 'Unterbrochenen Export verwerfen', exact: true,
+    });
+    await genericDiscard.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {method: 'export.recover', kind: 'error', code: 'E2E_RECOVER_FAIL'});
+    await genericDiscard.click();
+    await page.waitForTimeout(300);
+    await exportFault.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Export-Faultdialog (Ordner) geschlossen',
+    });
+    recordStep('ipc-export-recovery-generic', 'ok');
+
+    await page.getByTestId('export').click();
+    const exportFaultManaged = page.locator('.modal');
+    await exportFaultManaged.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportFaultManaged.locator('.seg__btn').filter({hasText: /^Verwaltet$/}).click();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: faultManagedTarget});
+    await exportFaultManaged.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportFaultManaged.locator('.field__path').first().innerText())
+      .includes(basename(faultManagedTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'Fault-Verwaltungsziel gewählt',
+    });
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: faultWorkTarget});
+    await exportFaultManaged.locator('button', {hasText: 'Arbeitsverzeichnis wählen'}).click();
+    await waitFor(async () => (await exportFaultManaged.locator('.field__path').nth(1).innerText())
+      .includes(basename(faultWorkTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'Fault-Arbeitsverzeichnis gewählt',
+    });
+    await exportFaultManaged.locator('button').filter({hasText: /^Vorschau$/}).click();
+    await exportFaultManaged.locator('.preview-list').waitFor({state: 'visible', timeout: HEAVY_MS});
+    await exportFaultManaged.locator('label.check input').check();
+    await ipcFault(app, {method: 'export.start', kind: 'error', code: 'DELIVERY_PENDING'});
+    await exportFaultManaged.getByTestId('confirm-export').click();
+    const managedFinish = exportFaultManaged.getByRole('button', {
+      name: 'Unterbrochenen Export abschließen', exact: true,
+    });
+    await managedFinish.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {method: 'export.recover', kind: 'error', code: 'E2E_RECOVER_FAIL'});
+    await managedFinish.click();
+    const managedRollback = exportFaultManaged.getByRole('button', {
+      name: 'Unterbrochenen Export zurückrollen', exact: true,
+    });
+    await managedRollback.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {method: 'export.recover', kind: 'error', code: 'E2E_RECOVER_FAIL'});
+    await managedRollback.click();
+    await page.waitForTimeout(300);
+    await exportFaultManaged.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Export-Faultdialog (verwaltet) geschlossen',
+    });
+    recordStep('ipc-export-recovery-managed', 'ok');
 
     await page.getByTestId('recovery').click();
     const recoveryDialog = page.locator('.modal');

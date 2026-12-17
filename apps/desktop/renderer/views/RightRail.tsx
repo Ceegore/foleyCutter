@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEscapeClose } from '../state/useEscapeClose';
 import { useStudio } from '../state/StudioProvider';
 import { useStudioStore } from '../state/StudioStore';
-import { RpcError, type Candidate } from '../state/studio-api';
+import { type Candidate } from '../state/studio-api';
 import { Icon } from '../components/Icon';
 import { BusyBar, EmptyState } from '../components/Busy';
 import { formatFrameCompact } from '../components/Format';
@@ -70,7 +70,6 @@ const DECISION_FILTERS: ReadonlyArray<DecisionFilterOption> = [
 ];
 
 function errorText(err: unknown): string {
-  if (err instanceof RpcError) return err.message;
   if (err instanceof Error) return err.message;
   return 'Unbekannter Fehler';
 }

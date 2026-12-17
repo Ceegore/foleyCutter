@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useEscapeClose } from '../state/useEscapeClose';
 import '../requests.css';
-import { RpcError, readStudio } from '../state/studio-api';
+import { readStudio } from '../state/studio-api';
 
 interface ParseRow {
   external_key: string;
@@ -107,7 +107,6 @@ export interface RequestsPanelProps {
 }
 
 function errCode(err: unknown): string {
-  if (err instanceof RpcError) return err.code;
   if (err instanceof Error) return err.message;
   return 'FEHLER';
 }

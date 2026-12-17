@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  RpcError,
   type Candidate,
   type ImportedItem,
   type PeaksResult,
@@ -159,7 +158,6 @@ export interface StudioStoreValue {
 const Ctx = createContext<StudioStoreValue | null>(null);
 
 function errorText(err: unknown): string {
-  if (err instanceof RpcError) return err.message;
   if (err instanceof Error) return err.message;
   return String(err);
 }

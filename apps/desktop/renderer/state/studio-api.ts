@@ -88,12 +88,3 @@ export function readStudio(): Studio | undefined {
   const candidate = (window as unknown as { studio?: Studio }).studio;
   return candidate ?? undefined;
 }
-
-export class RpcError extends Error {
-  readonly code: string;
-  constructor(code: string) {
-    super(code);
-    this.name = 'RpcError';
-    this.code = code;
-  }
-}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEscapeClose } from '../state/useEscapeClose';
-import { readStudio, RpcError } from '../state/studio-api';
+import { readStudio } from '../state/studio-api';
 import { useStudioStore } from '../state/StudioStore';
 import { Icon } from '../components/Icon';
 import './loop.css';
@@ -55,7 +55,6 @@ const MAX_CROSSFADE_FRAMES = 2880000;
 const MIN_CROSSFADE_FRAMES = 2;
 
 function errText(err: unknown): string {
-  if (err instanceof RpcError) return err.message;
   if (err instanceof Error) return err.message;
   return 'Unbekannter Fehler';
 }
