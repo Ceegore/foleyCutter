@@ -2,7 +2,7 @@
 // Covers method gating, schema validation, token reuse/revocation and media URL rules.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,mkdir,realpath} from 'node:fs/promises';
+import {mkdtemp,writeFile,mkdir,realpath,rm} from 'node:fs/promises';
 import {createMediaRegistry} from '../main/lib/media_registry.mjs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -663,6 +663,8 @@ test('handleMedia rejects malformed requests and registry failures',async()=>{
   ws.file1=await realpath(mediaPath);
   const info=await bridge.dispatch({method:'media.url',artifact_id:'art-1'});
   assert.equal((await bridge.handleMedia(new Request(`foley://media/asset/${'b'.repeat(64)}`))).status,404);
+  assert.equal((await bridge.handleMedia({url:'foley://bad'})).status,404);
+  assert.equal((await bridge.handleMedia({url:info.url + 'x'.repeat(600)})).status,404);
   assert.equal((await bridge.handleMedia({url:info.url,method:'BAD METHOD'})).status,404);
   assert.equal((await bridge.handleMedia(new Request(info.url))).status,404);
 });
@@ -723,6 +725,116 @@ test('ensureRegistry lifecycle and clear failures are contained',async()=>{
   await b3.dispatch({method:'project.create',params:{path_token:pc3.token}});
   await b3.ensureRegistry();b3.close();
   assert.ok(clears>=2);
+});
+
+test('project tokens must resolve to exactly one path',async()=>{
+ const ws=await makeWorkspace();const {bridge,tokens}=makeBridge(ws);
+ for(const method of ['project.create','project.open']){
+  const kind=method==='project.create'?'create':'open';
+  const token=tokens.mint(kind,[ws.emptyDir,ws.notEmpty],['a','b']);
+  await assert.rejects(()=>bridge.dispatch({method,params:{path_token:token.token}}),
+    e=>e.code==='BAD_TOKEN');
+ }
+});
+
+test('freeze and close guard dialog/drop/media and repeated lifecycle calls',async()=>{
+ const ws=await makeWorkspace();const {bridge}=makeBridge(ws);
+ bridge.freeze('FROZEN');
+ await assert.rejects(()=>bridge.dispatch({method:'os.choose',kind:'create'}),e=>e.code==='FROZEN');
+ await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[ws.file1]}),e=>e.code==='FROZEN');
+ await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),e=>e.code==='FROZEN');
+ const other=makeBridge(ws).bridge;other.close();
+ await assert.rejects(()=>other.dispatch({method:'media.url',artifact_id:'art-1'}),
+   e=>e.code==='CONTROLLER_UNAVAILABLE');
+ other.close();other.resetRenderer();
+});
+
+test('media artifact IDs are validated before any client call',async()=>{
+ const ws=await makeWorkspace();const {bridge}=makeBridge(ws);
+ const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+ await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+ for(const bad of [1,'','a'.repeat(201),'a/b','a\\b','a\0b','.','..','a:..']){
+  await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:bad}),
+    e=>e.code==='BAD_PARAMS');
+ }
+});
+
+test('media info errors map through the bridge',async()=>{
+ const ws=await makeWorkspace();let failure='timeout';
+ const client={async call(method){
+  if(method==='hello')return {protocol_version:1,epoch:'e',build:'b',features:[]};
+  if(method==='project.create')return {project_id:'p-1',name:'demo'};
+  if(method==='media.info'){
+   if(failure==='timeout'){const e=new Error('slow');e.code='TIMEOUT';throw e;}
+   if(failure==='coded'){const e=new Error('bad');e.code='E_MEDIA';throw e;}
+   throw new Error('plain-media');
+  }
+  return {};
+ }};
+ const {bridge}=makeBridge(ws,{client});
+ const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+ await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+ await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),
+   e=>e.code==='STATUS_UNKNOWN');
+ failure='coded';
+ await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),
+   e=>e.code==='E_MEDIA');
+ failure='plain';
+ await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),
+   e=>e.code==='CONTROLLER_UNAVAILABLE');
+});
+
+test('media root disappearance and registry result validation',async()=>{
+ const ws=await makeWorkspace();
+ const {bridge}=makeBridge(ws,{mediaInfo:{artifact_id:'art-1',path:ws.file1,sha256:'a'.repeat(64)}});
+ const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+ await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+ await rm(ws.emptyDir,{recursive:true,force:true});
+ await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),
+   e=>e.code==='BAD_RESULT');
+
+ const ws2=await makeWorkspace();const token='a'.repeat(64);let mode='badToken';
+ const registry={async register(){
+  if(mode==='badToken')return {token:'bad',url:'foley-media://asset/bad'};
+  if(mode==='badUrl')return {token,url:`foley-media://wrong/${token}`};
+  return {token,url:undefined};
+ },revoke(){},clear(){},async handle(){return new Response('ok');}};
+ const second=makeBridge(ws2,{registry});
+ const pc2=await second.bridge.dispatch({method:'os.choose',kind:'create'});
+ await second.bridge.dispatch({method:'project.create',params:{path_token:pc2.token}});
+ const mediaPath=join(ws2.emptyDir,'art-1.wav');await writeFile(mediaPath,Buffer.from('RIFF....WAVE'));
+ ws2.file1=await realpath(mediaPath);
+ await assert.rejects(()=>second.bridge.dispatch({method:'media.url',artifact_id:'art-1'}),e=>e.code==='BAD_RESULT');
+ mode='badUrl';
+ await assert.rejects(()=>second.bridge.dispatch({method:'media.url',artifact_id:'art-1'}),e=>e.code==='BAD_RESULT');
+ mode='noUrl';
+ assert.match((await second.bridge.dispatch({method:'media.url',artifact_id:'art-1'})).url,
+   /^foley:\/\/media\/asset\//);
+});
+
+test('revokeMedia contains clear failures on project close',async()=>{
+ const ws=await makeWorkspace();let clears=0;
+ const registry={async register(){return {token:'a'.repeat(64),url:`foley-media://asset/${'a'.repeat(64)}`};},
+  revoke(){},clear(){clears++;throw new Error('clear');},async handle(){return new Response('ok');}};
+ const second=makeBridge(ws,{registry});const bridge=second.bridge;
+ const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+ await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+ await bridge.ensureRegistry();
+ await bridge.dispatch({method:'project.close',params:{}});
+ assert.ok(clears>=1);
+});
+
+test('media registry error codes without message are mapped',async()=>{
+ const ws=await makeWorkspace();const token='a'.repeat(64);
+ const registry={async register(){throw {code:'UNSAFE_MEDIA_PATH'};},
+  revoke(){},clear(){},async handle(){return new Response('ok');}};
+ const {bridge}=makeBridge(ws,{registry});
+ const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+ await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+ const mediaPath=join(ws.emptyDir,'art-1.wav');await writeFile(mediaPath,Buffer.from('RIFF....WAVE'));
+ ws.file1=await realpath(mediaPath);
+ await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),
+   e=>e.code==='MEDIA_PATH_REJECTED');
 });
 
 test('resetRenderer revokes tokens and media but keeps the open project',async()=>{

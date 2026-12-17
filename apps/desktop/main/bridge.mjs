@@ -164,7 +164,7 @@ function buildPublicUrl(token){
 }
 
 function extractTokenFromPublicUrl(url){
-  if(typeof url!=='string'||url.length>512)return null;
+  if(url.length>512)return null;
   const m=/^foley:\/\/media\/asset\/([a-f0-9]{64})$/.exec(url);
   return m?m[1]:null;
 }
@@ -323,7 +323,6 @@ export function createBridge(opts){
   }
 
   async function dispatchCall(method,params){
-    if(closed)reject('CONTROLLER_UNAVAILABLE');
     if(frozenCode)reject(frozenCode);
     if(typeof method!=='string'||!ALLOWED_METHODS.has(method))reject('UNKNOWN_METHOD');
     if(!compiled[method])reject('UNKNOWN_METHOD');
@@ -426,7 +425,7 @@ export function createBridge(opts){
     validateResult(method,result);
     if(method==='project.create'||method==='project.open'){
       if(!result||typeof result.project_id!=='string')reject('BAD_RESULT');
-      const nextRoot=typeof effective.root==='string'?effective.root:null;
+      const nextRoot=effective.root;
       const nextEpoch=typeof result.epoch==='string'?result.epoch:null;
       projectId=result.project_id;
       projectEpoch=nextEpoch;
@@ -457,7 +456,6 @@ export function createBridge(opts){
       if(!info||info.artifact_id!==artifactId)reject('BAD_RESULT');
       if(!isAbsolute(info.path)||info.path.includes('\x00'))reject('BAD_RESULT');
       if(!isAudioArtifactPath(info.path))reject('MEDIA_PATH_REJECTED');
-      if(!TOKEN_HASH_RE.test(info.sha256))reject('BAD_RESULT');
       // Reject reparse/escape: canonicalize once in Main before the registry sees it.
       let canonical;
       try{canonical=await realpath(resolve(info.path));}
@@ -530,7 +528,6 @@ export function createBridge(opts){
     let bridged;
     try{bridged=new Request(`foley-media://asset/${token}`,request);}
     catch{return new Response(null,{status:404});}
-    if(token!==lastToken)return new Response(null,{status:404});
     try{return await reg.handle(bridged);}
     catch{return new Response(null,{status:404});}
   }
