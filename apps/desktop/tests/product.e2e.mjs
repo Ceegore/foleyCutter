@@ -1207,6 +1207,47 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       recordStep('request-commit-invalidates-preview', 'ok');
     }
 
+    // Format-&-Render-Panel vollständig durchschalten; reine UI-Coverage, kein Export.
+    const formatPanel = page.locator('.format-controls');
+    const formatHeader = formatPanel.locator('.format-controls__header');
+    await formatHeader.click();
+    await formatPanel.locator('.format-controls__panel').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const segs = formatPanel.locator('.format-controls__seg');
+    await segs.nth(0).locator('button', {hasText: 'FLAC'}).click();
+    await segs.nth(0).locator('button', {hasText: 'WAV'}).click();
+    await segs.nth(1).locator('button', {hasText: 'PCM16'}).click();
+    await segs.nth(1).locator('button', {hasText: 'PCM24'}).click();
+    await segs.nth(2).locator('button', {hasText: 'Native'}).click();
+    await segs.nth(2).locator('button', {hasText: '48 kHz'}).click();
+    await segs.nth(3).locator('button', {hasText: 'Mono'}).click();
+    await segs.nth(3).locator('button', {hasText: 'Native'}).click();
+    const dcCheck = formatPanel.getByLabel('DC-Offset entfernen (Mittelwert je Kanal)');
+    await dcCheck.check();
+    await dcCheck.uncheck();
+    const fadeIn = formatPanel.getByLabel('Fade-In in Frames');
+    const fadeOut = formatPanel.getByLabel('Fade-Out in Frames');
+    const safePre = formatPanel.getByLabel('Verifizierter Vorlauf in Frames');
+    const safeTail = formatPanel.getByLabel('Verifizierter Tail in Frames');
+    await safePre.fill('200');
+    await safeTail.fill('200');
+    await fadeOut.fill('100');
+    await fadeIn.fill('50');
+    await fadeIn.fill('60');
+    await fadeIn.fill('abc');
+    await waitFor(async () => (await formatPanel.locator('.format-controls__notices li').count()) >= 1, {
+      timeoutMs: INTERACTION_MS, label: 'Format-Hinweis bei ungültiger Framezahl',
+    });
+    await fadeIn.fill('0');
+    await fadeOut.fill('0');
+    const peakTarget = formatPanel.getByLabel('Peak-Ziel in dBFS (leer = Gain aus)');
+    await peakTarget.fill('-6,5');
+    await peakTarget.fill('-70');
+    await peakTarget.fill('');
+    await formatHeader.click();
+    await formatPanel.locator('.format-controls__panel').waitFor({state: 'hidden', timeout: INTERACTION_MS});
+    await shot('06-format-controls.png');
+    recordStep('format-controls-cover', 'ok');
+
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
     assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');
