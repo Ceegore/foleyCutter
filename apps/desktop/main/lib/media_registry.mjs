@@ -51,8 +51,6 @@ export async function createMediaRegistry({root,ttlMs=300000,maxTokens=128,maxBy
       const opened=await checkedOpen(item.path);h=opened.h;
       if(tokens.get(token)!==item||item.expires<=now()){await h.close();return empty(404);}
       if(stamp(opened.s)!==item.stamp){await h.close();revoke(token);return empty(409);}
-      const format=audioFormat(item.path);
-      if(!format||format.contentType!==item.contentType){await h.close();return empty(404);}
       const size=Number(opened.s.size),range=byteRange(request.method==='HEAD'?null:request.headers.get('range'),size);
       const headers={'Cache-Control':'no-store','Content-Type':item.contentType,'Accept-Ranges':'bytes','X-Content-Type-Options':'nosniff'};
       if(range.contentRange)headers['Content-Range']=range.contentRange;

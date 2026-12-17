@@ -71,4 +71,24 @@ test('revoke destroys active streams',async t=>{const {path,registry:r}=await fi
  const response=await r.handle(new Request(url));const reader=response.body.getReader();
  r.revoke(token);await assert.rejects(reader.read());
 });
+test('concurrent registrations respect the token limit after hashing',async t=>{
+ let clock=0;
+ const root=await realpath(await mkdtemp(join(tmpdir(),'foley-media-race-')));t.after(async()=>{await rm(root,{recursive:true,force:true});});
+ const path=join(root,'clip.wav');await writeFile(path,data);
+ const registry=await createMediaRegistry({root,maxTokens:1,now:()=>clock});
+ const results=await Promise.allSettled([
+  registry.register({path,sha256:hash}),registry.register({path,sha256:hash}),
+ ]);
+ assert.equal(results.filter((r)=>r.status==='fulfilled').length,1);
+ assert.equal(results.filter((r)=>r.status==='rejected')[0].reason.message,'MEDIA_TOKEN_LIMIT');
+});
+test('token expiry during checkedOpen yields 404',async t=>{
+ const root=await realpath(await mkdtemp(join(tmpdir(),'foley-media-expire-race-')));t.after(async()=>{await rm(root,{recursive:true,force:true});});
+ const path=join(root,'clip.wav');await writeFile(path,data);let phase=false;let handleCalls=0;
+ const registry=await createMediaRegistry({root,ttlMs:10,now:()=>{
+  if(!phase)return 0;handleCalls++;return handleCalls===1?0:1000;
+ }});
+ const {url}=await registry.register({path,sha256:hash});phase=true;
+ assert.equal((await registry.handle(new Request(url))).status,404);
+});
 test('expiry and bounded capability registry',async t=>{let clock=100;const {path,registry:r}=await fixture(t,{now:()=>clock,ttlMs:20,maxTokens:1});const {url}=await r.register({path,sha256:hash});await assert.rejects(r.register({path,sha256:hash}),/MEDIA_TOKEN_LIMIT/);clock=121;assert.equal((await r.handle(new Request(url))).status,404);assert.ok((await r.register({path,sha256:hash})).url);});
