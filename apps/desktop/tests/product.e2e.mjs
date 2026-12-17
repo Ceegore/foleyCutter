@@ -3418,6 +3418,8 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     // weiterhin ausschließlich durch die echte Komponente.
     const guardTarget = join(runRoot, 'whitebox-export-target');
     mkdirSync(guardTarget, {recursive: true});
+    const guardWork = join(runRoot, 'whitebox-export-work');
+    mkdirSync(guardWork, {recursive: true});
     const pushGuardTarget = async () => {
       await app.evaluate((_electron, payload) => {
         globalThis.__e2eQueue.push({paths: [payload.path]});
@@ -3552,11 +3554,42 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: 'Keine Variante markiert.',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('whitebox-rightrail-no-marks', 'ok');
+    const bulkNoItemsRow = rrWhite.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    await bulkNoItemsRow.locator('.rr-row__mark input[type="checkbox"]').check();
+    const bulkRejectWhite = rrWhite.locator('.rr-bulk__buttons button')
+      .filter({hasText: 'Ablehnen ('}).first();
+    await waitFor(async () => await bulkRejectWhite.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Bulkablehnung markiert',
+    });
+    await bulkRejectWhite.click();
+    await rrWhite.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const clearMarksWhite = rrWhite.locator('.rr-bulk__mark-actions')
+      .getByRole('button', {name: 'Leeren', exact: true});
+    await waitFor(async () => await clearMarksWhite.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Leeren aktiv',
+    });
+    await invokeReactOnClick(clearMarksWhite, 'Leeren bei offener Bestätigung');
+    await waitFor(async () => (await rrWhite.locator('.rr-bulk__head strong').innerText()).trim() === '0', {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Markierungen geleert',
+    });
+    const bulkConfirmNoItems = rrWhite.getByTestId('rr-bulk-confirm');
+    await waitFor(async () => await bulkConfirmNoItems.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Bulk-Bestätigung ohne Markierung deaktiviert',
+    });
+    await invokeReactOnClick(bulkConfirmNoItems, 'Bulk-Bestätigung ohne markierte Varianten');
+    await page.waitForTimeout(150);
+    recordStep('whitebox-rightrail-apply-no-items', 'ok');
+    await rrWhite.locator('.rr-confirm__foot button').filter({hasText: 'Abbrechen'}).click();
+    await waitFor(async () => await rrWhite.locator('.rr-confirm').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Bulkbestaetigung (leer) geschlossen',
+    });
     const warnRowWhite = rrWhite.locator('.rr-row')
       .filter({has: page.locator('.candidate-row__warn')})
       .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    let acceptedViaBulkWhite = false;
     if (await warnRowWhite.count() > 0) {
-      const warnBoxesWhite = await warnRowWhite.locator('.rr-warn input[type="checkbox"]').all();
+      const warnBoxesWhite = await warnRowWhite.locator('.rr-warn-list input[type="checkbox"]').all();
       for (const cb of warnBoxesWhite) if (await cb.isChecked()) await cb.uncheck();
       await invokeReactOnClick(warnRowWhite.locator('.rr-action--ok').first(),
         'RightRail Einzelannahme mit offenen Warnungen');
@@ -3585,20 +3618,39 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await waitFor(async () => await rrWhite.locator('.rr-confirm').count() === 0, {
         timeoutMs: INTERACTION_MS, label: 'Whitebox-Bulkbestaetigung geschlossen',
       });
-      await warnRowWhite.locator('.rr-row__mark input[type="checkbox"]').uncheck();
+      for (const cb of await warnRowWhite.locator('.rr-warn-list input[type="checkbox"]').all()) {
+        if (!(await cb.isChecked())) await cb.check();
+      }
+      await bulkAcceptWhite.click();
+      await rrWhite.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+      const bulkConfirmAck = rrWhite.getByTestId('rr-bulk-confirm');
+      await waitFor(async () => await bulkConfirmAck.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Bulkannahme mit Warnungsack aktiv',
+      });
+      await bulkConfirmAck.click();
+      await waitFor(async () => await rrWhite.locator('.rr-confirm').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Bulkannahme mit Warnungsack abgeschlossen',
+      });
+      await waitFor(async () => await page.getByTestId('export').isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Export nach Bulkannahme aktiv',
+      });
+      acceptedViaBulkWhite = true;
+      recordStep('whitebox-rightrail-bulk-accept-warnings', 'ok');
     }
 
-    const whiteAcceptRow = rrWhite.locator('.rr-row')
-      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
-    await whiteAcceptRow.locator('.candidate-row__name').click();
-    await waitFor(async () => await page.locator('.candidate-row.is-active').count() === 1, {
-      timeoutMs: INTERACTION_MS, label: 'Whitebox-Kandidat aktiv',
-    });
-    await acceptActiveCandidate('Whitebox-Kandidat akzeptierbar');
-    await waitFor(async () => await page.getByTestId('export').isEnabled(), {
-      timeoutMs: INTERACTION_MS, label: 'Export nach Whitebox-Annahme aktiv',
-    });
-    recordStep('whitebox-accept-candidate', 'ok');
+    if (!acceptedViaBulkWhite) {
+      const whiteAcceptRow = rrWhite.locator('.rr-row')
+        .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+      await whiteAcceptRow.locator('.candidate-row__name').click();
+      await waitFor(async () => await page.locator('.candidate-row.is-active').count() === 1, {
+        timeoutMs: INTERACTION_MS, label: 'Whitebox-Kandidat aktiv',
+      });
+      await acceptActiveCandidate('Whitebox-Kandidat akzeptierbar');
+      await waitFor(async () => await page.getByTestId('export').isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Export nach Whitebox-Annahme aktiv',
+      });
+      recordStep('whitebox-accept-candidate', 'ok');
+    }
 
     await page.getByTestId('export').click();
     const exportManagedWhite = page.locator('.modal');
@@ -3619,6 +3671,41 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: 'Arbeitsverzeichnis für verwaltetes Ziel fehlt.',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('whitebox-export-managed-no-work', 'ok');
+    const inspectManagedWhite = exportManagedWhite.getByTestId('inspect-recovery');
+    await waitFor(async () => await inspectManagedWhite.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Statusprüfung ohne Arbeitsverzeichnis deaktiviert',
+    });
+    await invokeReactOnClick(inspectManagedWhite, 'Statusprüfung ohne Arbeitsverzeichnis');
+    await page.waitForTimeout(150);
+    recordStep('whitebox-export-inspect-no-work', 'ok');
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: guardWork});
+    await exportManagedWhite.locator('button', {hasText: 'Arbeitsverzeichnis wählen'}).click();
+    await waitFor(async () => (await exportManagedWhite.locator('.field__path').nth(1).innerText())
+      .includes(basename(guardWork)), {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Arbeitsverzeichnis gewählt',
+    });
+    await waitFor(async () => await previewManagedWhite.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Verwaltete Vorschau mit Arbeitsverzeichnis aktiv',
+    });
+    await previewManagedWhite.click();
+    await exportManagedWhite.locator('.preview-list').waitFor({
+      state: 'visible', timeout: HEAVY_MS,
+    });
+    const managedAckWhite = exportManagedWhite.locator('label.check input').first();
+    if (await managedAckWhite.count() && await managedAckWhite.isChecked()) {
+      await managedAckWhite.uncheck();
+    }
+    const confirmManagedWhite = exportManagedWhite.getByTestId('confirm-export');
+    await waitFor(async () => await confirmManagedWhite.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Managed-Export ohne Ack deaktiviert',
+    });
+    await invokeReactOnClick(confirmManagedWhite, 'Managed-Export ohne Warnungsack');
+    await exportManagedWhite.locator('.inline-error').filter({
+      hasText: 'Bitte die Warnhinweise zum verwalteten Ziel bestätigen.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-export-managed-ack', 'ok');
     await exportManagedWhite.locator('button[aria-label="Export schließen"]').click();
     await waitFor(async () => await page.locator('.modal').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Whitebox-Verwaltetdialog geschlossen',
