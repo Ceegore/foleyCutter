@@ -187,7 +187,7 @@ export function createBridge(opts){
   let frozenCode=null;
   let openedRoot=null;
   let registry=null;
-  let registryRoot=null;
+
   let lastToken=null;
   let mediaInFlight=0;
   let lastMediaCode=null;
@@ -223,14 +223,11 @@ export function createBridge(opts){
     if(!openedRoot||!isAbsolute(openedRoot))reject('NO_PROJECT');
     const root=openedRoot;
     const gen=++registryGen;
-    if(registryRoot&&registryRoot!==root){registry=null;}
-    registryRoot=root;
     const created=await createRegistry(root);
     if(gen!==registryGen||closed){try{created&&created.clear&&created.clear();}catch{/*ignore*/}reject(closed?'CONTROLLER_UNAVAILABLE':'MEDIA_BUSY');}
     if(!created||typeof created.register!=='function'||typeof created.handle!=='function'||typeof created.revoke!=='function'||typeof created.clear!=='function'){
       throw mediaError('BAD_RESULT');
     }
-    if(registry&&registry!==created){/* late duplicate */try{created.clear();}catch{/*ignore*/}}
     registry=created;
     return registry;
   }
@@ -241,7 +238,6 @@ export function createBridge(opts){
     registryGen++;
     sessionGen++;
     registry=null;
-    registryRoot=null;
     if(!reg)return;
     try{reg.clear();}catch{/*ignore*/}
   }
@@ -439,7 +435,6 @@ export function createBridge(opts){
   }
 
   async function dispatchMedia(artifactId){
-    if(closed)reject('CONTROLLER_UNAVAILABLE');
     if(frozenCode)reject(frozenCode);
     requireProject();
     if(typeof artifactId!=='string'||artifactId.length===0||artifactId.length>200||/[/\\\x00]/.test(artifactId))reject('BAD_PARAMS');
@@ -524,7 +519,6 @@ export function createBridge(opts){
     const token=extractTokenFromPublicUrl(request.url);
     if(!token||token!==lastToken)return new Response(null,{status:404});
     const reg=registry;
-    if(!reg)return new Response(null,{status:404});
     let bridged;
     try{bridged=new Request(`foley-media://asset/${token}`,request);}
     catch{return new Response(null,{status:404});}
@@ -539,7 +533,6 @@ export function createBridge(opts){
     registryGen++;
     sessionGen++;
     registry=null;
-    registryRoot=null;
     tokens.revokeAll();
     if(reg){try{reg.clear();}catch{/*ignore*/}}
   }
@@ -549,7 +542,6 @@ export function createBridge(opts){
     tokens.revokeAll();
     const reg=registry;
     registry=null;
-    registryRoot=null;
     registryGen++;
     sessionGen++;
     lastToken=null;
