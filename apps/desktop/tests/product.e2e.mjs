@@ -3246,6 +3246,120 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     await clearIpcFaults(app);
 
+    const pagingBase = await page.evaluate(async () => {
+      const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
+      return (Array.isArray(res?.items) ? res.items : [])
+        .find((candidate) => candidate.decision !== 'rejected')
+        ?? (Array.isArray(res?.items) ? res.items : [])[0] ?? null;
+    });
+    assert.ok(pagingBase, 'Keine Basisvariante für Paging-Offset');
+    const pagingCandidates = Array.from({length: 200}, (_, i) => ({
+      ...pagingBase,
+      candidate_id: `e2e-paging-${i}`,
+      name: `E2E_PAGING_${i}`,
+      warnings: [],
+      decision: 'accepted',
+    }));
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'response', persistent: true,
+      value: {items: pagingCandidates, total: 201},
+    });
+    await page.getByTestId('batch-trigger').click();
+    const batchPagingDialog = page.locator('.bt-dialog');
+    await batchPagingDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchPagingTrack = batchPagingDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchPagingTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Paging Quelle geladen',
+    });
+    await batchPagingTrack.check();
+    await waitFor(async () => await batchPagingDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Paging Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-paging-batch', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-paging-batch', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true,
+      value: {
+        batch_id: 'e2e-paging-batch', state: 'running', total: 1, succeeded: 0, failed: 0,
+        items: [],
+      },
+    });
+    await batchPagingDialog.getByTestId('batch-start').click();
+    await batchPagingDialog.locator('.bt-status .bt-state').filter({
+      hasText: 'Läuft',
+    }).first().waitFor({state: 'visible', timeout: HEAVY_MS});
+    await batchPagingDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog für Paging-Offset geschlossen',
+    });
+    const pagingRow = page.locator('.rr-row').filter({hasText: 'E2E_PAGING_0'}).first();
+    await pagingRow.waitFor({state: 'visible', timeout: HEAVY_MS});
+    await pagingRow.locator('.candidate-row__name').click();
+    await waitFor(async () => (await page.locator('.candidate-detail__name strong').innerText())
+      .trim() === 'E2E_PAGING_0', {
+      timeoutMs: INTERACTION_MS, label: 'Paging-Kandidat ohne Warnungen ausgewählt',
+    });
+    await waitFor(async () => await page.locator('.candidate-detail .warnbox').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'CenterView ohne Warnungsbox',
+    });
+    recordStep('ipc-paging-offset-no-warning', 'ok');
+    await clearIpcFaults(app);
+
+    await page.getByTestId('batch-trigger').click();
+    const batchPagingRestoreDialog = page.locator('.bt-dialog');
+    await batchPagingRestoreDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchPagingRestoreTrack = batchPagingRestoreDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchPagingRestoreTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Paging-Wiederherstellung Quelle geladen',
+    });
+    await batchPagingRestoreTrack.check();
+    await waitFor(async () => await batchPagingRestoreDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Paging-Wiederherstellung Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-paging-restore', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-paging-restore', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true,
+      value: {
+        batch_id: 'e2e-paging-restore', state: 'running', total: 1, succeeded: 0, failed: 0,
+        items: [],
+      },
+    });
+    await batchPagingRestoreDialog.getByTestId('batch-start').click();
+    await batchPagingRestoreDialog.locator('.bt-status .bt-state').filter({
+      hasText: 'Läuft',
+    }).first().waitFor({state: 'visible', timeout: HEAVY_MS});
+    await batchPagingRestoreDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Paging-Wiederherstellung geschlossen',
+    });
+    await clearIpcFaults(app);
+    await waitFor(async () => await page.locator('.rr-row')
+      .filter({hasText: 'E2E_PAGING_'}).count() === 0, {
+      timeoutMs: HEAVY_MS, label: 'Paging-Kandidaten nach Wiederherstellung entfernt',
+    });
+    const restoredCandidateRow = page.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    await restoredCandidateRow.waitFor({state: 'visible', timeout: HEAVY_MS});
+    await restoredCandidateRow.locator('.candidate-row__name').click();
+    await waitFor(async () => await page.locator('.candidate-detail__name strong').count() === 1, {
+      timeoutMs: INTERACTION_MS, label: 'Echte Variante nach Paging-Wiederherstellung aktiv',
+    });
+
     await ipcFault(app, {method: 'request.list', kind: 'error', code: 'E2E_REQUEST_LIST_FAIL'});
     await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
     const rqListFault = page.locator('.rq-modal');

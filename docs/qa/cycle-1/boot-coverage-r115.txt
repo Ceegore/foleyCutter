@@ -1,0 +1,41 @@
+(node:44572) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+{
+  "runRoot": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\boot-2026-12-17T23-37-12-423Z-ffd9ed15",
+  "pageErrors": [],
+  "results": [
+    {
+      "name": "boot-hello-error",
+      "rawPath": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\boot-2026-12-17T23-37-12-423Z-ffd9ed15\\logs\\boot-boot-hello-error.json",
+      "body": "Foley Sound Studio Der Controller antwortet nicht: E2E_BOOT_HELLO_FAIL",
+      "entries": 4
+    },
+    {
+      "name": "boot-hello-incompatible",
+      "rawPath": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\boot-2026-12-17T23-37-12-423Z-ffd9ed15\\logs\\boot-boot-hello-incompatible.json",
+      "body": "Foley Sound Studio Der Controller meldet ein inkompatibles Protokoll.",
+      "entries": 4
+    },
+    {
+      "name": "provider-hello-error",
+      "rawPath": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\boot-2026-12-17T23-37-12-423Z-ffd9ed15\\logs\\boot-provider-hello-error.json",
+      "body": "Controller nicht erreichbar E2E_PROVIDER_HELLO_FAIL",
+      "entries": 4
+    },
+    {
+      "name": "provider-hello-incompatible",
+      "rawPath": "D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\boot-2026-12-17T23-37-12-423Z-ffd9ed15\\logs\\boot-provider-hello-incompatible.json",
+      "body": "Controller nicht erreichbar Unbekannte Protokollversion",
+      "entries": 4
+    }
+  ]
+}
+✔ boot: Boot- und Provider-Fehlerpfade mit eigener JSCoverage (17297.5376ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 17531.3623
