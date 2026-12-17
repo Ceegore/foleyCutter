@@ -2609,6 +2609,56 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await railFault.locator('.rr-row').count() > 0, {
       timeoutMs: INTERACTION_MS, label: 'RightRail nach Filter-Hinweis geladen',
     });
+    const railClearMarks = railFault.locator('.rr-bulk__mark-actions button')
+      .filter({hasText: 'Leeren'});
+    if (await railClearMarks.isEnabled()) await railClearMarks.click();
+    const localOnlyBase = await page.evaluate(async () => {
+      const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
+      return (Array.isArray(res?.items) ? res.items : [])
+        .find((candidate) => candidate.decision !== 'rejected') ?? null;
+    });
+    assert.ok(localOnlyBase, 'Keine Basisvariante für lokal-only RightRail-Test');
+    const localOnly = [0, 1].map((i) => ({
+      ...localOnlyBase,
+      candidate_id: `e2e-local-only-${i}`,
+      name: `E2E_LOCAL_ONLY_${i}`,
+      warnings: [],
+      decision: 'unreviewed',
+    }));
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'response', persistent: true,
+      value: {items: localOnly, total: localOnly.length},
+    });
+    await railFault.getByRole('tab', {name: 'Mit Warnung', exact: true}).click();
+    await waitFor(async () => await railFault.locator('.candidate-row').filter({
+      hasText: 'E2E_LOCAL_ONLY_',
+    }).count() === 2, {
+      timeoutMs: INTERACTION_MS, label: 'lokal-only RightRail-Varianten sichtbar',
+    });
+    await waitFor(async () => await railFault.locator('.candidate-row__warn').count() === 0
+      && await railFault.locator('.rr-warn-panel').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'lokal-only Varianten ohne Warnungen',
+    });
+    for (const row of await railFault.locator('.rr-row').filter({
+      hasText: 'E2E_LOCAL_ONLY_',
+    }).all()) {
+      await row.locator('.rr-row__mark input[type="checkbox"]').check();
+    }
+    const localOnlySequence = railFault.locator('.rr-seqbtn').filter({hasText: 'Sequenz'});
+    await waitFor(async () => await localOnlySequence.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'lokal-only Sequenz aktiv',
+    });
+    await localOnlySequence.click();
+    await page.waitForTimeout(500);
+    const localOnlyStop = page.getByLabel('Stopp');
+    if (await localOnlyStop.isEnabled()) await localOnlyStop.click();
+    recordStep('ipc-rightrail-local-only-sequence', 'ok');
+    await clearIpcFaults(app);
+    await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
+    await waitFor(async () => await railFault.locator('.rr-row').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'RightRail nach lokal-only Test geladen',
+    });
+    if (await railClearMarks.isEnabled()) await railClearMarks.click();
 
     await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
     await railFault.getByLabel('Varianten durchsuchen').fill('');
@@ -2948,6 +2998,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       value: {batch_id: 'e2e-poll-batch', state: 'running'},
     });
     await ipcFault(app, {
+      method: 'candidates.list', kind: 'error', code: 'E2E_RR_CANDIDATES_STATE',
+    });
+    await ipcFault(app, {
       method: 'batch.status', kind: 'response', persistent: true,
       value: {
         batch_id: 'e2e-poll-batch', state: 'running', total: 1, succeeded: 0, failed: 0,
@@ -2955,6 +3008,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       },
     });
     await batchPollStart.click();
+    await page.locator('.rr-panel .inline-error').filter({
+      hasText: 'E2E_RR_CANDIDATES_STATE',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-rightrail-store-candidates-error', 'ok');
     await batchPollDialog.locator('.bt-status .bt-state').filter({
       hasText: 'Läuft',
     }).first().waitFor({state: 'visible', timeout: HEAVY_MS});
@@ -2969,6 +3026,12 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await batchPollDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Poll-Fehler geschlossen',
+    });
+    const railRecoverAfterBatch = page.locator('.rr-panel')
+      .getByRole('button', {name: 'Varianten aktualisieren', exact: true});
+    await railRecoverAfterBatch.click();
+    await waitFor(async () => await page.locator('.rr-panel .inline-error').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'RightRail-Kandidatenfehler nach Batch zurückgesetzt',
     });
 
     await page.getByTestId('batch-trigger').click();
@@ -4211,6 +4274,12 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Whitebox-Revisiondialog (ohne Auswahl) geschlossen',
     });
+    const playSourceNoSelection = page.getByTestId('play');
+    await playSourceNoSelection.click();
+    await page.waitForTimeout(300);
+    const stopNoSelection = page.getByLabel('Stopp');
+    if (await stopNoSelection.isEnabled()) await stopNoSelection.click();
+    recordStep('centerview-play-source-no-selection', 'ok');
 
     const fatal = pageErrors.filter((e) => !/NotAllowedError|play\(\) request|interrupted by a call/i.test(e.message));
     assert.deepEqual(fatal, [], 'Renderer-Fehler: ' + JSON.stringify(fatal));
