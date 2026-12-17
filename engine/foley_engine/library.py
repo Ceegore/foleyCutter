@@ -296,8 +296,8 @@ def _list(conn, q: Mapping[str, Any]) -> dict:
         + base_sql + ") s GROUP BY dec",
         tuple(args),
     ):
-        if count_row["dec"] in ("accepted", "rejected", "deferred", "unreviewed"):
-            counts[count_row["dec"]] = int(count_row["n"])
+        # Die SQL-Expression liefert nur diese vier Decision-Werte.
+        counts[count_row["dec"]] = int(count_row["n"])
     counts["with_warnings"] = int(conn.execute(
         "SELECT COALESCE(SUM(has_warnings),0) FROM (" + base_sql + ") s",
         tuple(args),

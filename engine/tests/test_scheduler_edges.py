@@ -125,11 +125,12 @@ def test_free_disk_and_reservations(monkeypatch, tmp_path):
     monkeypatch.setattr(scheduler.shutil, "disk_usage", fail)
     assert scheduler.free_disk_bytes(tmp_path) is None
 
+    other_volume = "Q:/andere" if tmp_path.drive.upper() != "Q:" else "R:/andere"
     _fresh(reservations=[
         scheduler.Reservation(ram_bytes=1, disk_bytes=200,
                               volume=str(tmp_path), kind="analysis"),
         scheduler.Reservation(ram_bytes=1, disk_bytes=300,
-                              volume="andere", kind="analysis"),
+                              volume=other_volume, kind="analysis"),
     ])
     monkeypatch.setattr(scheduler.shutil, "disk_usage",
                         lambda _path: SimpleNamespace(free=1000))
