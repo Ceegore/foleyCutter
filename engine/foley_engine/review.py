@@ -222,9 +222,7 @@ def _validate_decision(decision: str, qc: dict, ack: list[str]) -> None:
     elif decision == "rejected":
         if ack:
             raise ValueError("UNEXPECTED_ACK")
-        if set(ack) & set(qc["hard"]):
-            raise ValueError("UNEXPECTED_ACK")
-    elif decision == "deferred":
+    else:
         # Deferred darf nur bestehende Warnungen ausdruecklich verschieben,
         # aber keinesfalls als akzeptiert gelten. Ack ist nicht Pflicht.
         if not set(ack) <= set(qc["reviewable"]):
