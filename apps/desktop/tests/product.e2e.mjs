@@ -1381,11 +1381,19 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }
     await wave.focus();
     await page.keyboard.press('+');
+    await wave.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      el.dispatchEvent(new MouseEvent('dblclick', {
+        bubbles: true, clientX: rect.left + rect.width * 0.5,
+        clientY: rect.top + rect.height * 0.5,
+      }));
+    });
     await page.keyboard.down('Alt');
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.up('Alt');
     await page.keyboard.press('0');
+    await page.locator('.wave__zoom button[aria-label="Verkleinern"]').click();
     await page.mouse.move(box.x + box.width + 20, box.y + box.height + 20);
     await page.locator('.wave-actions')
       .getByRole('button', {name: 'Auswahl aufheben', exact: true}).click();
@@ -1454,6 +1462,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await rail.locator('.rr-undo-list').waitFor({state: 'visible', timeout: HEAVY_MS});
     }
     await rail.locator('.rr-play').first().click();
+    const rowAccept = rail.locator('.rr-row:has(.rr-action--ok:not([disabled]))').first();
+    if (await rowAccept.count()) await rowAccept.locator('.rr-action--ok').click();
+    const rowDefer = rail.locator('.rr-row:has(.rr-action--neutral:not([disabled]))').first();
+    if (await rowDefer.count()) await rowDefer.locator('.rr-action--neutral').click();
     const finalRow = rail.locator('.rr-row')
       .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
     await finalRow.locator('.candidate-row__name').click();
@@ -1580,6 +1592,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await dismissButton.click();
       await page.waitForTimeout(500);
     }
+    await rv.getByLabel('Basisname').fill('e2e-rv-null');
+    await rv.getByLabel('Vorschlagziel').selectOption('new');
+    await rv.getByTestId('proposal-create').click();
+    await waitFor(async () => await rv.locator('.rv-item button')
+      .filter({hasText: 'Nur übernehmen'}).count() > 0, {
+      timeoutMs: HEAVY_MS, intervalMs: 150, label: 'neuer Vorschlag für Nur-übernehmen',
+    });
     const adoptOnly = rv.locator('.rv-item button').filter({hasText: 'Nur übernehmen'}).first();
     if (await adoptOnly.count()) {
       await adoptOnly.click();
