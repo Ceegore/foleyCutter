@@ -1666,6 +1666,18 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('revision-tools-extra', 'ok');
 
+    await page.getByTestId('revision-tools-trigger').click();
+    await rv.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await rv.getByLabel('Basisname').fill('bad/name');
+    await rv.getByLabel('Vorschlagziel').selectOption('new');
+    await rv.getByTestId('proposal-create').click();
+    await rv.locator('.inline-error').first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await rv.locator('button[aria-label="Vorschlagsdialog schließen"]').click();
+    await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach Namensfehler geschlossen',
+    });
+    recordStep('revision-tools-name-error', 'ok');
+
     // ImportPanel: Optionen, Drag-Events, Fehler-/Erfolgsauswahl und Quellenklick.
     const copyMode = page.getByTestId('import-copy-mode');
     await copyMode.check();
@@ -1704,6 +1716,24 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'aktive Variante nach Importpanel-Block',
     });
     recordStep('importpanel-controls', 'ok');
+
+    // Ordner-Import mit einer gültigen und einer ungültigen Datei: Commit-Fehlerpfad.
+    const badImportFolder = join(runRoot, 'bad-import');
+    mkdirSync(badImportFolder, {recursive: true});
+    writeFileSync(join(badImportFolder, 'kaputt.wav'), 'keine gueltige Mediendatei');
+    writeFileSync(join(badImportFolder, 'gueltig.mkv'), readFileSync(fixture));
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: badImportFolder});
+    await page.getByTestId('import-folder').click();
+    await waitOrError(page, page.locator('.panel--import .import-preview').or(
+      page.getByTestId('import-confirm')), {timeoutMs: IMPORT_MS, label: 'Ordner-Importvorschau'});
+    const badConfirm = page.getByTestId('import-confirm');
+    if (await badConfirm.count() && await badConfirm.isEnabled()) await badConfirm.click();
+    await page.locator('.panel--import .import-problems--error').waitFor({
+      state: 'visible', timeout: HEAVY_MS,
+    });
+    recordStep('importpanel-invalid-file', 'ok');
 
     // Letzte CenterView-/Media-Handler: Reset auf letzten Render, Media-Events, Ablehnen.
     await page.getByLabel('Präfix', {exact: true}).fill('e2e');

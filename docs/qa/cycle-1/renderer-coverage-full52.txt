@@ -1,0 +1,36 @@
+Renderer coverage (V8 → source maps)
+raw: D:\Projects\FoleyCutter\foley-sound-studio\.local\e2e-2026-12-17T17-56-04-146Z-267ff5f0\logs\v8-coverage.json
+converted: 1 bundle entries
+statements: 89.75 % (8084/9007)
+lines: 89.75 % (8084/9007)
+branches: 72.42 % (1457/2012)
+functions: 93.52 % (274/293)
+
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/components/Busy.tsx | L 27/27 | B 4/5 | F 2/2
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/components/Field.tsx | L 81/81 | B 4/5 | F 4/4
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/components/Format.ts | L 24/26 | B 7/10 | F 3/3
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/components/Icon.tsx | L 126/126 | B 1/1 | F 1/1
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/components/Logo.tsx | L 84/84 | B 7/7 | F 3/3
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/components/Toasts.tsx | L 25/25 | B 7/7 | F 2/2
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/components/Wave.tsx | L 512/524 | B 117/166 | F 22/22
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/player/useMediaPlayer.ts | L 236/284 | B 61/77 | F 13/13
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/src.tsx | L 56/72 | B 4/9 | F 1/1
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/state/StudioProvider.tsx | L 101/114 | B 16/21 | F 3/3
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/state/StudioState.ts | L 48/48 | B 0/0 | F 0/0
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/state/StudioStore.tsx | L 445/480 | B 64/99 | F 5/6
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/state/studio-api.ts | L 95/99 | B 1/3 | F 1/3
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/state/useEscapeClose.ts | L 25/25 | B 12/14 | F 2/2
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/ActionRail.tsx | L 57/57 | B 15/15 | F 5/5
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/AppHeader.tsx | L 55/60 | B 4/7 | F 3/3
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/AppView.tsx | L 47/54 | B 8/9 | F 4/4
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/BatchPanel.tsx | L 918/1019 | B 167/232 | F 25/28
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/CenterView.tsx | L 527/586 | B 161/203 | F 32/32
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/ExportDialog.tsx | L 510/709 | B 115/158 | F 17/22
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/FormatControls.tsx | L 369/373 | B 81/86 | F 26/26
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/ImportPanel.tsx | L 580/677 | B 77/133 | F 16/16
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/LoopPanel.tsx | L 535/559 | B 62/84 | F 14/14
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/RequestsPanel.tsx | L 638/746 | B 110/142 | F 15/20
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/RevisionTools.tsx | L 866/934 | B 145/216 | F 25/25
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/RightRail.tsx | L 990/1095 | B 190/277 | F 27/30
+D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/renderer/views/SplashView.tsx | L 107/123 | B 17/26 | F 3/3
+
