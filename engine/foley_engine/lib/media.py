@@ -343,8 +343,7 @@ def _ffmpeg_to_wav(
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 pass
-        if proc.stderr is not None:
-            proc.stderr.close()
+        proc.stderr.close()
     if code != 0:
         # Teilausgabe bleibt als Diagnose; niemals als gültige Quelle melden.
         raise ValueError("DECODE_FAILED")
