@@ -1324,6 +1324,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: HEAVY_MS, intervalMs: 150, label: 'Managed-Export im Exportdialog',
     });
     recordStep('export-dialog-managed', 'ok');
+    await exportDialog.locator('.seg__btn').filter({hasText: /^Ordner$/}).click();
     await exportDialog.locator('button[aria-label="Export schließen"]').click();
     await waitFor(async () => await page.locator('.modal').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Exportdialog nach Zusatzexport geschlossen',
@@ -1544,6 +1545,8 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     recordStep('requests-controls-cover', 'ok');
 
     // RevisionTools: Formulare, Entwurf, Vorschlagsliste und Alternativaktionen.
+    await page.getByLabel('Start (Frame)').fill('1000');
+    await page.getByLabel('Ende (exklusiv)').fill('5000');
     await page.getByTestId('revision-tools-trigger').click();
     const rv = page.locator('.rv-dialog');
     await rv.waitFor({state: 'visible', timeout: INTERACTION_MS});
@@ -1555,6 +1558,14 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await rv.getByLabel('Basisname').fill('');
     await rv.getByLabel('Namenspräfix').fill('rv');
     await rv.getByLabel('Namenspräfix').fill('');
+    const draftSave = rv.getByTestId('draft-save');
+    if (await draftSave.isEnabled()) {
+      await draftSave.click();
+      await waitFor(async () => /Entwurf:/.test(
+        await rv.locator('.rv-meta').innerText().catch(() => '')), {
+        timeoutMs: INTERACTION_MS, label: 'Entwurf gespeichert für Reset',
+      });
+    }
     const draftReset = rv.getByTestId('draft-reset');
     if (await draftReset.isEnabled()) {
       await draftReset.click();
@@ -1618,6 +1629,32 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'aktive Variante nach Importpanel-Block',
     });
     recordStep('importpanel-controls', 'ok');
+
+    // Letzte CenterView-/Media-Handler: Reset auf letzten Render, Media-Events, Ablehnen.
+    await page.getByLabel('Start (Frame)').fill('1000');
+    await page.getByLabel('Ende (exklusiv)').fill('5000');
+    await page.getByTestId('render').click();
+    const resetLast = page.getByRole('button', {name: 'Auf letzte Variante', exact: true});
+    await waitFor(async () => await resetLast.isEnabled(), {
+      timeoutMs: HEAVY_MS, intervalMs: 100, label: 'letzter Render für Auswahl-Reset',
+    });
+    await resetLast.click();
+    const playCandidate = page.locator('.transport button').filter({hasText: 'Variante hören'});
+    for (const eventType of ['error', 'ended', 'abort']) {
+      await playCandidate.click();
+      await page.waitForTimeout(400);
+      await page.evaluate((type) => {
+        const el = globalThis.__e2eAudio;
+        if (el) el.dispatchEvent(new Event(type));
+      }, eventType);
+      await page.waitForTimeout(300);
+    }
+    await page.locator('.candidate-detail__actions')
+      .getByRole('button', {name: 'Ablehnen', exact: true}).click();
+    await page.waitForTimeout(300);
+    assert.ok(await page.locator('.candidate-row.is-active').count() >= 1,
+      'Keine aktive Variante nach CenterView-/Media-Block');
+    recordStep('centerview-media-events', 'ok');
 
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
