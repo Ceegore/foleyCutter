@@ -139,7 +139,7 @@ function sanitizeParams(params){
 }
 
 function sanitizeName(value){
-  if(typeof value!=='string'||value.length===0||value.length>=512)return null;
+  if(value.length===0||value.length>=512)return null;
   if(value.includes('/')||value.includes('\\')||value.includes('\x00'))return null;
   if(value.includes(':'))return null;
   // eslint-disable-next-line no-control-regex

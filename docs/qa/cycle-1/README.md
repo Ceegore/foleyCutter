@@ -5,8 +5,8 @@
 ## Neue Tests
 - **Renderer (Messpipeline, vorläufige Baseline):**
   - Playwright-JSCoverage → V8-to-Istanbul → Sourcemaps; unminifizierter Coverage-Build. **58,62 % Lines / 56,20 % Branches / 32,98 % Functions** (14-Schritt-Multi-Lauf mit Audio-Skip; 11-Schritt-Basis 51,96/55,64/25,00). Standard-E2E blockiert in dieser Umgebung am Audio-Fortschritt; B83-Installation verhält sich identisch. Details: [renderer-coverage.md](renderer-coverage.md).
-- **Node (59 neue Tests, Zwischenstand):**
-  - **152 Node-Tests**; alle gemessenen Produktmodule **100 % Lines und Functions**; Branch 100 % in allen Libs/Preload, 94,36 % Bridge, 90,53 % `main/index`; 96,55 % Branches gesamt inkl. Fixture. Renderer-Baseline und Audio-Umgebungsblocker siehe oben ([Beleg](node-coverage.md)).
+- **Node (61 neue Tests, Zwischenstand):**
+  - **154 Node-Tests**; alle gemessenen Produktmodule **100 % Lines und Functions**; Branch 100 % in allen Libs/Preload, 96,59 % Bridge, 90,00 % `main/index`; 97,24 % Branches gesamt inkl. Fixture. Renderer-Baseline und Audio-Umgebungsblocker siehe oben ([Beleg](node-coverage.md)).
 - **Python (631 neue Tests):**
 - **Python-Exklusions-Audit (5 neue Tests):**
   - `engine/tests/test_exclusions_edges.py` (**4 Tests**) plus Batch-Tick-DB-Fallback (**1 Test**); 54 → 20 Exklusionen reduziert, Rest dokumentiert ([Audit](python-exclusions-audit.md)).
@@ -125,7 +125,7 @@
 6. Plan 1 erst nach gesättigter Coverage und zwei sauberen Zyklen abschließen; erst dann Plan 2 entwerfen.
 
 ## Artefakte
-- [node-coverage.txt](node-coverage.txt) — Node-Gesamtprotokoll inkl. Coverage (152 Tests)
+- [node-coverage.txt](node-coverage.txt) — Node-Gesamtprotokoll inkl. Coverage (154 Tests)
 - [node-coverage.md](node-coverage.md) — Node-Coverage-Zwischenstand (Bridge 100 % Lines/Funktionen; 13 neue Tests)
 - [renderer-coverage.md](renderer-coverage.md) — Renderer-Messpipeline, vorläufige Baseline und Audio-Umgebungsblocker
 - [renderer-coverage-base11.txt](renderer-coverage-base11.txt) / [renderer-coverage-multi14.txt](renderer-coverage-multi14.txt) — gemappte Renderer-Coverage-Summaries
