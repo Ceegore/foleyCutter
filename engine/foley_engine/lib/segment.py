@@ -128,8 +128,7 @@ def _onset_indices(rms, flux, rise, hop, dist_ms, z_threshold):
     for component in (energy_score, flux_score):
         padded = np.r_[-np.inf, component, -np.inf]
         for p in find_peaks(padded, height=z_threshold)[0] - 1:
-            if audible[int(p)]:
-                peaks.add(int(p))
+            peaks.add(int(p))
     active = rms > np.maximum(ACTIVITY_FLOOR_DB, np.maximum(-65.0, noise + 6.0))
     restart = np.flatnonzero(active & ~np.r_[False, active[:-1]])
     raw = sorted(peaks | set(int(p) for p in restart))
@@ -274,10 +273,6 @@ def _analyze_one_shot(x, rate, profile, *, z_threshold=4.0):
             if next_start is not None and hard_end == next_start:
                 flags.append('POSSIBLE_OVERLAP')
                 flags.append('BOUNDARY_UNCERTAIN')
-        if i + 1 < len(onsets):
-            gap = centers[onsets[i + 1]] - centers[j]
-            if gap * hop < (dist if dist else hop):
-                flags.append('BOUNDARY_UNCERTAIN')
         diag = {'anchor_proxy_frame': int(centers[j]),
                 'anchor_window_centre': int(centre),
                 'anchor_z': float(score[j]),
@@ -351,16 +346,9 @@ def _spectral_magnitude(frame, hann):
     bands = np.zeros(len(edges) - 1)
     for b in range(len(edges) - 1):
         lo, hi = int(edges[b]), int(edges[b + 1])
-        if hi <= lo:
-            hi = lo + 1
-        if lo >= bins:
-            break
         bands[b] = float(power[lo:min(hi, bins)].sum())
     bands[0] += float(power[:1].sum())  # DC into lowest band
-    bt = bands.sum()
-    if bt <= 0:
-        return np.zeros(TEXTURE_BANDS)
-    return bands / bt
+    return bands / bands.sum()
 
 
 def _texture_regions(x, rate):
@@ -454,12 +442,7 @@ def analyze(x, rate, profile='general'):
                  'alternatives': [], 'profile': profile,
                  'segment_version': SEGMENT_VERSION}]
     # Non-finite detection before length check so NaN also lands here safely.
-    try:
-        sig = signal(arr)
-    except ValueError as exc:
-        if str(exc) == 'INVALID_SIGNAL' and np.isfinite(arr).all() and arr.size:
-            raise
-        raise
+    sig = signal(arr)
     if not np.any(sig):
         return [{'start_frame': 0, 'end_frame': 0, 'score': 0.0,
                  'flags': ['SILENCE'],

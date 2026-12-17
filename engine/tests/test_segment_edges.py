@@ -259,6 +259,181 @@ def test_analyze_chunked_events_and_errors(monkeypatch):
                                  "CHUNKED_ANALYSIS"]
 
 
+def test_alternative_bounds_and_build_event_alt_skip(monkeypatch):
+    ms = lambda m: m
+    assert [a["name"] for a in segment._alternative_bounds(
+        100, 5, 10, 10, ms, 5, 50, None, None)] == ["longer_max_tail"]
+    assert [a["name"] for a in segment._alternative_bounds(
+        100, 5, 10, 10, ms, 5, 50, 20, None)] == ["shorter_pre_next_attack"]
+    assert segment._alternative_bounds(
+        100, 0, 10, 10, ms, 5, 0, None, None) == []
+    assert segment._alternative_bounds(
+        100, 0, 10, 10, ms, 5, 0, None, -100) == []
+    proxy = np.ones((10, 1))
+    seq = [(5, 5), (0, 5)]
+    monkeypatch.setattr(segment, "proxy_interval",
+                        lambda *a, **k: seq.pop(0))
+    ev = segment._build_event(proxy, proxy, RATE, "general", 5, 0, 5, None,
+                              [], {}, [{"name": "alt", "start": 1, "end": 2}])
+    assert ev["start_frame"] == 0 and ev["end_frame"] == 5
+
+
+def _shot_mocks(monkeypatch, centers, rms, onsets, noise):
+    proxy = np.ones((20000, 1))
+    monkeypatch.setattr(segment, "resample", lambda *a, **k: proxy)
+    monkeypatch.setattr(segment, "features",
+                        lambda *a, **k: (np.asarray(centers, dtype=float),
+                                         np.asarray(rms, dtype=float),
+                                         np.zeros(len(centers)),
+                                         np.zeros(len(centers))))
+    monkeypatch.setattr(segment, "validate_features", lambda *a, **k: None)
+    monkeypatch.setattr(segment, "_onset_indices",
+                        lambda *a, **k: ([], onsets, np.asarray(noise, dtype=float),
+                                         np.zeros(len(centers))))
+
+
+def test_one_shot_loop_guards(monkeypatch):
+    _shot_mocks(monkeypatch, [0.0], [0.0], [0], [0.0])
+    assert segment._analyze_one_shot(np.ones((10, 1)), RATE, "texture")[
+        "reason"] == "NO_VALID_EVENTS"
+
+    centers = np.zeros(20)
+    centers[0] = 10000.0
+    rms = np.full(20, -40.0)
+    _shot_mocks(monkeypatch, centers, rms, [0], np.zeros(20))
+    assert segment._analyze_one_shot(np.ones((10, 1)), RATE, "event")[
+        "reason"] == "NO_VALID_EVENTS"
+
+
+def test_one_shot_event_none_loop(monkeypatch):
+    _shot_mocks(monkeypatch, [1000.0], [0.0], [0], [0.0])
+    monkeypatch.setattr(segment, "_build_event", lambda *a, **k: None)
+    out = segment._analyze_one_shot(np.ones((10, 1)), RATE, "general")
+    assert out["reason"] == "NO_VALID_EVENTS"
+
+
+def _repair_mocks(monkeypatch, proxy_len, centers, rms, onsets, noise):
+    proxy = np.ones((proxy_len, 1))
+    monkeypatch.setattr(segment, "resample", lambda *a, **k: proxy)
+    monkeypatch.setattr(segment, "features",
+                        lambda *a, **k: (np.asarray(centers, dtype=float),
+                                         np.asarray(rms, dtype=float),
+                                         np.zeros(len(centers)),
+                                         np.zeros(len(centers))))
+    monkeypatch.setattr(segment, "_onset_indices",
+                        lambda *a, **k: ([], onsets,
+                                         np.asarray(noise, dtype=float),
+                                         np.zeros(len(centers))))
+
+
+def _fake_repair_event(proxy, sig, rate, profile, attack, start, end,
+                       tail_end, flags, diag, alternatives):
+    return {"start_frame": start, "end_frame": end, "flags": list(flags),
+            "diagnostics": dict(diag), "alternatives": [], "profile": profile,
+            "segment_version": segment.SEGMENT_VERSION}
+
+
+def test_repair_run_tail_and_flag_paths(monkeypatch):
+    monkeypatch.setattr(segment, "_build_event", _fake_repair_event)
+    _repair_mocks(monkeypatch, 100, [0.0], [0.0], [0], [0.0])
+    assert segment._repair_run(np.ones((10, 1)), RATE, "texture", 3.0,
+                               0.75) == []
+
+    _repair_mocks(monkeypatch, 100, np.zeros(20), np.full(20, -40.0), [0],
+                  np.zeros(20))
+    out = segment._repair_run(np.ones((10, 1)), RATE, "event", 3.0, 0.75)
+    assert out and "ATTACK_TAIL_RISK" in out[0]["flags"]
+    assert "SOURCE_START_BOUNDARY" in out[0]["flags"]
+
+    centers = np.zeros(20)
+    centers[0] = 10000.0
+    _repair_mocks(monkeypatch, 20000, centers, np.full(20, -40.0), [0],
+                  np.zeros(20))
+    out2 = segment._repair_run(np.ones((10, 1)), RATE, "event", 3.0, 0.75)
+    assert out2 == []
+
+    _repair_mocks(monkeypatch, 20000, [0.0, 1000.0], [-40.0, -40.0], [0, 1],
+                  [0.0, 0.0])
+    out3 = segment._repair_run(np.ones((10, 1)), RATE, "event", 3.0, 0.75)
+    assert len(out3) == 2
+    assert "POSSIBLE_OVERLAP" in out3[0]["flags"]
+
+    _repair_mocks(monkeypatch, 100000, [0.0, 50000.0], [-40.0, -40.0], [0, 1],
+                  [0.0, 0.0])
+    out4 = segment._repair_run(np.ones((10, 1)), RATE, "event", 3.0, 0.75)
+    assert out4 and "POSSIBLE_OVERLAP" not in out4[0]["flags"]
+
+    _repair_mocks(monkeypatch, 20000, np.zeros(20), np.zeros(20), [0],
+                  np.zeros(20))
+    out5 = segment._repair_run(np.ones((10, 1)), RATE, "event", 3.0, 0.75)
+    assert out5 and out5[0]["end_frame"] > out5[0]["start_frame"]
+
+    monkeypatch.setattr(segment, "_build_event", lambda *a, **k: None)
+    assert segment._repair_run(np.ones((10, 1)), RATE, "event", 3.0, 0.75) == []
+
+
+def _stationary_mocks(monkeypatch, events):
+    centers = np.array([0.0, 2000.0])
+    rms = np.zeros(2)
+    monkeypatch.setattr(segment, "resample",
+                        lambda *a, **k: np.ones((10000, 1)))
+    monkeypatch.setattr(segment, "features",
+                        lambda *a, **k: (centers, rms, np.zeros(2), np.zeros(2)))
+    monkeypatch.setattr(segment, "validate_features", lambda *a, **k: None)
+    monkeypatch.setattr(segment, "_onset_indices",
+                        lambda *a, **k: ([], [0, 1], np.zeros(2), np.zeros(2)))
+    seq = iter(events)
+    monkeypatch.setattr(segment, "_build_event", lambda *a, **k: next(seq))
+
+
+def _stationary_events(first_end=1440):
+    return [
+        {"start_frame": 0, "end_frame": first_end, "flags": [],
+         "diagnostics": {"anchor_proxy_frame": 0}, "alternatives": []},
+        {"start_frame": 2880, "end_frame": 4320, "flags": [],
+         "diagnostics": {"anchor_proxy_frame": 2000}, "alternatives": []},
+    ]
+
+
+def test_one_shot_stationary_background_paths(monkeypatch):
+    x = np.full((5000, 1), 0.01)
+    x[2880:4320] = 0.5
+    _stationary_mocks(monkeypatch, _stationary_events())
+    out = segment._analyze_one_shot(x, RATE, "general")
+    assert len(out["boundary_review"]) == 1
+    assert out["events"][0]["start_frame"] == 2880
+    assert "POSSIBLE_STATIONARY_BACKGROUND" in out["boundary_review"][0]["flags"]
+
+    varied = np.full((5000, 1), 0.01)
+    varied[0:1440:480] = 0.5
+    varied[2880:4320] = 0.5
+    _stationary_mocks(monkeypatch, _stationary_events())
+    out2 = segment._analyze_one_shot(varied, RATE, "general")
+    assert len(out2["boundary_review"]) == 0
+    assert len(out2["events"]) == 2
+
+    _stationary_mocks(monkeypatch, _stationary_events(first_end=0))
+    out3 = segment._analyze_one_shot(x, RATE, "general")
+    assert len(out3["boundary_review"]) == 0
+
+
+def test_analyze_direct_repair_exhaustion(monkeypatch):
+    monkeypatch.setattr(segment, "_analyze_one_shot",
+                        lambda *a, **k: {"events": [], "reason": "NO_VALID_EVENTS",
+                                         "boundary_review": []})
+    monkeypatch.setattr(segment, "_repair_run", lambda *a, **k: [])
+    out = segment._analyze_direct(np.ones((10, 1)), RATE, "general")
+    assert out[0]["flags"] == ["NO_VALID_EVENTS", "REFERENCE_UNCALIBRATED"]
+
+
+def test_texture_low_active_and_chunked_empty():
+    low = np.full((RATE, 1), 10 ** (-67.0 / 20.0))
+    segment._texture_regions(low, RATE)
+    empty = segment._analyze_chunked(np.zeros((0, 1)), RATE, "general")
+    assert empty[0]["flags"] == ["NO_VALID_EVENTS", "REFERENCE_UNCALIBRATED",
+                                 "CHUNKED_ANALYSIS"]
+
+
 def test_repair_run_paths(monkeypatch):
     assert segment._repair_run(_two_pulses(), RATE, "impulse", 3.0, 0.75)
     monkeypatch.setattr(segment, "resample", lambda *a, **k: np.zeros((0, 1)))
