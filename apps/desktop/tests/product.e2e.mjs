@@ -2009,6 +2009,43 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.getByLabel('Stopp').click();
     await seqRow.locator('.rr-row__mark input[type="checkbox"]').uncheck();
     recordStep('media-loop-next-round', 'ok');
+
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').check();
+    await page.locator('.rr-seqbtn').filter({hasText: 'Endlos'}).click();
+    await page.waitForTimeout(500);
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').uncheck();
+    await page.waitForTimeout(200);
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'error', code: 'E2E_NEXT_ROUND_FAIL', persistent: true,
+    });
+    await page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      if (el) el.dispatchEvent(new Event('ended'));
+    });
+    await page.locator('.toast--error').filter({
+      hasText: 'E2E_NEXT_ROUND_FAIL',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.getByLabel('Stopp').click();
+    await clearIpcFaults(app);
+    recordStep('media-loop-next-round-error', 'ok');
+
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').check();
+    await page.locator('.rr-seqbtn').filter({hasText: 'Endlos'}).click();
+    await page.waitForTimeout(500);
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').uncheck();
+    const railSearch = page.getByLabel('Varianten durchsuchen');
+    await railSearch.fill('zzz-kein-treffer');
+    await page.waitForTimeout(400);
+    await page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      if (el) el.dispatchEvent(new Event('ended'));
+    });
+    await page.locator('.toast').filter({
+      hasText: 'Keine abspielbaren Varianten mehr.',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await railSearch.fill('');
+    await page.getByLabel('Stopp').click();
+    recordStep('media-loop-next-round-empty', 'ok');
     await playCandidate.click();
     await page.waitForTimeout(400);
     await page.getByLabel('Pause').click();
@@ -2022,6 +2059,100 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.waitForTimeout(300);
     await page.getByLabel('Stopp').click();
     recordStep('media-resume-space', 'ok');
+
+    await page.evaluate(() => {
+      const proto = HTMLMediaElement.prototype;
+      const prev = proto.play;
+      globalThis.__e2eRejectPlayValue = null;
+      proto.play = function patchedReject(...a) {
+        if (globalThis.__e2eRejectPlayValue) return Promise.reject(globalThis.__e2eRejectPlayValue);
+        return prev.apply(this, a);
+      };
+    });
+    await page.evaluate(() => { globalThis.__e2eRejectPlayValue = 'E2E_NON_ERROR_REJECT'; });
+    await playCandidate.click();
+    await page.locator('.toast--error').filter({
+      hasText: 'PLAYBACK_FAILED',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.evaluate(() => { globalThis.__e2eRejectPlayValue = null; });
+    recordStep('media-play-reject-nonerror', 'ok');
+
+    await page.evaluate(() => {
+      const proto = HTMLMediaElement.prototype;
+      const prev = proto.pause;
+      globalThis.__e2eThrowPause = false;
+      proto.pause = function patchedPause(...a) {
+        if (globalThis.__e2eThrowPause) {
+          globalThis.__e2eThrowPause = false;
+          throw new Error('E2E_PAUSE_THROW');
+        }
+        return prev.apply(this, a);
+      };
+    });
+    await page.getByLabel('Start (Frame)').fill('1000');
+    await page.getByLabel('Ende (exklusiv)').fill('5000');
+    await page.getByTestId('play').click();
+    await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      globalThis.__e2eThrowPause = true;
+      const el = globalThis.__e2eAudio;
+      if (el) {
+        el.currentTime = Number(el.duration) || 1;
+        el.dispatchEvent(new Event('timeupdate'));
+      }
+    });
+    await page.waitForTimeout(400);
+    await page.getByLabel('Stopp').click();
+    recordStep('media-range-timeupdate-catch', 'ok');
+
+    await page.evaluate(() => { globalThis.__e2eThrowPause = true; });
+    await page.getByLabel('Stopp').click();
+    await page.waitForTimeout(200);
+    recordStep('media-release-pause-catch', 'ok');
+
+    await playCandidate.click();
+    await page.waitForTimeout(400);
+    await page.getByLabel('Pause').click();
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.locator('body').click({position: {x: 5, y: 5}});
+    await page.evaluate(() => { globalThis.__e2eRejectPlayValue = 'E2E_RESUME_NON_ERROR'; });
+    await page.keyboard.press('Space');
+    await page.locator('.toast--error').filter({
+      hasText: 'Resume fehlgeschlagen',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.evaluate(() => { globalThis.__e2eRejectPlayValue = null; });
+    await page.getByLabel('Stopp').click();
+    recordStep('media-resume-reject-fallback', 'ok');
+
+    await page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      if (!el) return;
+      globalThis.__e2eOwnCurrentTimeDesc = Object.getOwnPropertyDescriptor(el, 'currentTime');
+      Object.defineProperty(el, 'currentTime', {
+        configurable: true,
+        get() { return 0; },
+        set() { throw new Error('E2E_CURRENTTIME_THROW'); },
+      });
+    });
+    await page.getByTestId('play').click();
+    await page.waitForTimeout(400);
+    await page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      if (el) el.dispatchEvent(new Event('loadedmetadata'));
+    });
+    await page.waitForTimeout(300);
+    await page.getByLabel('Stopp').click();
+    await page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      if (!el) return;
+      const desc = globalThis.__e2eOwnCurrentTimeDesc;
+      if (desc) Object.defineProperty(el, 'currentTime', desc);
+      else delete el.currentTime;
+    });
+    recordStep('media-metadata-currenttime-catch', 'ok');
+
     await page.locator('.candidate-detail__actions')
       .getByRole('button', {name: 'Ablehnen', exact: true}).click();
     await page.waitForTimeout(300);
@@ -2307,21 +2438,55 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await clearIpcFaults(app);
     recordStep('centerview-error-sweep', 'ok');
 
+    const keySearch = railFault.getByLabel('Varianten durchsuchen');
+    if (await keySearch.isVisible()) await keySearch.fill('');
+    await railFault.getByRole('tab', {name: 'Mit Warnung', exact: true}).click();
+    let keyRow = railFault.locator('.rr-row')
+      .filter({has: railFault.locator('.dot--unreviewed')}).first();
+    if (await keyRow.count() === 0) {
+      await railFault.getByRole('tab', {name: 'Offen', exact: true}).click();
+      keyRow = railFault.locator('.rr-row').first();
+    }
+    await waitFor(async () => await keyRow.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Keyboard-Testkandidat vorhanden',
+    });
+    await keyRow.locator('.candidate-row__name').click();
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
     await page.locator('body').click({position: {x: 5, y: 5}});
-    for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
-      await page.keyboard.press(key);
-      await page.waitForTimeout(200);
+    for (let i = 0; i < 10; i += 1) {
+      await page.keyboard.press(i % 2 === 0 ? 'ArrowUp' : 'ArrowDown');
+      await page.waitForTimeout(80);
     }
+    await keyRow.locator('.candidate-row__name').click();
+    await page.waitForTimeout(300);
     const keyWarningBoxes = page.locator('input[data-testid^="ack-"]');
-    if (await keyWarningBoxes.count()) {
-      await keyWarningBoxes.first().check();
-      await keyWarningBoxes.first().uncheck();
+    for (let i = 0; i < await keyWarningBoxes.count(); i += 1) {
+      if (await keyWarningBoxes.nth(i).isChecked()) await keyWarningBoxes.nth(i).uncheck();
     }
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.locator('body').click({position: {x: 5, y: 5}});
     await page.keyboard.press('a');
     await page.waitForTimeout(300);
+    for (let i = 0; i < await keyWarningBoxes.count(); i += 1) {
+      await keyWarningBoxes.nth(i).check();
+    }
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.locator('body').click({position: {x: 5, y: 5}});
+    await page.keyboard.press('a');
+    await page.waitForTimeout(500);
     await page.keyboard.press('s');
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
     recordStep('centerview-keyboard-cover', 'ok');
+    await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
 
     const sourceForPeaks = page.locator('.source-row:not(.is-active)').first();
     if (await sourceForPeaks.count()) {
