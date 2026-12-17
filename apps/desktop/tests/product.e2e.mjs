@@ -1399,6 +1399,68 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('transport-wave-selection', 'ok');
 
+    // RightRail: Filter, Suche, Markieren, Warnungsbestätigung, Bulk und Undo.
+    const rail = page.locator('.rr-panel');
+    for (const label of ['Alle', 'Offen', 'Akzeptiert', 'Abgelehnt', 'Zurückgestellt', 'Mit Warnung']) {
+      const tab = rail.getByRole('tab', {name: label, exact: true});
+      if (await tab.count()) {
+        await tab.click();
+        await page.waitForTimeout(150);
+      }
+    }
+    await rail.getByRole('tab', {name: 'Alle', exact: true}).click();
+    await rail.getByLabel('Varianten durchsuchen').fill('foley');
+    await rail.getByLabel('Varianten durchsuchen').fill('');
+    await rail.locator('button[aria-label="Varianten aktualisieren"]').click();
+    await waitFor(async () => await rail.locator('.rr-row').count() > 0, {
+      timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Varianten nach Aktualisierung geladen',
+    });
+    await rail.getByRole('button', {name: 'Alle gefilterten', exact: true}).click();
+    await waitFor(async () => Number((await rail.locator('.rr-bulk__head strong').innerText()).trim()) > 0, {
+      timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'alle gefilterten markiert',
+    });
+    const clearMarks = rail.getByRole('button', {name: 'Leeren', exact: true});
+    if (await clearMarks.isEnabled()) await clearMarks.click();
+    await waitFor(async () => (await rail.locator('.rr-bulk__head strong').innerText()).trim() === '0', {
+      timeoutMs: INTERACTION_MS, label: 'Markierungen geleert',
+    });
+    await waitFor(async () => await rail.locator('.rr-row').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'RightRail-Zeilen nach Markierung geladen',
+    });
+    const warnRow = rail.locator('.rr-row:has(.rr-warn-panel)').first();
+    if (await warnRow.count()) {
+      await warnRow.locator('.rr-row__mark input').check();
+      await rail.getByRole('button', {name: /^Annehmen \(\d+\)$/}).click();
+      await rail.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await rail.locator('.rr-confirm').getByRole('button', {name: 'Abbrechen', exact: true}).click();
+      await waitFor(async () => await rail.locator('.rr-confirm').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Sammelannahme abgebrochen',
+      });
+      await warnRow.locator('.rr-warn-list input').first().check();
+      const ackAll = warnRow.locator('.rr-ack-all input');
+      if (await ackAll.isChecked()) await ackAll.uncheck();
+      await ackAll.check();
+      await clearMarks.click();
+    }
+    const openRow = rail.locator('.rr-row:has(.dot--unreviewed)').first();
+    if (await openRow.count()) {
+      await openRow.locator('.rr-row__mark input').check();
+      await rail.getByRole('button', {name: /^Zurückstellen \(\d+\)$/}).click();
+      await rail.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await rail.getByTestId('rr-bulk-confirm').click();
+      await rail.getByTestId('rr-undo').waitFor({state: 'visible', timeout: HEAVY_MS});
+      await rail.getByTestId('rr-undo').click();
+      await rail.locator('.rr-undo-list').waitFor({state: 'visible', timeout: HEAVY_MS});
+    }
+    await rail.locator('.rr-play').first().click();
+    const finalRow = rail.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    await finalRow.locator('.candidate-row__name').click();
+    await waitFor(async () => await page.locator('.candidate-row.is-active').count() === 1, {
+      timeoutMs: INTERACTION_MS, label: 'aktive Variante nach RightRail-Block',
+    });
+    recordStep('rightrail-bulk-undo', 'ok');
+
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
     assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');
