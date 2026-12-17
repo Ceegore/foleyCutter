@@ -1670,9 +1670,30 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     // RevisionTools: Formulare, Entwurf, Vorschlagsliste und Alternativaktionen.
     await page.getByLabel('Start (Frame)').fill('1000');
     await page.getByLabel('Ende (exklusiv)').fill('5000');
+    await ipcFault(app, {
+      method: 'editor.get_draft',
+      kind: 'response',
+      value: {
+        draft: {
+          draft_id: 'e2e-draft-wrong', assignment_id: 'wrong-assignment',
+          track_id: 'wrong-track', start_frame: 0, end_frame_exclusive: 10,
+          state_version: 1, candidate_id: null,
+        },
+      },
+    });
     await page.getByTestId('revision-tools-trigger').click();
     const rv = page.locator('.rv-dialog');
     await rv.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await rv.locator('.inline-error').filter({
+      hasText: 'Entwurf passt nicht zur aktuellen Auswahl',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    const draftLoad = rv.getByTestId('draft-load');
+    await waitFor(async () => await draftLoad.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Entwurf laden nach Mismatch aktiv',
+    });
+    await draftLoad.click();
+    await page.waitForTimeout(300);
     await rv.getByLabel('Vorschlagziel').selectOption('existing');
     await rv.getByLabel('Vorschlagziel').selectOption('new');
     await rv.getByLabel('Herkunft des Vorschlags').selectOption('manual');
@@ -1681,25 +1702,74 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await rv.getByLabel('Basisname').fill('');
     await rv.getByLabel('Namenspräfix').fill('rv');
     await rv.getByLabel('Namenspräfix').fill('');
+    const emptyCreate = rv.getByTestId('proposal-create');
+    await waitFor(async () => await emptyCreate.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Vorschlag mit leerem Basisnamen testbar',
+    });
+    await emptyCreate.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'Basisname für eine neue Variante erforderlich.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'proposal.list', kind: 'response',
+      value: {candidate_id: 'wrong-candidate', proposals: [], state_version: -1},
+    });
+    const rvRefresh = rv.locator('.rv-headrow button').filter({hasText: 'Aktualisieren'});
+    await rvRefresh.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'Ungültige Vorschlagsliste',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    await waitFor(async () => await rvRefresh.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Vorschlagsliste nach Fehler aktualisierbar',
+    });
+    await rvRefresh.click();
+    await page.waitForTimeout(300);
     const draftSave = rv.getByTestId('draft-save');
-    if (await draftSave.isEnabled()) {
-      await draftSave.click();
-      await waitFor(async () => /Entwurf:/.test(
-        await rv.locator('.rv-meta').innerText().catch(() => '')), {
-        timeoutMs: INTERACTION_MS, label: 'Entwurf gespeichert für Reset',
-      });
-    }
+    await waitFor(async () => await draftSave.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Entwurf speichern für Fehlerfall aktiv',
+    });
+    await ipcFault(app, {method: 'editor.save_draft', kind: 'error', code: 'E2E_SAVE_DRAFT_FAIL'});
+    await draftSave.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'E2E_SAVE_DRAFT_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    await draftSave.click();
+    await waitFor(async () => /Entwurf:/.test(
+      await rv.locator('.rv-meta').innerText().catch(() => '')), {
+      timeoutMs: INTERACTION_MS, label: 'Entwurf nach Fehler gespeichert',
+    });
     const draftReset = rv.getByTestId('draft-reset');
-    if (await draftReset.isEnabled()) {
-      await draftReset.click();
-      await page.waitForTimeout(300);
-    }
+    await waitFor(async () => await draftReset.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Entwurf zurücksetzen für Fehlerfall aktiv',
+    });
+    await ipcFault(app, {method: 'editor.reset', kind: 'error', code: 'E2E_RESET_FAIL'});
+    await draftReset.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'E2E_RESET_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    await draftReset.click();
+    await page.waitForTimeout(300);
     await rv.locator('.rv-headrow button').filter({hasText: 'Aktualisieren'}).click();
     await page.waitForTimeout(300);
     const listenButton = rv.getByLabel('Vorschlag anhören').first();
     if (await listenButton.count() && await listenButton.isEnabled()) await listenButton.click();
     const dismissButton = rv.locator('.rv-item button').filter({hasText: 'Verwerfen'}).first();
     if (await dismissButton.count()) {
+      await ipcFault(app, {
+        method: 'proposal.dismiss', kind: 'response',
+        value: {candidate_id: 'wrong', revision_id: 'wrong', state_version: -1},
+      });
+      await dismissButton.click();
+      await rv.locator('.inline-error').filter({
+        hasText: 'Ungültige Antwort beim Verwerfen',
+      }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await clearIpcFaults(app);
+      await waitFor(async () => await dismissButton.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Verwerfen nach Fehler erneut aktiv',
+      });
       await dismissButton.click();
       await page.waitForTimeout(500);
     }
@@ -1712,6 +1782,18 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     const adoptOnly = rv.locator('.rv-item button').filter({hasText: 'Nur übernehmen'}).first();
     if (await adoptOnly.count()) {
+      await ipcFault(app, {
+        method: 'proposal.adopt', kind: 'response',
+        value: {candidate_id: 'wrong', revision_id: 'wrong', state_version: -1},
+      });
+      await adoptOnly.click();
+      await rv.locator('.inline-error').filter({
+        hasText: 'Ungültige Antwort beim Übernehmen',
+      }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await clearIpcFaults(app);
+      await waitFor(async () => await adoptOnly.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Nur übernehmen nach Fehler erneut aktiv',
+      });
       await adoptOnly.click();
       await page.waitForTimeout(500);
     }
