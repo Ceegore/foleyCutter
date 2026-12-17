@@ -72,12 +72,10 @@ def pcm_bytes(q, bits):
     scale = 2**(bits-1)
     if int(q.min()) < -scale or int(q.max()) >= scale:
         raise ValueError('PCM_OVER_RANGE')
-    if bits == 16:
-        return q.astype('<i2').tobytes()
     if bits == 24:
         u = q.astype('<i4').view(np.uint8).reshape(-1,4)
         return u[:,:3].copy().tobytes()
-    raise ValueError('BIT_DEPTH')
+    return q.astype('<i2').tobytes()
 
 
 def mono_energy_loss_db(x):
