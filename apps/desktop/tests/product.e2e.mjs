@@ -1559,6 +1559,15 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await pauseBatch.isEnabled(), {
       timeoutMs: INTERACTION_MS, label: 'Zusatzbatch pausierbar',
     });
+    await ipcFault(app, {method: 'batch.pause', kind: 'error', code: 'E2E_BATCH_PAUSE_FAIL'});
+    await pauseBatch.click();
+    await batchDialog.locator('.inline-error').filter({
+      hasText: 'E2E_BATCH_PAUSE_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    await waitFor(async () => await pauseBatch.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Pausieren nach Fehler bereit',
+    });
     await pauseBatch.click();
     const resumeBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Fortsetzen', exact: true});
     const retryBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Wiederholen', exact: true});
@@ -1913,6 +1922,42 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await clearIpcFaults(app);
     await railRefresh.click();
     recordStep('ipc-rightrail-pager', 'ok');
+
+    const bulkRow = railFault.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    await bulkRow.locator('.rr-row__mark input[type="checkbox"]').check();
+    const bulkReject = railFault.locator('.rr-bulk__buttons button')
+      .filter({hasText: /^Ablehnen \(/});
+    await waitFor(async () => await bulkReject.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Sammelablehnung nach Markierung',
+    });
+    await bulkReject.click();
+    await railFault.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {method: 'review.bulk', kind: 'error', code: 'E2E_BULK_FAIL'});
+    await railFault.getByTestId('rr-bulk-confirm').click();
+    await railFault.locator('.rr-bulk .inline-error').filter({
+      hasText: 'E2E_BULK_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-rightrail-bulk-error', 'ok');
+    await waitFor(async () => await railFault.getByTestId('rr-bulk-confirm').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Sammelbestätigung nach Fehler bereit',
+    });
+    await railFault.getByTestId('rr-bulk-confirm').click();
+    const railUndo = railFault.getByTestId('rr-undo');
+    await railUndo.waitFor({state: 'visible', timeout: HEAVY_MS});
+    await ipcFault(app, {method: 'review.undo', kind: 'error', code: 'E2E_UNDO_FAIL'});
+    await railUndo.click();
+    await railFault.locator('.rr-undo-fail').first().waitFor({
+      state: 'visible', timeout: HEAVY_MS,
+    });
+    recordStep('ipc-rightrail-undo-error', 'ok');
+    await ipcFault(app, {method: 'review.set', kind: 'error', code: 'E2E_RR_ACTION_FAIL'});
+    await railFault.locator('.rr-action--bad').first().click();
+    await page.locator('.toast--error').filter({
+      hasText: 'E2E_RR_ACTION_FAIL',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await clearIpcFaults(app);
+    recordStep('ipc-rightrail-action-error', 'ok');
 
     await page.getByTestId('batch-trigger').click();
     const batchFaultDialog = page.locator('.bt-dialog');
