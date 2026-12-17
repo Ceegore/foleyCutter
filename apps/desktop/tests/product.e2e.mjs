@@ -2167,6 +2167,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: 'INTERNAL_ERROR',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('importpanel-pick-folder-throw', 'ok');
+    await waitFor(async () => await page.locator('.rr-panel .busybar').count() === 0
+      && await page.locator('.rr-panel .inline-error').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'RightRail für Kandidatenfehler idle',
+    });
     await page.getByTestId('import-preflight').uncheck();
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
@@ -2526,6 +2530,24 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('ipc-rightrail-offset-correction', 'ok');
     recordStep('ipc-rightrail-pager', 'ok');
+    await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
+    await railFault.getByLabel('Varianten durchsuchen').fill('');
+    await waitFor(async () => await railFault.locator('.rr-row').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'RightRail vor Filter-Hinweis geladen',
+    });
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'response', value: {items: [], total: 5},
+    });
+    await railFault.getByRole('tab', {name: 'Mit Warnung', exact: true}).click();
+    await railFault.locator('.empty__body').filter({
+      hasText: 'Filter zurücksetzen',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-rightrail-filter-empty-hint', 'ok');
+    await clearIpcFaults(app);
+    await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
+    await waitFor(async () => await railFault.locator('.rr-row').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'RightRail nach Filter-Hinweis geladen',
+    });
 
     await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
     await railFault.getByLabel('Varianten durchsuchen').fill('');
@@ -3683,6 +3705,25 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: 'Crossfade-Länge muss',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('whitebox-loop-crossfade', 'ok');
+    const loopSourceName = (await page.locator('.source-row.is-active .source-row__name').innerText()).trim();
+    const loopArtifactId = await page.evaluate(async ({name}) => {
+      const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
+      const found = (Array.isArray(res?.items) ? res.items : [])
+        .find((item) => item.basename === name);
+      return found ? found.artifact_id : null;
+    }, {name: loopSourceName});
+    assert.ok(loopArtifactId, 'Aktive Quelle für Loop-Vorschlag ohne Warnungen nicht gefunden');
+    const loopProposalQuiet = await page.evaluate(async ({artifactId}) => {
+      const res = await window.studio.call('loop.propose', {artifact_id: artifactId});
+      return {...res, warnings: []};
+    }, {artifactId: loopArtifactId});
+    await ipcFault(app, {method: 'loop.propose', kind: 'response', value: loopProposalQuiet});
+    await loopWhite.getByTestId('loop-propose').click();
+    await loopWhite.locator('.lp-result').waitFor({state: 'visible', timeout: HEAVY_MS});
+    await waitFor(async () => await loopWhite.locator('.lp-warn').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Loop-Vorschlag ohne Warnungen',
+    });
+    recordStep('whitebox-loop-no-warnings', 'ok');
     await page.locator('.lp-backdrop').click({position: {x: 5, y: 5}});
     await waitFor(async () => await page.locator('.lp-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Whitebox-Loopdialog geschlossen',
