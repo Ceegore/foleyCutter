@@ -2327,11 +2327,92 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       });
       await batchFaultDialog.locator('button[aria-label="Abschlussmeldung schließen"]').click();
     }
+    const batchMockStates = [
+      'draft', 'queued', 'running', 'paused', 'pausing', 'cancelling',
+      'completed', 'completed_with_issues', 'cancelled', 'interrupted', 'bogus',
+    ];
+    await ipcFault(app, {
+      method: 'batch.list', kind: 'response',
+      value: {
+        batches: batchMockStates.map((state, i) => ({
+          batch_id: `e2e-batch-state-${i}`, state, total: 1, succeeded: 1, failed: 0,
+        })),
+        total: batchMockStates.length,
+      },
+    });
+    await batchFaultDialog.locator('.bt-history-head button').click();
+    await batchFaultDialog.locator('.bt-history__row').filter({
+      hasText: 'Unbekannt',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await batchFaultDialog.locator('.bt-history__row').filter({
+      hasText: 'Wird pausiert',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-batch-state-labels', 'ok');
+    await clearIpcFaults(app);
+    await batchFaultDialog.locator('.bt-history-head button').click();
+    await waitFor(async () => await batchFaultDialog.locator('.bt-history__row').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchverlauf wieder geladen',
+    });
+    const batchMockItems = [
+      {assignment_id: 'unknown-queued', state: 'queued', error_code: null,
+        candidate_ids: [], candidate_count: 0},
+      {assignment_id: 'unknown-running', state: 'running', error_code: null,
+        candidate_ids: [], candidate_count: 0},
+      {assignment_id: 'unknown-ok', state: 'succeeded', error_code: null,
+        candidate_ids: ['candidate-1'], candidate_count: 1},
+      {assignment_id: 'unknown-failed', state: 'failed', error_code: 'E2E_ITEM_FAIL',
+        candidate_ids: [], candidate_count: 0},
+      {assignment_id: 'unknown-failed-null', state: 'failed', error_code: null,
+        candidate_ids: [], candidate_count: 0},
+      {assignment_id: 'unknown-cancelled', state: 'cancelled', error_code: null,
+        candidate_ids: [], candidate_count: 0},
+      {assignment_id: 'unknown-interrupted', state: 'interrupted', error_code: null,
+        candidate_ids: [], candidate_count: 0},
+      {assignment_id: 'unknown-unknown', state: 'bogus', error_code: null,
+        candidate_ids: [], candidate_count: 0},
+    ];
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response',
+      value: {
+        batch_id: 'e2e-mock-status', state: 'completed_with_issues', total: 8,
+        succeeded: 1, failed: 2, items: batchMockItems,
+      },
+    });
+    await batchFaultDialog.locator('.bt-history__row').first().click();
+    await batchFaultDialog.locator('.bt-summary').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await batchFaultDialog.locator('button[aria-label="Abschlussmeldung schließen"]').click();
+    await batchFaultDialog.locator('.bt-errors').filter({
+      hasText: 'Fehler im Stapel',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await batchFaultDialog.locator('.bt-item__state').filter({
+      hasText: 'Unterbrochen',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await batchFaultDialog.locator('.bt-item__state').filter({
+      hasText: '—',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-batch-status-items', 'ok');
+    await clearIpcFaults(app);
     await batchFaultDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Fault-Phase geschlossen',
     });
     recordStep('ipc-batch-pager', 'ok');
+
+    await ipcFault(app, {method: 'tracks.list', kind: 'error', code: 'E2E_BATCH_TRACKS_FAIL'});
+    await page.getByTestId('batch-trigger').click();
+    const batchTracksFault = page.locator('.bt-dialog');
+    await batchTracksFault.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await batchTracksFault.locator('.inline-error').filter({
+      hasText: 'E2E_BATCH_TRACKS_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-batch-tracks-error', 'ok');
+    await clearIpcFaults(app);
+    await batchTracksFault.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Tracks-Fehler geschlossen',
+    });
 
     await ipcFault(app, {method: 'request.list', kind: 'error', code: 'E2E_REQUEST_LIST_FAIL'});
     await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
@@ -2466,6 +2547,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     for (let i = 0; i < await keyWarningBoxes.count(); i += 1) {
       if (await keyWarningBoxes.nth(i).isChecked()) await keyWarningBoxes.nth(i).uncheck();
     }
+    if (await keyWarningBoxes.count()) {
+      await keyWarningBoxes.first().check();
+      await keyWarningBoxes.first().uncheck();
+    }
     await page.evaluate(() => {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     });
@@ -2487,6 +2572,14 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.waitForTimeout(200);
     recordStep('centerview-keyboard-cover', 'ok');
     await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
+    const cleanRow = railFault.locator('.rr-row')
+      .filter({hasNot: railFault.locator('.candidate-row__warn')})
+      .filter({has: railFault.locator('.candidate-row:not(.is-rejected)')}).first();
+    if (await cleanRow.count()) {
+      await cleanRow.locator('.candidate-row__name').click();
+      await page.waitForTimeout(300);
+      recordStep('centerview-clean-candidate', 'ok');
+    }
 
     const sourceForPeaks = page.locator('.source-row:not(.is-active)').first();
     if (await sourceForPeaks.count()) {
