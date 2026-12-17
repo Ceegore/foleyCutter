@@ -1248,6 +1248,88 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await shot('06-format-controls.png');
     recordStep('format-controls-cover', 'ok');
 
+    // Exportdialog: alle Zieltypen/Modi, Namensvalidierung, Vorschau, Status und Start.
+    if (!(await page.getByTestId('export').isEnabled())) {
+      const openRow = page.locator('.rr-row')
+        .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+      await openRow.locator('.candidate-row__name').click();
+      await waitFor(async () => await page.locator('.candidate-row.is-active').count() === 1, {
+        timeoutMs: INTERACTION_MS, label: 'aktive Variante für Exportdialog',
+      });
+      const acceptAcks = await page.locator('input[data-testid^="ack-"]').all();
+      for (const cb of acceptAcks) if (!(await cb.isChecked())) await cb.check();
+      await page.getByTestId('accept').click();
+      await waitFor(async () => await page.getByTestId('export').isEnabled(), {
+        timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Export nach letzter Annahme aktiv',
+      });
+    }
+    const zipTarget = join(runRoot, 'export-zip');
+    const managedTarget = join(runRoot, 'export-managed');
+    const workTarget = join(runRoot, 'work-managed');
+    mkdirSync(zipTarget, {recursive: true});
+    mkdirSync(managedTarget, {recursive: true});
+    mkdirSync(workTarget, {recursive: true});
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push(
+        {paths: [payload.zip]},
+        {paths: [payload.managed]},
+        {paths: [payload.work]},
+      );
+    }, {zip: zipTarget, managed: managedTarget, work: workTarget});
+    await page.getByTestId('export').click();
+    const exportDialog = page.locator('.modal');
+    await exportDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportDialog.locator('.seg__btn').filter({hasText: /^ZIP$/}).click();
+    const zipInput = exportDialog.locator('input[aria-label="ZIP-Dateiname"]');
+    for (const raw of ['', 'export.txt', '.hidden.zip', '.zip',
+      'x'.repeat(252) + '.zip', 'a/b.zip']) {
+      await zipInput.fill(raw);
+      if (raw) {
+        await waitFor(async () => await exportDialog.locator('.inline-warn').count() >= 1, {
+          timeoutMs: INTERACTION_MS, label: 'ZIP-Namenshinweis',
+        });
+      }
+    }
+    await zipInput.fill('extra.zip');
+    await waitFor(async () => await exportDialog.locator('.inline-warn').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'gültiger ZIP-Name',
+    });
+    await exportDialog.locator('.seg__btn').filter({hasText: /^Delta$/}).click();
+    await exportDialog.locator('.seg__btn').filter({hasText: /^Voll$/}).click();
+    await exportDialog.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportDialog.locator('.field__path').first().innerText())
+      .includes(basename(zipTarget)), {timeoutMs: INTERACTION_MS, label: 'ZIP-Ziel gewählt'});
+    await exportDialog.locator('button').filter({hasText: /^Vorschau$/}).click();
+    await exportDialog.locator('.preview-list').waitFor({state: 'visible', timeout: HEAVY_MS});
+    await exportDialog.getByTestId('inspect-recovery').click();
+    await page.waitForTimeout(500);
+    await exportDialog.getByTestId('confirm-export').click();
+    await waitFor(async () => await exportDialog.locator('.inline-success').count() >= 1, {
+      timeoutMs: HEAVY_MS, intervalMs: 150, label: 'ZIP-Export im Exportdialog',
+    });
+    recordStep('export-dialog-zip', 'ok');
+
+    await exportDialog.locator('.seg__btn').filter({hasText: /^Verwaltet$/}).click();
+    await exportDialog.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportDialog.locator('.field__path').first().innerText())
+      .includes(basename(managedTarget)), {timeoutMs: INTERACTION_MS, label: 'verwaltetes Ziel gewählt'});
+    await exportDialog.locator('button', {hasText: 'Arbeitsverzeichnis wählen'}).click();
+    await waitFor(async () => (await exportDialog.locator('.field__path').nth(1).innerText())
+      .includes(basename(workTarget)), {timeoutMs: INTERACTION_MS, label: 'Arbeitsverzeichnis gewählt'});
+    await exportDialog.locator('button').filter({hasText: /^Vorschau$/}).click();
+    await exportDialog.locator('.preview-list').waitFor({state: 'visible', timeout: HEAVY_MS});
+    await exportDialog.locator('label.check input').check();
+    await exportDialog.getByTestId('confirm-export').click();
+    await waitFor(async () => await exportDialog.locator('.inline-success').count() >= 1, {
+      timeoutMs: HEAVY_MS, intervalMs: 150, label: 'Managed-Export im Exportdialog',
+    });
+    recordStep('export-dialog-managed', 'ok');
+    await exportDialog.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Exportdialog nach Zusatzexport geschlossen',
+    });
+    await shot('08-export-dialog-extra.png');
+
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
     assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');
