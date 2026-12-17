@@ -3,7 +3,9 @@
 **Produktstand:** Quellstand `af8de03…` (B81-Fix im Node-Bridge); letzter Standard-Produktbuild `20261216-214157` (B80). Sauberer QA-Verifikationsbuild auf C:: `C:\FoleyCutterQA\out\Studio-Windows-x64-20261217-031453`, installiert unter `C:\FoleyCutterQA\install\Studio-Test-20261217-031453` (nicht in den Produkt-Release-Dokumenten). Kein Release, kein Push. Ziel: Lücken aus der korrigierten Baseline schließen und Defekte suchen. Vollständiger Cycle-1-Abschluss (Full Coverage, übrige Flows) steht noch aus.
 
 ## Neue Tests
-- **Python (134 neue Tests):**
+- **Python (158 neue Tests):**
+- **Python-Recovery (24 neue Tests):**
+  - `engine/tests/test_recovery.py` — 24 Tests für Journal-Lebenszyklus, atomare Writes/Reads, Journal-Filter, Audio-/Sidecar-Scan, Quarantäne, `classify_pending` inkl. stale Jobs/Attempts/Batch-Zuständen, Adoption/Quarantäne/Missing, Row-Helfer, Lease-Matrix und Reconcile-Einstieg.
 - **Python-CLI (64 neue Tests):**
   - `engine/tests/test_cli.py` — 64 Tests für `doctor`, `verify`, `batch` (inkl. Konfigurationsmatrix, Terminal-/Timeout-Pfade, Cleanup-Fehler), `controller`-Startfehler, `main`-Fehlerbehandlung, `_StdoutWriter`, `_StdinReader`, Methodenmap und `_run_controller_loop` (EOF, Requests, Framing-/Writer-/Reader-/Tick-/Signalfehler). Ein echter Subprozess-Test prüft `python -m foley_engine doctor`.
 - **Python-Sicherheit/Publish (24 neue Tests):**
@@ -22,7 +24,7 @@
   - Die Kit-Tests waren im Produkt zuvor nicht vorhanden; die Gemeinsamkeiten/Unterschiede der Implementierungen wurden vor der Übernahme geprüft.
 
 ## Ergebnisse (Zwischenstand)
-- **Python:** 134 neue Tests bestehen (24 Publication/Policy + 46 Kalibrierung/Source-Copy/Benchmark + 64 CLI). Gezielte Coverage: `policy.py` 100 % Line; `publication.py` 94,31 % Line (fehlend nur POSIX-Zweig Zeilen 84–89) und 40 Branches mit 1 Partial; `verify_members.py` 96,63 % Line (3 Partial-Branches); `calibration.py` 100 % Line/Branch; `calibration_sampling.py` 97,92 % Line (Branch 44->38 offen); `benchmark_calibration.py` 99,18 % Line (Branch 82->78 offen); `source_copy.py` 100 % Line/Branch; `__main__.py` **292/292 Statements, 58/58 Branches, 20/20 Funktionen (100 % gemessen; 19 Ausschlusszeilen offen)** ([Beleg](python-cli-coverage.md)). Die vollständige Python-Regression besteht: **398 Tests, 394 bestanden, 4 übersprungen, Exit 0, 358,24 s** ([Log](python-full.txt)). Die vollständige Cycle-1-Gesamtcoverage steht noch aus.
+- **Python:** 158 neue Tests bestehen (24 Publication/Policy + 46 Kalibrierung/Source-Copy/Benchmark + 64 CLI + 24 Recovery). Gezielte Coverage: `policy.py` 100 % Line; `publication.py` 94,31 % Line (fehlend nur POSIX-Zweig Zeilen 84–89) und 40 Branches mit 1 Partial; `verify_members.py` 96,63 % Line (3 Partial-Branches); `calibration.py` 100 % Line/Branch; `calibration_sampling.py` 97,92 % Line (Branch 44->38 offen); `benchmark_calibration.py` 99,18 % Line (Branch 82->78 offen); `source_copy.py` 100 % Line/Branch; `__main__.py` **292/292 Statements, 58/58 Branches, 20/20 Funktionen (100 % gemessen; 19 Ausschlusszeilen offen)** ([Beleg](python-cli-coverage.md)); `recovery.py` **250/250 Statements, 78/78 Branches, 21/21 Funktionen (100 % gemessen; 7 Fallback-Exklusionen)** ([Beleg](python-recovery-coverage.md)). Die vollständige Python-Regression besteht: **422 Tests, 418 bestanden, 4 übersprungen, Exit 0, 361,28 s** ([Log](python-full.txt)). Die vollständige Cycle-1-Gesamtcoverage steht noch aus.
 - **Node:** **93/93 Tests bestehen**, Exit 0, 2.887,683 ms. Produktionsmodule: `bridge.mjs` 97,56/61,29/97,50 %; `import_windows.mjs` 100/92,11/100 %; `keymap.mjs` 100/84,44/100 %; `media_adapter.mjs` 100/74,36/93,33 %; `media_registry.mjs` 100/79,17/86,67 %; `player.mjs` 98,11/83,87/100 % (Zeile 51 offen); `range.mjs` 100/96,77/100 %; `request_ast.mjs` 100/95,61/100 %; `rpc_client.mjs` 97,48/88,36/81,82 % (Zeilen 115–117 offen). **Weiter ungemessen:** `main/index.mjs`, `preload/index.cjs`, Renderer und Skripte.
 - **B81 (Mittel, behoben und installiert verifiziert):** `import.preview` mit mehr als 16 ausgewählten Ordnern scheiterte am echten RPC-Vertrag mit `SCHEMA_VIOLATION` (`file_limit`). Die Bridge aktiviert Ordnermodus-Paging jetzt nur für `import.commit`; 17 Ordner werden bei der Vorschau in 16+1 Pfade zerlegt. Regressionstest und Bestätigung mit echtem `rpc.json` bestehen. Sauberes QA-Paket `20261217-031453` (Hash `b7eb784d…`) auf C: installiert; installierte Bridge-Realprüfung, E2E (35 Schritte, 0 Fehler), Doctor positiv/negativ und Export-Verify sind grün. Der erste Build `20261217-030012` enthielt ungewollt `coverage` und wurde ersetzt; siehe QA-05 im [Kampagnenprotokoll](../../QA_CAMPAIGN.md).
 - **D:-Speichergrenze:** Ein E2E-Lauf mit Projekt auf D: blieb im Batch-Start bei `LÄUFT`/`queued` stehen. Ursache war kein B81-Regressionsfehler, sondern `DISK_LOW` des Scheduler (2,5 GiB Mindestreserve bei ca. 200 MB frei auf D:). Mit `FOLEY_E2E_RUN_BASE=C:\FoleyCutterQA\e2e-results` auf C: bestand der installierte E2E mit 35 Schritten.
@@ -31,7 +33,7 @@
 
 ## Nächste Schritte
 1. Vollständige Cycle-1-Gesamtcoverage mit dem Runner (Laufzeit optimieren), Baseline-Delta dokumentieren.
-2. Verbleibende Python-Module nach Risiko schließen (u. a. `recovery`, `rendering`, `workers`, `requests`, `library`, `batch`, `delivery`, `export_managed`, `store`); Branch-Partials in `calibration_sampling.py`/`benchmark_calibration.py`.
+2. Verbleibende Python-Module nach Risiko schließen (u. a. `rendering`, `workers`, `requests`, `library`, `batch`, `delivery`, `export_managed`, `store`); Branch-Partials in `calibration_sampling.py`/`benchmark_calibration.py`.
 3. Node-Hauptmodule (`main/index.mjs`, `preload/index.cjs`) und verbleibende Branch-Lücken; danach Renderer-Coverage aufsetzen.
 4. 54 Alt-Ausschlüsse auditieren; Vertrags-, Flow- und Spezialmatrizen beginnen.
 5. Produkt-Release-Dokumente/Evidenz für den B81-QA-Build aktualisieren oder für einen späteren Produktbuild bündeln; QA-02 (unwired Node-Helfer) klären.
@@ -43,9 +45,11 @@
 - [python-new-tests.txt](python-new-tests.txt) — Python-Testprotokoll Publication/Policy (24 Tests)
 - [python-new-tests-coverage.txt](python-new-tests-coverage.txt) — gezielter Python-Coverage-Report Publication/Policy
 - [python-calibration-tests.txt](python-calibration-tests.txt) — Python-Testprotokoll Kalibrierung/Source-Copy/Benchmark (51 Tests inkl. Policy)
-- [python-full.txt](python-full.txt) — vollständige Python-Regression (398 Tests, 394 bestanden, 4 übersprungen)
+- [python-full.txt](python-full.txt) — vollständige Python-Regression (422 Tests, 418 bestanden, 4 übersprungen)
 - [python-cli-tests.txt](python-cli-tests.txt) — CLI-Testprotokoll (64 Tests)
 - [python-cli-coverage.md](python-cli-coverage.md) — gezielter `__main__.py`-Coveragebeleg (100 % gemessen)
+- [python-recovery-tests.txt](python-recovery-tests.txt) — Recovery-Testprotokoll (24 Tests)
+- [python-recovery-coverage.md](python-recovery-coverage.md) — gezielter `recovery.py`-Coveragebeleg (100 % gemessen)
 - [python-calibration-coverage.txt](python-calibration-coverage.txt) — gezielter Coverage-Report Kalibrierung/Source-Copy/Policy
 - [node-rpc-client-tests.txt](node-rpc-client-tests.txt) — RpcClient-Testprotokoll
 - [b81-clean-package-info.json](b81-clean-package-info.json) — sauberes B81-QA-Paket (Tag, Hash, Dateien, Bytes)
