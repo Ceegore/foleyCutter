@@ -1580,6 +1580,45 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('revision-tools-extra', 'ok');
 
+    // ImportPanel: Optionen, Drag-Events, Fehler-/Erfolgsauswahl und Quellenklick.
+    const copyMode = page.getByTestId('import-copy-mode');
+    await copyMode.check();
+    await copyMode.uncheck();
+    const preflight = page.getByTestId('import-preflight');
+    await preflight.uncheck();
+    await preflight.check();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.bad]}, {paths: [payload.valid]});
+    }, {bad: join(runRoot, 'missing-import-76.wav'), valid: fixture});
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .inline-error').first().waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await page.getByTestId('import-files').click();
+    await waitOrError(page, page.locator('.panel--import .import-preview').or(
+      page.getByTestId('import-confirm')), {timeoutMs: IMPORT_MS, label: 'Datei-Importvorschau'});
+    if (await page.getByTestId('import-cancel').count()) {
+      await page.getByTestId('import-cancel').click();
+    }
+    await page.locator('.dropzone').evaluate((el) => {
+      for (const type of ['dragover', 'dragleave', 'drop']) {
+        el.dispatchEvent(new DragEvent(type, {
+          bubbles: true, cancelable: true, dataTransfer: new DataTransfer(),
+        }));
+      }
+    });
+    await page.locator('.source-row').first().click();
+    await waitFor(async () => await page.locator('.source-row.is-active').count() === 1, {
+      timeoutMs: INTERACTION_MS, label: 'Quellenklick im Importpanel',
+    });
+    const sourceFinalRow = page.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    await sourceFinalRow.locator('.candidate-row__name').click();
+    await waitFor(async () => await page.locator('.candidate-row.is-active').count() === 1, {
+      timeoutMs: INTERACTION_MS, label: 'aktive Variante nach Importpanel-Block',
+    });
+    recordStep('importpanel-controls', 'ok');
+
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
     assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');
