@@ -124,6 +124,9 @@ test('media adapter rejects invalid config and handles early failures', async ()
   const controller = new AbortController();controller.abort();
   await assert.rejects(() => a.startClip('x', controller.signal), {name: 'AbortError'});
   await assert.rejects(() => a.startClip('empty'), /MEDIA_URL_INVALID/);
+  const nonString = createMediaAdapter({resolveUrl: () => 42,
+    makeAudio: () => new FakeAudio()});
+  await assert.rejects(() => nonString.startClip('number'), /MEDIA_URL_INVALID/);
   const bad = createMediaAdapter({resolveUrl: () => {throw 'bad';},
     makeAudio: () => new FakeAudio()});
   await assert.rejects(() => bad.startClip('x'), /MEDIA_PLAY_FAILED/);

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,rm,symlink,realpath} from 'node:fs/promises';
+import {mkdtemp,writeFile,rm,symlink,realpath,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -25,4 +25,34 @@ test('reject symlink if OS supports it',async t=>{const {root,path,registry:r}=a
 test('aborting a media request destroys the active stream',async t=>{const {path,registry:r}=await fixture(t);const {url}=await r.register({path,sha256:hash});
  const controller=new AbortController();const response=await r.handle(new Request(url,{signal:controller.signal}));controller.abort();
  await assert.rejects(()=>response.text());assert.ok(path);});
+test('registry configuration and root validation',async t=>{const root=await realpath(await mkdtemp(join(tmpdir(),'foley-media-cfg-')));t.after(async()=>{await rm(root,{recursive:true,force:true});});
+ for(const opts of [{root:'relative'},{root,ttlMs:0},{root,maxTokens:0},{root,maxTokens:1025},{root,maxBytes:0},{root,now:1}]){
+  await assert.rejects(createMediaRegistry(opts),/BAD_REGISTRY_CONFIG/);
+ }
+ const fileRoot=join(root,'not-a-dir');await writeFile(fileRoot,'x');
+ await assert.rejects(createMediaRegistry({root:fileRoot}),/BAD_ROOT/);
+});
+test('flac descriptor and directory descriptor rejection',async t=>{const root=await realpath(await mkdtemp(join(tmpdir(),'foley-media-flac-')));t.after(async()=>{await rm(root,{recursive:true,force:true});});
+ const path=join(root,'clip.flac');await writeFile(path,data);const registry=await createMediaRegistry({root});
+ const {url}=await registry.register({path,sha256:hash});const res=await registry.handle(new Request(url));
+ assert.equal(res.status,200);assert.equal(res.headers.get('Content-Type'),'audio/flac');assert.equal(await res.text(),data.toString());
+ const dir=join(root,'dir.wav');await mkdir(dir);
+ await assert.rejects(registry.register({path:dir,sha256:hash}),/UNSAFE_MEDIA_FILE/);
+});
+test('stream limit and already-aborted request',async t=>{const {path,registry:r}=await fixture(t);
+ const big=Buffer.alloc(1024*1024,7);await writeFile(path,big);const bigHash=createHash('sha256').update(big).digest('hex');
+ const {url}=await r.register({path,sha256:bigHash});
+ const controllers=[];const readers=[];
+ for(let i=0;i<4;i++){
+  const controller=new AbortController();controllers.push(controller);
+  const res=await r.handle(new Request(url,{signal:controller.signal}));
+  assert.equal(res.status,200);readers.push(res.body.getReader());
+ }
+ assert.equal((await r.handle(new Request(url))).status,429);
+ for(const reader of readers)await reader.cancel().catch(()=>{});
+ for(const controller of controllers)controller.abort();
+ const aborted=new AbortController();aborted.abort();
+ const late=await r.handle(new Request(url,{signal:aborted.signal}));
+ assert.ok([200,404].includes(late.status));await late.text();
+});
 test('expiry and bounded capability registry',async t=>{let clock=100;const {path,registry:r}=await fixture(t,{now:()=>clock,ttlMs:20,maxTokens:1});const {url}=await r.register({path,sha256:hash});await assert.rejects(r.register({path,sha256:hash}),/MEDIA_TOKEN_LIMIT/);clock=121;assert.equal((await r.handle(new Request(url))).status,404);assert.ok((await r.register({path,sha256:hash})).url);});
