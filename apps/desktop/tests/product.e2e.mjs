@@ -1338,6 +1338,18 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => (await formatPanel.locator('.format-controls__notices li').count()) >= 1, {
       timeoutMs: INTERACTION_MS, label: 'Format-Hinweis bei ungültiger Framezahl',
     });
+    await safePre.fill('0');
+    await fadeIn.fill('10');
+    await formatPanel.locator('.format-controls__notices').filter({
+      hasText: 'Fade-In überschreitet',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await safeTail.fill('0');
+    await fadeOut.fill('10');
+    await formatPanel.locator('.format-controls__notices').filter({
+      hasText: 'Fade-Out überschreitet',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await safePre.fill('200');
+    await safeTail.fill('200');
     await fadeIn.fill('0');
     await fadeOut.fill('0');
     const peakTarget = formatPanel.getByLabel('Peak-Ziel in dBFS (leer = Gain aus)');
@@ -2155,6 +2167,30 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: 'INTERNAL_ERROR',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('importpanel-pick-folder-throw', 'ok');
+    await page.getByTestId('import-preflight').uncheck();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {method: 'import.commit', kind: 'error', code: 'IMPORT_PARTIAL'});
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'error', code: 'E2E_RR_CANDIDATES_STATE',
+    });
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'Der Import wurde nur teilweise ausgeführt',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.locator('.rr-panel .inline-error').filter({
+      hasText: 'E2E_RR_CANDIDATES_STATE',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('importpanel-partial-candidates-error', 'ok');
+    await clearIpcFaults(app);
+    await page.getByTestId('import-preflight').check();
+    const railStateRecover = page.locator('.rr-panel')
+      .getByRole('button', {name: 'Varianten aktualisieren', exact: true});
+    await railStateRecover.click();
+    await waitFor(async () => await page.locator('.rr-panel .inline-error').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'RightRail-Kandidatenfehler zurückgesetzt',
+    });
     await page.locator('.dropzone').evaluate((el) => {
       const dt = new DataTransfer();
       dt.items.add(new File(['keine mediendatei'], 'drop-probe.wav', {type: 'audio/wav'}));
@@ -2706,7 +2742,23 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: '—',
     }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('ipc-batch-status-items', 'ok');
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response',
+      value: {
+        batch_id: 'e2e-mock-status-no-failed', state: 'completed', total: 1,
+        succeeded: 1, failed: 0, items: [],
+      },
+    });
+    await batchFaultDialog.locator('.bt-history__row').first().click();
+    await batchFaultDialog.locator('.bt-summary').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await waitFor(async () => await batchFaultDialog.locator('.bt-errors').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchstatus ohne Fehlerliste',
+    });
+    recordStep('ipc-batch-status-no-failed', 'ok');
     await clearIpcFaults(app);
+    await batchFaultDialog.locator('button[aria-label="Abschlussmeldung schließen"]').click();
     await batchFaultDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Fault-Phase geschlossen',
@@ -2726,6 +2778,20 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Tracks-Fehler geschlossen',
     });
+    await ipcFault(app, {method: 'tracks.list', kind: 'transform', total: 17});
+    await page.getByTestId('batch-trigger').click();
+    const batchTracksTotal = page.locator('.bt-dialog');
+    await batchTracksTotal.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await waitFor(async () => await batchTracksTotal.locator(
+      '.bt-list .bt-row:not(.bt-row--head)').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Tracks mit Total geladen',
+    });
+    await clearIpcFaults(app);
+    await batchTracksTotal.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Tracks-Total geschlossen',
+    });
+    recordStep('ipc-batch-tracks-total', 'ok');
 
     await ipcFault(app, {method: 'request.list', kind: 'error', code: 'E2E_REQUEST_LIST_FAIL'});
     await page.getByRole('button', {name: 'Aufträge', exact: true}).click();

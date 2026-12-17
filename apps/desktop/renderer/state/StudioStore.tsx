@@ -123,7 +123,6 @@ export interface StudioStoreValue {
   refreshItems(assignSelect?: string | null): Promise<void>;
   selectItem(id: string): Promise<void>;
   loadCandidates(): Promise<void>;
-  loadPeaks(artifact_id: string, assignmentId: string, frames?: number): Promise<void>;
   setSelection(start: number, end: number): void;
   clearSelection(): void;
   setPlayhead(frame: number | null): void;
@@ -181,7 +180,6 @@ async function fetchAllPages<T>(
     const total = typeof res?.total === 'number' ? res.total : null;
     if (items.length < PAGE_LIMIT) break;
     if (total !== null && collected.length >= total) break;
-    if (items.length === 0) break;
     offset += PAGE_LIMIT;
   }
   return unwrap ? unwrap(collected, null) : collected;
@@ -245,15 +243,6 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
       }
     },
     [studio],
-  );
-
-  const loadPeaks = useCallback(
-    async (artifact_id: string, assignmentId: string) => {
-      const item = stateRef.current.items.find((i) => i.assignment_id === assignmentId);
-      const frames = item?.frames ?? stateRef.current.peaks?.frames ?? 0;
-      await loadPeaksInternal(artifact_id, assignmentId, frames);
-    },
-    [loadPeaksInternal],
   );
 
   const loadCandidates = useCallback(async () => {
@@ -422,7 +411,6 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
       refreshItems,
       selectItem,
       loadCandidates,
-      loadPeaks,
       setSelection,
       clearSelection,
       setPlayhead,
@@ -438,7 +426,6 @@ export function StudioStoreProvider({ children }: { children: ReactNode }): JSX.
       refreshItems,
       selectItem,
       loadCandidates,
-      loadPeaks,
       setSelection,
       clearSelection,
       setPlayhead,
