@@ -1,6 +1,6 @@
 # QA Cycle 1 — Zwischenstand (2026-12-17, in Arbeit)
 
-**Produktstand:** unverändert `6309dad…` / Paket `20261216-214157`. **Kein Produktcode geändert, kein neuer Build.** Ziel: Lücken aus der korrigierten Baseline schließen und dabei Defekte suchen. Vollständiger Cycle-1-Abschluss (Full Regression, Coverage, ggf. E2E/Paket) steht noch aus.
+**Produktstand:** Quellstand `af8de03…` (B81-Fix im Node-Bridge); letzter Standard-Produktbuild `20261216-214157` (B80). Sauberer QA-Verifikationsbuild auf C:: `C:\FoleyCutterQA\out\Studio-Windows-x64-20261217-031453`, installiert unter `C:\FoleyCutterQA\install\Studio-Test-20261217-031453` (nicht in den Produkt-Release-Dokumenten). Kein Release, kein Push. Ziel: Lücken aus der korrigierten Baseline schließen und Defekte suchen. Vollständiger Cycle-1-Abschluss (Full Coverage, übrige Flows) steht noch aus.
 
 ## Neue Tests
 - **Python (70 neue Tests):**
@@ -22,16 +22,17 @@
 ## Ergebnisse (Zwischenstand)
 - **Python:** 70 neue Tests bestehen (24 Publication/Policy + 46 Kalibrierung/Source-Copy/Benchmark). Gezielte Coverage: `policy.py` 100 % Line; `publication.py` 94,31 % Line (fehlend nur POSIX-Zweig Zeilen 84–89) und 40 Branches mit 1 Partial; `verify_members.py` 96,63 % Line (3 Partial-Branches); `calibration.py` 100 % Line/Branch; `calibration_sampling.py` 97,92 % Line (Branch 44->38 offen); `benchmark_calibration.py` 99,18 % Line (Branch 82->78 offen); `source_copy.py` 100 % Line/Branch. Die vollständige Python-Regression besteht: **334 Tests, 330 bestanden, 4 übersprungen, Exit 0, 397,93 s** ([Log](python-full.txt)). Die vollständige Cycle-1-Gesamtcoverage steht noch aus.
 - **Node:** **93/93 Tests bestehen**, Exit 0, 2.887,683 ms. Produktionsmodule: `bridge.mjs` 97,56/61,29/97,50 %; `import_windows.mjs` 100/92,11/100 %; `keymap.mjs` 100/84,44/100 %; `media_adapter.mjs` 100/74,36/93,33 %; `media_registry.mjs` 100/79,17/86,67 %; `player.mjs` 98,11/83,87/100 % (Zeile 51 offen); `range.mjs` 100/96,77/100 %; `request_ast.mjs` 100/95,61/100 %; `rpc_client.mjs` 97,48/88,36/81,82 % (Zeilen 115–117 offen). **Weiter ungemessen:** `main/index.mjs`, `preload/index.cjs`, Renderer und Skripte.
-- **B81 (Mittel, Quelllevel behoben):** `import.preview` mit mehr als 16 ausgewählten Ordnern scheiterte am echten RPC-Vertrag mit `SCHEMA_VIOLATION` (`file_limit`). Die Bridge aktiviert Ordnermodus-Paging jetzt nur für `import.commit`; 17 Ordner werden bei der Vorschau in 16+1 Pfade zerlegt. Regressionstest und Bestätigung mit echtem `rpc.json` bestehen. **Frischer Paket-/Installations-/E2E-Lauf für B81 steht aus.**
+- **B81 (Mittel, behoben und installiert verifiziert):** `import.preview` mit mehr als 16 ausgewählten Ordnern scheiterte am echten RPC-Vertrag mit `SCHEMA_VIOLATION` (`file_limit`). Die Bridge aktiviert Ordnermodus-Paging jetzt nur für `import.commit`; 17 Ordner werden bei der Vorschau in 16+1 Pfade zerlegt. Regressionstest und Bestätigung mit echtem `rpc.json` bestehen. Sauberes QA-Paket `20261217-031453` (Hash `b7eb784d…`) auf C: installiert; installierte Bridge-Realprüfung, E2E (35 Schritte, 0 Fehler), Doctor positiv/negativ und Export-Verify sind grün. Der erste Build `20261217-030012` enthielt ungewollt `coverage` und wurde ersetzt; siehe QA-05 im [Kampagnenprotokoll](../../QA_CAMPAIGN.md).
+- **D:-Speichergrenze:** Ein E2E-Lauf mit Projekt auf D: blieb im Batch-Start bei `LÄUFT`/`queued` stehen. Ursache war kein B81-Regressionsfehler, sondern `DISK_LOW` des Scheduler (2,5 GiB Mindestreserve bei ca. 200 MB frei auf D:). Mit `FOLEY_E2E_RUN_BASE=C:\FoleyCutterQA\e2e-results` auf C: bestand der installierte E2E mit 35 Schritten.
 - **Produktdefekte:** In Cycle 1 wurde B81 gefunden und im Quellstand behoben; weitere Produktdefekte bislang nicht. Mess-/Prozess- und Strukturbeobachtungen stehen in [QA_CAMPAIGN.md](../../QA_CAMPAIGN.md).
 - **Mess-/Prozess:** QA-01 (fehlende 5 Dateien) und QA-03 (nicht importierte lib-Dateien) geschlossen; QA-02 (unwired Node-Helfer) offen; QA-04 (D:-Speicherplatz) entschärft durch Verschieben der regenerierbaren npm-/uv-Caches nach `C:\Users\user\AppData\Local\FoleyQACaches\` (Inhalt erhalten). Der neue Runner validierte 39/39 Dateien in gezielten Läufen; die vollständige absolute Cycle-1-Gesamtcoverage steht wegen Laufzeit noch aus.
 
 ## Nächste Schritte
-1. **B81 verifiziert ausrollen:** frischen Paket-/Installations-/E2E-Lauf auf neuem Ziel (wegen D:-Platzmangel ggf. auf C:) durchführen und Belege/Doku nachziehen.
-2. Vollständige Cycle-1-Gesamtcoverage mit dem Runner (Laufzeit optimieren), Baseline-Delta dokumentieren.
-3. Verbleibende Python-Module nach Risiko schließen (u. a. `__main__`, `recovery`, `rendering`, `workers`, `requests`, `library`, `batch`, `delivery`, `export_managed`, `store`); Branch-Partials in `calibration_sampling.py`/`benchmark_calibration.py`.
-4. Node-Hauptmodule (`main/index.mjs`, `preload/index.cjs`) und verbleibende Branch-Lücken; danach Renderer-Coverage aufsetzen.
-5. 54 Alt-Ausschlüsse auditieren; Vertrags-, Flow- und Spezialmatrizen beginnen.
+1. Vollständige Cycle-1-Gesamtcoverage mit dem Runner (Laufzeit optimieren), Baseline-Delta dokumentieren.
+2. Verbleibende Python-Module nach Risiko schließen (u. a. `__main__`, `recovery`, `rendering`, `workers`, `requests`, `library`, `batch`, `delivery`, `export_managed`, `store`); Branch-Partials in `calibration_sampling.py`/`benchmark_calibration.py`.
+3. Node-Hauptmodule (`main/index.mjs`, `preload/index.cjs`) und verbleibende Branch-Lücken; danach Renderer-Coverage aufsetzen.
+4. 54 Alt-Ausschlüsse auditieren; Vertrags-, Flow- und Spezialmatrizen beginnen.
+5. Produkt-Release-Dokumente/Evidenz für den B81-QA-Build aktualisieren oder für einen späteren Produktbuild bündeln; QA-02 (unwired Node-Helfer) klären.
 6. Plan 1 erst nach gesättigter Coverage und zwei sauberen Zyklen abschließen; erst dann Plan 2 entwerfen.
 
 ## Artefakte
@@ -42,4 +43,9 @@
 - [python-calibration-tests.txt](python-calibration-tests.txt) — Python-Testprotokoll Kalibrierung/Source-Copy/Benchmark (51 Tests inkl. Policy)
 - [python-calibration-coverage.txt](python-calibration-coverage.txt) — gezielter Coverage-Report Kalibrierung/Source-Copy/Benchmark/Policy
 - [python-full.txt](python-full.txt) — vollständige Python-Regression (334 Tests, 330 bestanden, 4 übersprungen)
+- [python-calibration-coverage.txt](python-calibration-coverage.txt) — gezielter Coverage-Report Kalibrierung/Source-Copy/Policy
 - [node-rpc-client-tests.txt](node-rpc-client-tests.txt) — RpcClient-Testprotokoll
+- [b81-clean-package-info.json](b81-clean-package-info.json) — sauberes B81-QA-Paket (Tag, Hash, Dateien, Bytes)
+- [b81-clean-installed-bridge-check.txt](b81-clean-installed-bridge-check.txt) — Bridge-Realprüfung aus der Installation
+- [b81-clean-installed-e2e.txt](b81-clean-installed-e2e.txt) — installierter E2E (35 Schritte)
+- [b81-clean-export-verify.txt](b81-clean-export-verify.txt), [b81-clean-doctor-positive.txt](b81-clean-doctor-positive.txt), [b81-clean-doctor-negative.txt](b81-clean-doctor-negative.txt) — Verify/Doctor-Belege

@@ -24,6 +24,11 @@ REPO = Path(__file__).resolve().parents[2]
 ENGINE = REPO / "engine"
 SOURCES = (ENGINE / "foley_engine", ENGINE / "foley_engine" / "lib")
 HOOK = REPO / "scripts" / "qa" / "coverage_site"
+# QA tooling must stay outside the product venv: scripts/package.py copies
+# .venv/Lib/site-packages into the runtime package. Install coverage here:
+#   uv pip install --python .venv/Scripts/python.exe --target .local/qa/coverage-lib \
+#       --no-deps coverage==7.18.0
+COVERAGE_LIB = REPO / ".local" / "qa" / "coverage-lib"
 FUNCTIONS_TOOL = REPO / "scripts" / "qa" / "coverage_functions.py"
 
 
@@ -93,7 +98,7 @@ def main() -> int:
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
     env["PYTHONPATH"] = os.pathsep.join(
-        [str(ENGINE), str(HOOK), env.get("PYTHONPATH", "")])
+        [str(ENGINE), str(COVERAGE_LIB), str(HOOK), env.get("PYTHONPATH", "")])
     env["COVERAGE_PROCESS_START"] = str(config)
     env["COVERAGE_FILE"] = str(cycle / ".coverage")
 

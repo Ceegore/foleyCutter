@@ -17,7 +17,9 @@ const REPO = resolve(HERE, '..', '..', '..');
 // Optionaler Modus: Test gegen eine tatsaechlich installierte App (Payload-Root),
 // z.B. FOLEY_E2E_INSTALLED=C:\...\FoleySoundStudio-Dev. Wenn gesetzt, wird die
 // installierte Electron-Instanz, das installierte tools.json und der installierte
-// Arbeitsordner verwendet; Testartefakte bleiben immer unter REPO/.local.
+// Arbeitsordner verwendet; Testartefakte bleiben standardmaessig unter REPO/.local.
+// FOLEY_E2E_RUN_BASE kann sie auf ein anderes Volume mit genuegend Platz legen
+// (der Batch-Scheduler verlangt auf dem Projektvolume mindestens 2,5 GiB frei).
 const INSTALLED_ROOT_ENV = process.env.FOLEY_E2E_INSTALLED;
 const INSTALLED_ROOT = INSTALLED_ROOT_ENV ? resolve(INSTALLED_ROOT_ENV) : null;
 function installedToolsJson() {
@@ -153,7 +155,10 @@ test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 480000},
   );
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8);
-  const runRoot = join(REPO, '.local', `e2e-${stamp}`);
+  const RUN_BASE = process.env.FOLEY_E2E_RUN_BASE
+  ? resolve(process.env.FOLEY_E2E_RUN_BASE)
+  : join(REPO, '.local');
+const runRoot = join(RUN_BASE, `e2e-${stamp}`);
   const dirs = {
     run: runRoot,
     userData: join(runRoot, 'userdata'),
