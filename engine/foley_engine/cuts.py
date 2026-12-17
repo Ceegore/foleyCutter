@@ -300,8 +300,6 @@ def cut(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict[str, Any
     ctx = _load_track_context(conn, track_id, assignment_id)
     if not (0 <= start < end <= ctx["frame_count"]):
         raise ValueError("INVALID_BOUNDS")
-    if ctx["frame_count"] <= 0:
-        raise ValueError("INVALID_TRACK")
 
     parent = rendering._load_track_parent(p, track_id)  # noqa: SLF001 - intern
 
@@ -341,8 +339,6 @@ def cut(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict[str, Any
         if base_revision_id is not None:
             if row["current_revision_id"] != base_revision_id:
                 raise ValueError("STALE_REVISION")
-        if mode != "existing":
-            raise ValueError("BAD_MODE")
         stem_row = conn.execute(
             "SELECT canonical_name_key FROM name_reservation WHERE candidate_id=? LIMIT 1",
             (candidate_id,),
@@ -539,10 +535,9 @@ def cut(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict[str, Any
         }
 
     response = p.mutate("editor.commit", token, _strip_token(q), _apply)
-    dto = result["dto"]
-    # Response kann vom Replay stammen (result["dto"] bleibt gesetzt bei
-    # frischem Aufruf; bei Replay liefert mutate das gespeicherte Mapping).
-    if not result:
+    # Bei einem Replay wird ``_apply`` nicht aufgerufen, result bleibt leer.
+    dto = result.get("dto")
+    if dto is None:
         dto = _fresh_dto_after_replay(p, response)
     return dto
 
