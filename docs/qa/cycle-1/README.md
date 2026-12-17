@@ -3,6 +3,8 @@
 **Produktstand:** Quellstand `2a4913f…` (B81-Bridge-Fix in `af8de03…`, B82-Request-Parser-Fix, Library-Cleanup, B83-Editor-Commit-Replay-Fix, Segment-Cleanup, DSP-Cleanup, Export-Managed-Cleanup, Delivery-Cleanup, Ingest-Cleanup, Media-Cleanup, Review-Cleanup, Loops-Cleanup, Store-/Verify-Members-Cleanup, Exklusions-Audit, Node-Bridge-/Library-Coverage, Preload-Coverage, Main-Index-Coverage, Node-Branch-Edge-Tests, Media-Registry-Edge-Tests, RPC-Mock-Child-Tests, Media-Registry-Limit-Tests, Media-Registry-100-%-Branch, Bridge-Validierungs-/Media-Lifecycle-Tests); letzter Standard-Produktbuild `20261216-214157` (B80). Sauberer QA-Verifikationsbuild auf D:: `D:\Projects\FoleyCutter\foley-sound-studio\out\Studio-Windows-x64-20261217-063231` (B83), installiert unter `D:\Projects\FoleyCutter\Studio-Test-20261217-063231`; der B82-Build `20261217-050111` bleibt ebenfalls auf D:. Der frühere B81-QA-Build und alle C:-QA-Bestände wurden entfernt, der B81-Fix ist im B82/B83-Paket enthalten (nicht in den Produkt-Release-Dokumenten). Kein Release, kein Push. Ziel: Lücken aus der korrigierten Baseline schließen und Defekte suchen. Vollständiger Cycle-1-Abschluss (Full Coverage, übrige Flows) steht noch aus.
 
 ## Neue Tests
+- **Renderer (Messpipeline, vorläufige Baseline):**
+  - Playwright-JSCoverage → V8-to-Istanbul → Sourcemaps; unminifizierter Coverage-Build. **58,62 % Lines / 56,20 % Branches / 32,98 % Functions** (14-Schritt-Multi-Lauf mit Audio-Skip; 11-Schritt-Basis 51,96/55,64/25,00). Standard-E2E blockiert in dieser Umgebung am Audio-Fortschritt; B83-Installation verhält sich identisch. Details: [renderer-coverage.md](renderer-coverage.md).
 - **Node (45 neue Tests, Zwischenstand):**
   - **138 Node-Tests**; alle gemessenen Produktmodule **100 % Lines**; Branch/Funktionen 100 % in `import_windows`/`keymap`/`media_adapter`/`media_registry`/`player`/`range`/`request_ast`/`rpc_client`/Preload (media_registry Funktionen 93,33 %), 89,02 % Bridge, 68,61 % `main/index`; 92,52 % Branches gesamt inkl. Fixture. Renderer/Scripts noch ungemessen ([Beleg](node-coverage.md)).
 - **Python (631 neue Tests):**
@@ -125,6 +127,9 @@
 ## Artefakte
 - [node-coverage.txt](node-coverage.txt) — Node-Gesamtprotokoll inkl. Coverage (138 Tests)
 - [node-coverage.md](node-coverage.md) — Node-Coverage-Zwischenstand (Bridge 100 % Lines/Funktionen; 13 neue Tests)
+- [renderer-coverage.md](renderer-coverage.md) — Renderer-Messpipeline, vorläufige Baseline und Audio-Umgebungsblocker
+- [renderer-coverage-base11.txt](renderer-coverage-base11.txt) / [renderer-coverage-multi14.txt](renderer-coverage-multi14.txt) — gemappte Renderer-Coverage-Summaries
+- [e2e-coverage-base11.txt](e2e-coverage-base11.txt) / [e2e-coverage-multi14.txt](e2e-coverage-multi14.txt) / [e2e-b83-audio-diagnose.txt](e2e-b83-audio-diagnose.txt) — E2E-Coverage-/Diagnoseprotokolle
 - [node-bridge-tests.txt](node-bridge-tests.txt) — erweiterte Bridge-Tests inkl. B81-Regression
 - [python-new-tests.txt](python-new-tests.txt) — Python-Testprotokoll Publication/Policy (24 Tests)
 - [python-new-tests-coverage.txt](python-new-tests-coverage.txt) — gezielter Python-Coverage-Report Publication/Policy

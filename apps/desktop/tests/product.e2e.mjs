@@ -187,6 +187,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
   log('run', {root: runRoot, fixture, folderMode, multiMode});
 
   const pageErrors = [];
+  const collectCoverage = process.env.FOLEY_E2E_COVERAGE === '1';
+  const skipPlayback = process.env.FOLEY_E2E_SKIP_INITIAL_PLAYBACK === '1';
+  let coverageStarted = false;
   let app;
   let page;
   let failure = null;
@@ -197,11 +200,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
   };
   try {
     const {_electron: electron} = await import('playwright-core');
+    const launchEnv = {...process.env, FOLEY_E2E: '1', FOLEY_E2E_RUN_DIR: runRoot, FOLEY_E2E_NO_TELEMETRY: '1'};
+    delete launchEnv.ELECTRON_RUN_AS_NODE;
     app = await electron.launch({
       executablePath: electronExe,
       cwd: appCwd,
       args: launchArgs,
-      env: {...process.env, FOLEY_E2E: '1', FOLEY_E2E_RUN_DIR: runRoot, FOLEY_E2E_NO_TELEMETRY: '1'},
+      env: launchEnv,
       timeout: 60000,
     });
     await app.evaluate(({dialog}, payload) => {
@@ -226,6 +231,12 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
         log('console-error', {message: m.text()});
       }
     });
+
+    if (collectCoverage) {
+      await page.coverage.startJSCoverage({resetOnNavigation: false, reportAnonymousScripts: false});
+      coverageStarted = true;
+      log('coverage-started');
+    }
 
     // Diagnose-Screenshots sind best-effort: Ein Playwright-Screenshot-Haenger
     // (z. B. Font-Wait unter Last) darf den Produkttest nicht fehlschlagen lassen.
@@ -352,32 +363,37 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
 
     // Echte Wiedergabe: Quelle hoeren, aktuellen Zeitfortschritt am Audio-Element lesen.
     // Das Element stammt aus new Audio() und ist nicht am DOM angehaengt.
-    await page.getByTestId('play').click();
-    await waitFor(() => page.evaluate(() => !!globalThis.__e2eAudio), {timeoutMs: INTERACTION_MS, label: 'Audio-Element erfasst'});
-    const t0 = await waitFor(() => page.evaluate(() => {
-      const el = globalThis.__e2eAudio;
-      if (!el) return false;
-      const dur = Number(el.duration);
-      const ready = Number(el.readyState) >= 1;
-      if (!ready || !Number.isFinite(dur) || dur <= 0) return false;
-      return {t: Number(el.currentTime) || 0, dur, paused: !!el.paused};
-    }), {timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Audio-Metadaten (HAVE_METADATA)'});
-    assert.ok(t0 && t0.dur > 0, 'Audio-Dauer unbekannt');
-    await waitFor(async () => {
-      const m = await page.evaluate(() => {
+    if (skipPlayback) {
+      recordStep('playback', 'skipped-no-audio-device');
+    } else {
+      await page.getByTestId('play').click();
+      await waitFor(() => page.evaluate(() => !!globalThis.__e2eAudio), {timeoutMs: INTERACTION_MS, label: 'Audio-Element erfasst'});
+      const t0 = await waitFor(() => page.evaluate(() => {
         const el = globalThis.__e2eAudio;
-        return {t: Number(el.currentTime) || 0, ended: !!el.ended};
+        if (!el) return false;
+        const dur = Number(el.duration);
+        const ready = Number(el.readyState) >= 1;
+        if (!ready || !Number.isFinite(dur) || dur <= 0) return false;
+        return {t: Number(el.currentTime) || 0, dur, paused: !!el.paused};
+      }), {timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Audio-Metadaten (HAVE_METADATA)'});
+      assert.ok(t0 && t0.dur > 0, 'Audio-Dauer unbekannt');
+      log('audio-metadata', t0);
+      await waitFor(async () => {
+        const m = await page.evaluate(() => {
+          const el = globalThis.__e2eAudio;
+          return {t: Number(el.currentTime) || 0, ended: !!el.ended};
+        });
+        return m && (m.t > t0.t + 0.05 || m.ended) ? m : false;
+      }, {timeoutMs: INTERACTION_MS, intervalMs: 80, label: 'Wiedergabefortschritt'});
+      const playCalls = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      assert.ok(playCalls >= 1, 'HTMLMediaElement.play wurde nicht aufgerufen');
+      const timeline = await page.evaluate(() => {
+        const el = globalThis.__e2eAudio;
+        return {t: Number(el.currentTime) || 0, dur: Number(el.duration) || 0, src: el.currentSrc || el.src};
       });
-      return m && (m.t > t0.t + 0.05 || m.ended) ? m : false;
-    }, {timeoutMs: INTERACTION_MS, intervalMs: 80, label: 'Wiedergabefortschritt'});
-    const playCalls = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
-    assert.ok(playCalls >= 1, 'HTMLMediaElement.play wurde nicht aufgerufen');
-    const timeline = await page.evaluate(() => {
-      const el = globalThis.__e2eAudio;
-      return {t: Number(el.currentTime) || 0, dur: Number(el.duration) || 0, src: el.currentSrc || el.src};
-    });
-    assert.ok(timeline.dur > 0 && timeline.t > t0.t, 'Echte Medienspur ohne Fortschritt');
-    log('audio', {before: t0.t, after: timeline.t, duration: timeline.dur, playCalls});
+      assert.ok(timeline.dur > 0 && timeline.t > t0.t, 'Echte Medienspur ohne Fortschritt');
+      log('audio', {before: t0.t, after: timeline.t, duration: timeline.dur, playCalls});
+    }
 
     // Warnungen (falls vorhanden) ehrlich bestaetigen; Accept nur ohne Blockade.
     // Die Checkboxen sind die einzige Bestaetigung — es wird genau der aktuelle UI-Zustand geprueft.
@@ -1195,6 +1211,15 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
   } finally {
     try { writeFileSync(join(dirs.logs, 'pageerrors.json'), JSON.stringify(pageErrors, null, 2)); } catch { /* ignore */ }
     try { writeFileSync(join(dirs.logs, 'steps.json'), JSON.stringify(stepOutcomes, null, 2)); } catch { /* ignore */ }
+    if (collectCoverage && coverageStarted && page) {
+      try {
+        const coverage = await page.coverage.stopJSCoverage();
+        writeFileSync(join(dirs.logs, 'v8-coverage.json'), JSON.stringify(coverage));
+        log('coverage-written', {entries: coverage.length, dir: dirs.logs});
+      } catch (coverageErr) {
+        log('coverage-error', {message: String(coverageErr?.message || coverageErr)});
+      }
+    }
     if (app) {
       try { await app.close(); } catch (err) {
         log('close-fallback', {message: String(err?.message || err)});

@@ -53,6 +53,7 @@ Plan 1 gilt erst als gesättigt, wenn **alle** Punkte gleichzeitig erfüllt sind
 - Aktueller blinder Fleck: Es gibt keine automatisierten Renderer-Komponenten-/Hook-Tests und keine TSX-Coverage. UI wurde bisher über Electron-E2E und gezielte Playwright-Probes geprüft.
 - Geplante Abdeckung: (a) Coverage-Build des Renderers mit Source Maps, (b) V8-JS-Coverage aus Electron-Playwright-Seiten über die DevTools-Protokoll-API, gemappt auf TS/TSX, (c) ergänzende Komponenten-/Hook-/Store-Tests mit einer lokalen offiziellen Testbibliothek, sobald als devDependency aus verifizierter Quelle installiert und im Ledger dokumentiert. Beide Messquellen werden zusammengeführt; die Abdeckung der Produktionsdateien zählt, nicht nur der Bundles.
 - Jede Datei aus `apps/desktop/renderer` (27 TS/TSX-Dateien, rund 9.000 Zeilen) wird einzeln bilanziert. CSS ist von der Code-Coverage ausgenommen, aber vollständig in der visuellen/Black-Spot-Matrix zu prüfen.
+- Stand 17.12.2026: Messpipeline (Playwright-JSCoverage → V8-to-Istanbul → Sourcemaps) und unminifizierter Coverage-Build eingerichtet; vorläufige Baseline 58,62 % Lines / 56,20 % Branches / 32,98 % Functions im 14-Schritt-Multi-Lauf mit Audio-Skip. Standard-E2E blockiert am Audio-Fortschritt (B83 identisch, kein Page-Error). V8-Nenner für Branches/Funktionen sind vor 100-%-Bewertung statisch zu validieren.
 
 ### 2.4 End-to-End-/Flow-Coverage
 - Playwright-Electron mit Quell- und installiertem Build; `FOLEY_E2E_MULTI=1`-Mehrquellenmodus, installierter Lauf über `FOLEY_E2E_INSTALLED`, Skalenlauf über `FOLEY_LOAD_ID`.

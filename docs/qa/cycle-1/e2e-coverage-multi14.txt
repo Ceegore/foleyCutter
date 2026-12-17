@@ -1,0 +1,35 @@
+[e2e 2026-12-17T16:13:19.967Z] run {"root":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-13-19-848Z-008d429b","fixture":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-13-19-848Z-008d429b\\input\\Geräusche\\Unterordner\\foley-noise.mkv","folderMode":true,"multiMode":true}
+(node:47232) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[e2e 2026-12-17T16:13:28.660Z] coverage-started
+[e2e 2026-12-17T16:13:39.505Z] export {"count":1,"base":["foley-noise-01_v001.wav"]}
+[e2e 2026-12-17T16:13:42.548Z] failure-body {"length":2920,"text":"Foley Sound Studio\nPROJEKT\nPROJEKT E69B9416\nAufträge\nStapel\nLoop\nProjekt schließen\nIMPORT\nDateien wählen…\nOrdner wählen…\nMedien hierher ziehen\noder „Dateien wählen…\" / „Ordner wählen…\" verwenden\nNur referenzieren statt kopieren\nStandard: Datei wird in das Projekt kopiert und verifiziert.\nVor dem Import Vorschau anzeigen\nZeigt Anzahl, Größe, Duplikate und Fehler je Quelle.\n17 Quellen importiert\nQUELLEN\n17\nfoley-noise-01.mkv\n2ch · 1.00s\nfoley-noise-02.mkv\n2ch · 1.00s\nfoley-noise-03.mkv\n2ch · 1.00s\nfoley-noise-04.mkv\n2ch · 1.00s\nfoley-noise-05.mkv\n2ch · 1.00s\nfoley-noise-06.mkv\n2ch · 1.00s\nfoley-noise-07.mkv\n2ch · 1.00s\nfoley-noise-08.mkv\n2ch · 1.00s\nfoley-noise-09.mkv\n2ch · 1.00s\nfoley-noise-10.mkv\n2ch · 1.00s\nfoley-noise-11.mkv\n2ch · 1.00s\nfoley-noise-12.mkv\n2ch · 1.00s\nfoley-noise-13.mkv\n2ch · 1.00s\nfoley-noise-14.mkv\n2ch · 1.00s\nfoley-noise-15.mkv\n2ch · 1.00s\nfoley-noise-16.mkv\n2ch · 1.00s\nfoley-noise.mkv\n2ch · 1.00s\nFOLEY-NOISE-01.MKV\n48000 HZ\nPOSITION\n00:00:00.020\nSTART\n00:00:00.021\nENDE\n00:00:00.104\nLÄNGE\n00:00:00.083\n−\n+\nGesamt\nAuswahl aufheben\nAuf letzte Variante\nZiehen = Bereich wählen · Kante = Start/Ende · Doppelklick = Marker\nSTART (FRAME)\nENDE (EXKLUSIV)\nPRÄFIX\nBASISNAME\nVariante rendern\n▸\nFormat & Render\nWAV24 · 48 kHz · native Kanäle\nVorschläge\nVorschläge – foley-noi"}
+[e2e 2026-12-17T16:13:42.549Z] failure-pageerrors {"list":[]}
+[e2e 2026-12-17T16:13:42.550Z] failure-steps {"steps":[{"name":"splash","outcome":"ok","at":"2026-12-17T16:13:29.118Z"},{"name":"project-create","outcome":"ok","at":"2026-12-17T16:13:29.234Z"},{"name":"01-start","outcome":"ok","at":"2026-12-17T16:13:29.562Z"},{"name":"multi-sources","outcome":"17","at":"2026-12-17T16:13:34.045Z"},{"name":"import-files","outcome":"ok","at":"2026-12-17T16:13:34.045Z"},{"name":"peaks","outcome":"ok","at":"2026-12-17T16:13:34.236Z"},{"name":"render-click","outcome":"ok","at":"2026-12-17T16:13:34.375Z"},{"name":"render","outcome":"ok","at":"2026-12-17T16:13:36.278Z"},{"name":"playback","outcome":"skipped-no-audio-device","at":"2026-12-17T16:13:36.397Z"},{"name":"ack-count","outcome":"1","at":"2026-12-17T16:13:36.401Z"},{"name":"accept","outcome":"ok","at":"2026-12-17T16:13:36.614Z"},{"name":"export-success","outcome":"Export fertig: foley-export-20261217T161338Z-f28f31f3 · 1 Datei(en) · verifiziert","at":"2026-12-17T16:13:39.231Z"},{"name":"review-cross-source","outcome":"ok","at":"2026-12-17T16:13:40.183Z"},{"name":"modal-shortcut-guard","outcome":"ok","at":"2026-12-17T16:13:40.961Z"}]}
+[e2e 2026-12-17T16:13:42.637Z] coverage-written {"entries":3,"dir":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-13-19-848Z-008d429b\\logs"}
+[e2e 2026-12-17T16:13:45.837Z] artefakte {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-13-19-848Z-008d429b","shots":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-13-19-848Z-008d429b\\shots","logs":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-13-19-848Z-008d429b\\logs","failure":"Loop-Wiedergabe war vor der Uebernahme nicht aktiv","failureShot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-13-19-848Z-008d429b\\shots\\99-failure.png","steps":14,"pageErrorCount":0}
+✖ produkt: UI-Kernpfad mit echter Wiedergabe und Export (25992.743ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 26000.2401
+
+✖ failing tests:
+
+test at apps\desktop\tests\product.e2e.mjs:142:1
+✖ produkt: UI-Kernpfad mit echter Wiedergabe und Export (25992.743ms)
+  AssertionError [ERR_ASSERTION]: Loop-Wiedergabe war vor der Uebernahme nicht aktiv
+      at TestContext.<anonymous> (file:///D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/tests/product.e2e.mjs:557:14)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

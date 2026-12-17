@@ -1,0 +1,23 @@
+[e2e 2026-12-17T16:10:52.819Z] run {"root":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-10-52-413Z-57e80e16","fixture":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-10-52-413Z-57e80e16\\input\\foley-noise.mkv","folderMode":false,"multiMode":false}
+(node:103640) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[e2e 2026-12-17T16:11:29.566Z] failure-body {"length":1555,"text":"Foley Sound Studio\nPROJEKT\nPROJEKT CC37E7B0\nAufträge\nStapel\nLoop\nProjekt schließen\nIMPORT\nDateien wählen…\nOrdner wählen…\nMedien hierher ziehen\noder „Dateien wählen…\" / „Ordner wählen…\" verwenden\nNur referenzieren statt kopieren\nStandard: Datei wird in das Projekt kopiert und verifiziert.\nVor dem Import Vorschau anzeigen\nZeigt Anzahl, Größe, Duplikate und Fehler je Quelle.\n1 Quelle importiert\nQUELLEN\n1\nfoley-noise.mkv\n2ch · 1.00s\nFOLEY-NOISE.MKV\n48000 HZ\nPOSITION\n00:00:00.020\nSTART\n00:00:00.000\nENDE\n00:00:01.000\nLÄNGE\n00:00:01.000\n−\n+\nGesamt\nAuswahl aufheben\nAuf letzte Variante\nZiehen = Bereich wählen · Kante = Start/Ende · Doppelklick = Marker\nSTART (FRAME)\nENDE (EXKLUSIV)\nPRÄFIX\nBASISNAME\nVariante rendern\n▸\nFormat & Render\nWAV24 · 48 kHz · native Kanäle\nVorschläge\nQuelle hören\nVariante hören\nLoop\nPause\nStop\nfoley-noise_v001.wav\nUNGEPRÜFT\nV1\nFrames 0 – 48.000\nQualitätswarnungen\nKlang bitte selbst prüfen\n\nJede Warnung muss einzeln bestätigt werden. Die Bestätigungen gelten nur für diese Revision.\n\nAkzeptieren\nAblehnen\nZurückstellen\nAuswahl aufheben\nVARIANTEN\nAktualisieren\nAlle\nOffen\nAkzeptiert\nAbgelehnt\nZurückgestellt\nMit Warnung\nSequenz\nEndlos\n1 gesamt\n1 offen\n0 akzeptiert\n0 abgelehnt\n1 mit Warnung\n0 markiert · aktiv: foley-noise_v001.wav\nAlle gefilterten\nLeeren\nAnnehmen (0)\nAble"}
+[e2e 2026-12-17T16:11:29.567Z] failure-pageerrors {"list":[]}
+[e2e 2026-12-17T16:11:29.567Z] failure-steps {"steps":[{"name":"splash","outcome":"ok","at":"2026-12-17T16:11:09.264Z"},{"name":"project-create","outcome":"ok","at":"2026-12-17T16:11:09.329Z"},{"name":"01-start","outcome":"ok","at":"2026-12-17T16:11:09.548Z"},{"name":"import-files","outcome":"ok","at":"2026-12-17T16:11:12.158Z"},{"name":"peaks","outcome":"ok","at":"2026-12-17T16:11:12.165Z"},{"name":"render-click","outcome":"ok","at":"2026-12-17T16:11:12.304Z"},{"name":"render","outcome":"ok","at":"2026-12-17T16:11:14.182Z"}]}
+[e2e 2026-12-17T16:11:30.845Z] artefakte {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-10-52-413Z-57e80e16","shots":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-10-52-413Z-57e80e16\\shots","logs":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-10-52-413Z-57e80e16\\logs","failure":"Wiedergabefortschritt Zeitueberschreitung (15000 ms)","failureShot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-17T16-10-52-413Z-57e80e16\\shots\\99-failure.png","steps":7,"pageErrorCount":0}
+✖ produkt: UI-Kernpfad mit echter Wiedergabe und Export (38441.0786ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 38448.1716
+
+✖ failing tests:
+
+test at apps\desktop\tests\product.e2e.mjs:142:1
+✖ produkt: UI-Kernpfad mit echter Wiedergabe und Export (38441.0786ms)
+  Error: Wiedergabefortschritt Zeitueberschreitung (15000 ms)
+      at file:///D:/Projects/FoleyCutter/foley-sound-studio/apps/desktop/tests/product.e2e.mjs:84:50
