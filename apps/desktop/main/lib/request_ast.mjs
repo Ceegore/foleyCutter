@@ -29,7 +29,7 @@ function convert(k,v){
   return v;
 }
 function put(row,k,v){
-  if(!k)throw new Error('UNKNOWN_FIELD'); const next=convert(k,v);
+  const next=convert(k,v);
   if(next===undefined)return;
   if(Object.hasOwn(row,k)&&JSON.stringify(row[k])!==JSON.stringify(next))throw new Error('AMBIGUOUS_FIELD');
   row[k]=next;

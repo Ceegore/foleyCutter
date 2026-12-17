@@ -3,8 +3,8 @@
 **Produktstand:** Quellstand `94abe71…` (B81-Bridge-Fix in `af8de03…`, B82-Request-Parser-Fix, Library-Cleanup, B83-Editor-Commit-Replay-Fix, Segment-Cleanup, DSP-Cleanup, Export-Managed-Cleanup, Delivery-Cleanup, Ingest-Cleanup, Media-Cleanup, Review-Cleanup, Loops-Cleanup, Store-/Verify-Members-Cleanup, Exklusions-Audit, Node-Bridge-/Library-Coverage, Preload-Coverage, Main-Index-Coverage); letzter Standard-Produktbuild `20261216-214157` (B80). Sauberer QA-Verifikationsbuild auf D:: `D:\Projects\FoleyCutter\foley-sound-studio\out\Studio-Windows-x64-20261217-063231` (B83), installiert unter `D:\Projects\FoleyCutter\Studio-Test-20261217-063231`; der B82-Build `20261217-050111` bleibt ebenfalls auf D:. Der frühere B81-QA-Build und alle C:-QA-Bestände wurden entfernt, der B81-Fix ist im B82/B83-Paket enthalten (nicht in den Produkt-Release-Dokumenten). Kein Release, kein Push. Ziel: Lücken aus der korrigierten Baseline schließen und Defekte suchen. Vollständiger Cycle-1-Abschluss (Full Coverage, übrige Flows) steht noch aus.
 
 ## Neue Tests
-- **Node (22 neue Tests, Zwischenstand):**
-  - **115 Node-Tests**; alle gemessenen Produktmodule **100 % Lines**; `main/index.mjs` 86,36 % Functions / 68,61 % Branches, Bridge **100 % Lines/Funktionen** / 83,01 % Branches, Preload **100 % Lines/Branches/Funktionen**; Branches 84,84 % gesamt inkl. Fixture. Renderer/Scripts noch ungemessen ([Beleg](node-coverage.md)).
+- **Node (28 neue Tests, Zwischenstand):**
+  - **121 Node-Tests**; alle gemessenen Produktmodule **100 % Lines**; Branch 100 % in `import_windows`/`keymap`/`player`/`range`/`request_ast`/Preload, 98,04 % `media_adapter`, 88,59 % `rpc_client`, 83,01 % Bridge, 79,45 % `media_registry`, 68,61 % `main/index`; 87,53 % Branches gesamt inkl. Fixture. Renderer/Scripts noch ungemessen ([Beleg](node-coverage.md)).
 - **Python (631 neue Tests):**
 - **Python-Exklusions-Audit (5 neue Tests):**
   - `engine/tests/test_exclusions_edges.py` (**4 Tests**) plus Batch-Tick-DB-Fallback (**1 Test**); 54 → 20 Exklusionen reduziert, Rest dokumentiert ([Audit](python-exclusions-audit.md)).
@@ -123,7 +123,7 @@
 6. Plan 1 erst nach gesättigter Coverage und zwei sauberen Zyklen abschließen; erst dann Plan 2 entwerfen.
 
 ## Artefakte
-- [node-coverage.txt](node-coverage.txt) — Node-Gesamtprotokoll inkl. Coverage (115 Tests)
+- [node-coverage.txt](node-coverage.txt) — Node-Gesamtprotokoll inkl. Coverage (121 Tests)
 - [node-coverage.md](node-coverage.md) — Node-Coverage-Zwischenstand (Bridge 100 % Lines/Funktionen; 13 neue Tests)
 - [node-bridge-tests.txt](node-bridge-tests.txt) — erweiterte Bridge-Tests inkl. B81-Regression
 - [python-new-tests.txt](python-new-tests.txt) — Python-Testprotokoll Publication/Policy (24 Tests)

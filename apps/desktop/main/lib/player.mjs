@@ -26,7 +26,6 @@ export class SequencePlayer {
     while (current()) {
       let successes = 0;
       for (const id of queue) {
-        if (!current()) return {status:'aborted',played};
         this.onState({status:'playing',id});
         if (!current()) return {status:'aborted',played};
         try {
@@ -38,7 +37,6 @@ export class SequencePlayer {
           this.onState({status:'clip_error',id});
         }
       }
-      if (!current()) return {status:'aborted',played};
       if (!successes || mode !== 'loop') {
         const status = successes ? 'ended' : 'all_failed';
         this.#abort = null;
