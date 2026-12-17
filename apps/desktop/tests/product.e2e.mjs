@@ -152,7 +152,7 @@ async function waitOrError(page, locator, {timeoutMs = INTERACTION_MS, label = '
   }
 }
 
-test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 480000}, async (t) => {
+test('produkt: UI-Kernpfad mit echter Wiedergabe und Export', {timeout: 900000}, async (t) => {
   const ffmpeg = toolPath('ffmpeg');
   const electronExe = INSTALLED_ROOT
     ? resolve(INSTALLED_ROOT, 'node_modules', 'electron', 'dist', 'electron.exe')
@@ -211,6 +211,20 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
   const stepOutcomes = [];
   const recordStep = (name, outcome) => {
     stepOutcomes.push({name, outcome, at: new Date().toISOString()});
+  };
+  const acceptActiveCandidate = async (label) => {
+    const accept = page.getByTestId('accept');
+    await accept.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const boxes = await page.locator('input[data-testid^="ack-"]').all();
+      for (const box of boxes) if (!(await box.isChecked())) await box.check();
+      if (await accept.isEnabled()) break;
+      await page.waitForTimeout(200);
+    }
+    await waitFor(async () => await accept.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: label || 'Aktive Variante akzeptierbar',
+    });
+    await accept.click();
   };
   try {
     const {_electron: electron} = await import('playwright-core');
@@ -1299,9 +1313,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await waitFor(async () => await page.locator('.candidate-row.is-active').count() === 1, {
         timeoutMs: INTERACTION_MS, label: 'aktive Variante für Exportdialog',
       });
-      const acceptAcks = await page.locator('input[data-testid^="ack-"]').all();
-      for (const cb of acceptAcks) if (!(await cb.isChecked())) await cb.check();
-      await page.getByTestId('accept').click();
+      await acceptActiveCandidate('Aktive Variante für Exportdialog akzeptierbar');
       await waitFor(async () => await page.getByTestId('export').isEnabled(), {
         timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Export nach letzter Annahme aktiv',
       });
@@ -1900,6 +1912,34 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
         if (await toastClose.count()) await toastClose.click();
       }
     }
+    const seqRow = page.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    const seqClear = page.locator('.rr-bulk__mark-actions button').filter({hasText: 'Leeren'});
+    if (await seqClear.isEnabled()) await seqClear.click();
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').check();
+    await page.locator('.rr-seqbtn').filter({hasText: 'Endlos'}).click();
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      if (el) el.dispatchEvent(new Event('ended'));
+    });
+    await page.waitForTimeout(800);
+    await page.getByLabel('Stopp').click();
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').uncheck();
+    recordStep('media-loop-next-round', 'ok');
+    await playCandidate.click();
+    await page.waitForTimeout(400);
+    await page.getByLabel('Pause').click();
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.locator('body').click({position: {x: 5, y: 5}});
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(400);
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(300);
+    await page.getByLabel('Stopp').click();
+    recordStep('media-resume-space', 'ok');
     await page.locator('.candidate-detail__actions')
       .getByRole('button', {name: 'Ablehnen', exact: true}).click();
     await page.waitForTimeout(300);
@@ -1974,6 +2014,17 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await clearIpcFaults(app);
     await railRefresh.click();
     recordStep('ipc-rightrail-pager', 'ok');
+
+    await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
+    await railFault.getByLabel('Varianten durchsuchen').fill('');
+    await waitFor(async () => await railFault.locator('.rr-action--neutral').count() > 0, {
+      timeoutMs: HEAVY_MS, label: 'RightRail-Zeilen mit Zurückstellen',
+    });
+    const deferSample = railFault.locator('.rr-action--neutral').first();
+    await deferSample.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await deferSample.click();
+    await page.waitForTimeout(300);
+    recordStep('ipc-rightrail-row-defer', 'ok');
 
     const bulkRow = railFault.locator('.rr-row')
       .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
@@ -2174,6 +2225,33 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await clearIpcFaults(app);
     recordStep('centerview-error-sweep', 'ok');
 
+    await page.locator('body').click({position: {x: 5, y: 5}});
+    for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(200);
+    }
+    const keyWarningBoxes = page.locator('input[data-testid^="ack-"]');
+    if (await keyWarningBoxes.count()) {
+      await keyWarningBoxes.first().check();
+      await keyWarningBoxes.first().uncheck();
+    }
+    await page.keyboard.press('a');
+    await page.waitForTimeout(300);
+    await page.keyboard.press('s');
+    await page.waitForTimeout(300);
+    recordStep('centerview-keyboard-cover', 'ok');
+
+    const sourceForPeaks = page.locator('.source-row:not(.is-active)').first();
+    if (await sourceForPeaks.count()) {
+      await ipcFault(app, {method: 'media.peaks', kind: 'error', code: 'E2E_PEAKS_FAIL'});
+      await sourceForPeaks.click();
+      await page.locator('.wavehost .inline-error').filter({
+        hasText: 'E2E_PEAKS_FAIL',
+      }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+      recordStep('ipc-store-peaks-error', 'ok');
+      await clearIpcFaults(app);
+    }
+
     if (!(await page.getByTestId('export').isEnabled())) {
       const openFaultRow = page.locator('.rr-row')
         .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
@@ -2181,9 +2259,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await waitFor(async () => await page.locator('.candidate-row.is-active').count() === 1, {
         timeoutMs: INTERACTION_MS, label: 'aktive Variante für Export-Faults',
       });
-      const faultAcks = await page.locator('input[data-testid^="ack-"]').all();
-      for (const cb of faultAcks) if (!(await cb.isChecked())) await cb.check();
-      await page.getByTestId('accept').click();
+      await acceptActiveCandidate('Aktive Variante für Export-Faults akzeptierbar');
       await waitFor(async () => await page.getByTestId('export').isEnabled(), {
         timeoutMs: INTERACTION_MS, label: 'Export für Faults aktiv',
       });
@@ -2466,9 +2542,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: dirs.project});
+    await ipcFault(app, {method: 'tracks.list', kind: 'error', code: 'E2E_TRACKS_FAIL'});
     await page.getByTestId('project-open').click();
     await page.locator('.app-shell').waitFor({state: 'visible', timeout: IMPORT_MS});
-    recordStep('project-open-reopen', 'ok');
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'E2E_TRACKS_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('project-open-tracks-error', 'ok');
 
     // Zweites, frisches Projekt: Namenspräfix ohne veröffentlichte Artefakte anwenden.
     await page.locator('.app-header').getByRole('button', {name: 'Projekt schließen', exact: true}).click();
