@@ -1,0 +1,22 @@
+ADD engine\foley_engine\lib\benchmark_calibration.py stmts 94 covered 0 branches 28 functions 11 covered_lines 0 excluded 0
+ADD engine\foley_engine\lib\calibration.py stmts 135 covered 0 branches 28 functions 16 covered_lines 0 excluded 0
+ADD engine\foley_engine\lib\calibration_sampling.py stmts 40 covered 0 branches 8 functions 2 covered_lines 0 excluded 0
+ADD engine\foley_engine\lib\policy.py stmts 14 covered 0 branches 8 functions 2 covered_lines 0 excluded 0
+ADD engine\foley_engine\lib\source_copy.py stmts 57 covered 0 branches 18 functions 3 covered_lines 0 excluded 0
+FILES 39
+{
+ "num_statements": 10959,
+ "covered_lines": 7645,
+ "num_branches": 4654,
+ "covered_branches": 2628,
+ "missing_branches": 2026,
+ "excluded_lines": 54,
+ "percent_statements_covered": 69.76,
+ "percent_branches_covered": 56.47,
+ "percent_covered": 65.8,
+ "functions": 741,
+ "covered_functions": 609,
+ "classes": 15,
+ "covered_classes": 10
+}
+added files count 5 of 5

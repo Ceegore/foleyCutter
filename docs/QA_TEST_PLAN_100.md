@@ -1,6 +1,6 @@
 # QA-Plan 1 — Paranoides 100-%-Coverage- und Vollflow-Programm
 
-**Version:** 1.0 · **Erstellt:** 2026-12-17 · **Status:** aktiv — Cycle 0 (Baseline) abgeschlossen, Cycle 1 beginnt · **Stichtag:** 2026-12-17
+**Version:** 1.1 · **Erstellt:** 2026-12-17 · **Status:** aktiv — Cycle 0 korrigiert abgeschlossen, Cycle 1 läuft · **Stichtag:** 2026-12-17
 **Ziel-Commit bei Planerstellung:** `e8f97fd394b4bfd68b4e0db6271fa0b40ecf603e` (Produktlaufzeit `6309dad…`)
 **Geltungsbereich:** die gesamte lokale Foley-Sound-Studio-Auslieferung inklusive Engine, Controller, Desktop-Main/Preload, Renderer, Skripte, Paketierung/Installation, Benutzerflüsse und nichtfunktionale Eigenschaften unter Windows 11 Pro x64.
 **Dieser Plan ist das Arbeitsprogramm für Plan 1.** Plan 2 für die danach verbleibenden Black Spots wird nach dem ersten Erreichen der Plan-1-Sättigung neu geschrieben (Abschnitt 10); er wird nicht vorzeitig mit Plan 1 vermischt.
@@ -36,10 +36,10 @@ Plan 1 gilt erst als gesättigt, wenn **alle** Punkte gleichzeitig erfüllt sind
 
 ### 2.1 Python (Engine-Paket)
 - Werkzeug: `coverage.py` **7.18.0** (mit C-Extension), lokal in `.venv` aus `https://pypi.org/simple` installiert; Installationsbefehl: `uv pip install --python .venv/Scripts/python.exe --index-url https://pypi.org/simple coverage==7.18.0`.
-- Konfiguration: [`.coveragerc`](../.coveragerc) — `branch = True`, `source = foley_engine`, `parallel = True`.
-- Subprozess-Erfassung: lokaler Startup-Hook `.local/qa/coverage_site/sitecustomize.py` ruft `coverage.process_startup()` nur bei gesetztem `COVERAGE_PROCESS_START`. Er wird über `PYTHONPATH` auch an Controller-, Batch- und Crash-Kindprozesse vererbt; so werden echte `python -m foley_engine`-/Worker-Pfade gemessen. `COVERAGE_FILE` zeigt absolut auf das Zyklusverzeichnis.
-- Ein vollständiger Lauf: Umgebungen setzen, `pytest -p no:cacheprovider -o addopts="" -q --tb=short engine/tests scripts/test_toolchain.py scripts/test_win_metrics.py`, danach `coverage combine`, `coverage report --show-missing`, `coverage json`, `coverage html`.
-- Rohdaten: `.local/qa/coverage/cycle-N/`; die zusammengeführte JSON-/Text-/HTML-Ausgabe wird pro Zyklus aufbewahrt. Coverage.py-JSON liefert Funktionen/Klassen bereits mit; die Auswertung erzeugt `scripts/qa/coverage_functions.py` (Line-/Branch-/Funktionswerte und nicht ausgeführte Funktionen). Textliche Nachweise je Zyklus liegen unter `docs/qa/cycle-N/`.
+- Kanonischer Lauf: [scripts/qa/run_python_coverage.py](../scripts/qa/run_python_coverage.py). Der Runner erzeugt eine **absolute** Coverage-Konfiguration für beide Quellwurzeln `engine/foley_engine` und `engine/foley_engine/lib`, kombiniert parallele Datendateien, erzeugt Report/JSON/HTML/Funktionstabelle und verifiziert, dass alle `.py`-Dateien im Report erscheinen. Grund: `lib` ist ein implizites Namespace-Paket ohne `__init__.py`; `coverage.py` scannt es bei modulbasierter Quelle nicht rekursiv, und relative Quellen lösen in Kindprozessen mit anderem cwd falsch auf. Die [`.coveragerc`](../.coveragerc) bleibt nur ein direkter Fallback für Läufe aus dem Repository-Root.
+- Subprozess-Erfassung: [scripts/qa/coverage_site/sitecustomize.py](../scripts/qa/coverage_site/sitecustomize.py) ruft `coverage.process_startup()` nur bei gesetztem `COVERAGE_PROCESS_START`. Der Runner vererbt Hook und absolute Config über `PYTHONPATH` an Controller-, Batch- und Crash-Kindprozesse; so werden echte `python -m foley_engine`-/Worker-Pfade gemessen. `COVERAGE_FILE` zeigt absolut auf das Zyklusverzeichnis.
+- Ein vollständiger Lauf: `.venv\Scripts\python.exe -B scripts\qa\run_python_coverage.py --label cycle-N --replace`; optional gezielt mit `--pytest-target <datei>`; der Runner führt die vollständige Python-Suite aus, wenn kein Ziel angegeben ist. Unter `docs/qa/cycle-N/` werden die kompakten Nachweise versioniert, die Rohdaten liegen unter `.local/qa/coverage/cycle-N/`.
+- Rohdaten: `.local/qa/coverage/cycle-N/`; die zusammengeführte JSON-/Text-/HTML-Ausgabe wird pro Zyklus aufbewahrt. Coverage.py-JSON liefert Funktionen/Klassen bereits mit; die Auswertung erzeugt [scripts/qa/coverage_functions.py](../scripts/qa/coverage_functions.py) (Line-/Branch-/Funktionswerte und nicht ausgeführte Funktionen). Textliche Nachweise je Zyklus liegen unter `docs/qa/cycle-N/`.
 - Skripte unter `scripts/` werden separat über ihre Aufrufpfade und, wo importierbar/ausführbar, mit Coverage oder gezielten Subprozess-Instrumentierungen gemessen; PowerShell-Pfade werden zusätzlich über reale Aufrufe und Fehlerfälle (Exit-Codes, Inhalte, Idempotenz) abgedeckt.
 
 ### 2.2 Node / Electron Main / Preload / Tests
@@ -108,7 +108,7 @@ Jeder Befund erhält eine ID (fortlaufend ab B81 für die QA-Phase), Schweregrad
 
 ## 5. Verbindliche Testumfangs-Inventare
 
-### 5.1 Python-Engine (20 Hauptmodule + 14 lib-Untermodule; 10.619 Statements, 707 Funktionen laut Coverage-JSON)
+### 5.1 Python-Engine (20 Hauptmodule + 19 lib-Untermodule; 10.959 Statements, 741 Funktionen laut Coverage-JSON)
 | Modul | Verantwortung / besondere Risiken | Schwerpunkt der Tests |
 |---|---|---|
 | `__init__.py` | Paketkern/-version | Import, öffentliche Symbole, Fehlerfreier Start |
@@ -132,7 +132,7 @@ Jeder Befund erhält eine ID (fortlaufend ab B81 für die QA-Phase), Schweregrad
 | `store.py` | SQLite-Projekt-Store | Schema/Migrationen, Transaktionen, Constraints, Korruption, WAL-Check, Backup, parallele Writer, Pfad-/Projektbindung, Recovery |
 | `workers.py` | Worker-Prozess Batch-Analyse | Start/Argumente/Umgebung, Fortschrittsmeldungen, Fehlerabbruch, Timeout/Kill, Parent-Tod, Lock-Freigabe, Ergebnisvalidierung |
 
-#### 5.1.1 lib-Untermodule (14 weitere zu messende Dateien)
+#### 5.1.1 lib-Untermodule (19 weitere zu messende Dateien)
 | Modul | Verantwortung / besondere Risiken | Schwerpunkt der Tests |
 |---|---|---|
 | `lib/contracts.py` | Vertrags-/Schema-Helfer (Draft-Validator, Fehler-/Policyprüfung) | Jeder Schematyp, unbekannte/falsche Felder, Version-/Policybindung, fehlende Abhängigkeiten, Validator-Fehler |
@@ -149,6 +149,11 @@ Jeder Befund erhält eine ID (fortlaufend ab B81 für die QA-Phase), Schweregrad
 | `lib/segment.py` | Segment-/Zeit-/Cut-Berechnung | Frame-/Sample-Konversion, Off-by-one, Überlappung, negative/riesige Bereiche, Format-/FPS-Grenzen |
 | `lib/verify_members.py` | ZIP-/Member-Verifikation | Zip-Slip, Casefold-Duplikate, CRC, Bombenlimits, fremde Member, Symlink-/Pfadangriffe, unvollständige Zentralverzeichnisse |
 | `lib/waveform.py` | Wellenformdaten | Leere/kleine/riesige Signale, Downsampling, numerische Grenzen, Determinismus |
+| `lib/benchmark_calibration.py` | Deterministischer Kalibrierungs-/P10-Benchmark (1:1-Matching, Coverage-/Cluster-Kennzahlen; keine Freigabe) | Jede Match-/Toleranz-/Identitätsregel, Grenzwerte/Limits, ungültige Evidenz, `export_authorized=False`, Determinismus, keine erfundene Hörfreigabe |
+| `lib/calibration.py` | Offline-G2-Evidenzauswertung (vertrauenswürdige Controller-Snapshots, keine Produktfreigabe/Auto-Labels) | Feld-/Hash-/Datums-/Limitvalidierung, leere/doppelte/inkonsistente Quellen, Ereignisse/Gruppen, deterministische Aggregate, Fail-closed-Fehler |
+| `lib/calibration_sampling.py` | Deterministische Batch-Stichprobe und Gate, keine DB-Schreibzugriffe | Prozent-/Minimumsgrenzen, Kandidatenobergrenze, Normalisierung gegen UI-Reihenfolge, Gruppierung, Fail-closed bei ungültigen Zertifikaten/Scopes |
+| `lib/policy.py` | Export-/Policy-Primitive (`can_export`, `wilson_lower`) | Alle Freigabe-Gates, Warnungs-Anerkennung, Auto-Export-Gates, ungültige Evidenz, numerische Grenzen |
+| `lib/source_copy.py` | Referenz-Source-Snapshot (Dateiidentität, Ancestorprüfung, Staging/Journal; derzeit kein Produkt-Importeur) | Erreichbarkeit klären; Identitäts-/Reparse-/Symlink-Regeln, Platz-/Staging-/Commit-/Abbruchpfade, keine Zielüberschreibung, Cleanup |
 
 ### 5.2 Controller-Vertrag und Desktop-Grenze
 - **Vertragsgesteuert:** Jede Methode aus `engine/contracts/rpc.json` erhält Tests für gültige Parameter, fehlende/falsche Typen, unbekannte Felder, Größen-/Formatgrenzen (sofern relevant), Projekt-/Tokenbindung, Dispatch, Ergebnis, jeden fachlichen Fehlercode und Fehlerhülle. Die Liste wird automatisch aus dem Vertrag generiert und im Ledger als Abdeckungstabelle geführt; neue Methoden sind sofort Plan-1-Lücken.
@@ -241,25 +246,16 @@ Jeder Flow erhält mindestens einen automatisierten Test mit Vorbedingung, Schri
 
 ### 9.2 Pflichtkommandos (Kurzreferenz)
 ```powershell
-# Python-Coverage mit Subprozessen (aus dem Repo-Root)
-$cov = "$pwd\.local\qa\coverage\cycle-N"
-New-Item -ItemType Directory $cov -Force | Out-Null
-$env:PYTHONPATH = "$pwd\engine;$pwd\.local\qa\coverage_site"
-$env:PYTHONUTF8 = '1'
-$env:COVERAGE_PROCESS_START = "$pwd\.coveragerc"
-$env:COVERAGE_FILE = "$cov\.coverage"
-.venv\Scripts\python.exe -B -m pytest -p no:cacheprovider -o addopts="" -q --tb=short engine/tests scripts/test_toolchain.py scripts/test_win_metrics.py
-$code = $LASTEXITCODE
-Remove-Item Env:COVERAGE_PROCESS_START
-.venv\Scripts\python.exe -B -m coverage combine --rcfile=.coveragerc
-.venv\Scripts\python.exe -B -m coverage report --rcfile=.coveragerc --show-missing
-.venv\Scripts\python.exe -B -m coverage json --rcfile=.coveragerc -o "$cov\coverage.json"
-.venv\Scripts\python.exe -B -m coverage html --rcfile=.coveragerc -d "$cov\html"
+# Python-Branch-Coverage (vollständige Suite, alle 39 Quelldateien, Subprozesse)
+.venv\Scripts\python.exe -B scripts\qa\run_python_coverage.py --label cycle-N --replace
+# Gezielter Lauf, z. B. für einen Modul-/Vertragsbereich
+.venv\Scripts\python.exe -B scripts\qa\run_python_coverage.py --label probe --replace --pytest-target engine/tests/test_export.py
 # Node-Coverage
 node --test --experimental-test-coverage apps/desktop/tests/*.test.mjs
 # E2E (getrennt, nicht parallel zur vollen Python-Suite)
 $env:FOLEY_E2E_MULTI = '1'; node apps/desktop/tests/product.e2e.mjs
 ```
+- Der Runner prüft nach jedem Lauf, dass alle Paketdateien im Report erscheinen; bei fehlenden Dateien endet er mit Exit 1. Die direkte Verwendung von `.coveragerc` ist nur für einfache Einzelprozessläufe gedacht, nicht als vollständiger Nachweis.
 - Vollständige E2E-/Installationsbefehle stehen in [QA.md](QA.md); für jeden finalen Produktstand gilt die dort beschriebene neue Ziel-/Installationskette. Bei Coverage-Läufen dürfen keine normalen `.coverage`-Dateien im Projektwurzelverzeichnis verbleiben.
 
 ### 9.3 Nachweisablage und Pflichtfelder
@@ -281,12 +277,13 @@ Plan 2 wird **erst nach** der ersten Plan-1-Sättigung neu geschrieben. Er muss 
 - Code außerhalb der Plan-1-Scope-Metrik (z. B. dynamisch generierte Bundles, native/third-party-Tools) und alle begründeten Coverage-Ausnahmen.
 Plan 2 hat eigene Black-Spot-IDs, eigene Oracles (inklusive subjektiver/manueller Protokolle), eigene Exit-Kriterien und denselben Zwei-Läufe-ohne-Befund-Standard. Plan 1 und Plan 2 werden nicht vermischt; ihre Läufe sind getrennt zu protokollieren.
 
-## 11. Aktueller Stand (Cycle 0 abgeschlossen, Stand 2026-12-17)
-- Ausgangsstand: Commit `e8f97fd…`, Produktlaufzeit `6309dad…`, Paket `20261216-214157`; bestehende Suite: 264 Python-Tests (260 pass/4 skip), 32 Node-Tests, 35-Schritt-E2E, Scale-E2E, 201er-UI-Probes. In Cycle 0 wurde **kein Produktcode** geändert; der Produktstand und das Paket bleiben unverändert.
-- **Python-Baseline (coverage.py 7.18.0, Branch, Subprozesserfassung):** 10.619 Statements, 7.645 ausgeführt = **71,99 % Line**; 2.628/4.564 Branches = **57,58 % Branch**; **609/707 Funktionen = 86,14 %**; Klassen 10/15; kombinierte Coverage 67,66 %. 260 Tests bestanden, 4 übersprungen; 19 Prozess-Datendateien wurden kombiniert. Rohdaten: `.local/qa/coverage/cycle-0/`; Nachweise: [python-coverage.txt](qa/cycle-0/python-coverage.txt), [python-function-coverage.md](qa/cycle-0/python-function-coverage.md).
-- **Größte Python-Lücken für Cycle 1:** `lib/publication.py` (19,28 % Line/2,50 % Branch/1 von 9 Funktionen), `lib/verify_members.py` (19,61/10,53/50 %), `recovery.py` (40,00/16,67/28,57 %), `__main__.py` (43,84/22,41/65 %), `lib/provenance_p1.py` (49,02/28,38/100 %), danach `rendering.py`, `workers.py`, `requests.py`, `library.py`, `batch.py`. Erreichbarkeit/Legacy-Status von `recovery.py` und `lib/publication.py` ist vor dem Testen zu klären; `verify_members.py` ist sicherheitskritisch.
-- **Node-Baseline (Cycle 0):** 32/32 Tests bestanden, Exit 0. Geladene Produktionsmodule: `bridge.mjs` 86,99 %/55,52 %/85,00 %; `import_windows.mjs` 97,22/82,93/100; `media_registry.mjs` 100/34,15/80; `range.mjs` 100/26,67/100; `request_ast.mjs` 68,83/40,91/83,33 % (Line/Branch/Funktion). Noch nicht geladen/ungemessen: `main/index.mjs`, `preload/index.cjs`, `main/lib/keymap.mjs`, `media_adapter.mjs`, `player.mjs`, `rpc_client.mjs`. Renderer (27 TS/TSX, 9.004 Zeilen) hat noch keine Coverage-Messung. Nachweis: [node-coverage.txt](qa/cycle-0/node-coverage.txt).
-- **Ausnahmen-Audit:** 54 bestehende `excluded_lines` in 10 Dateien wurden sichtbar gemacht; jede muss in Cycle 1 auf Legitimität/Befristung geprüft oder durch Tests entfernt werden. Siehe [excluded-lines-audit.txt](qa/cycle-0/excluded-lines-audit.txt).
-- **Renderer/Main/Skripte:** keine TSX-Coverage, keine Komponenten-/Hook-Suite, keine vollständige Main-/Preload-/Skript-Matrix; diese Instrumentierung ist Cycle-1-Arbeit.
-- **Weitere noch offene Plan-1-Punkte:** RPC-Vertragsmatrix, Flow-Matrix F01–F32, Property-/Fuzz-/Mutations-/Fault-Injection-/Crash-/Konkurrenz-/Sicherheits-/Installations-/Performance-/Barrierefreiheitstests, Black-Spot-Planung (Plan 2) erst nach Plan-1-Sättigung.
+## 11. Aktueller Stand (Cycle 0 korrigiert; Cycle 1 läuft; Stand 2026-12-17)
+- Ausgangsstand: Commit `e8f97fd…`, Produktlaufzeit `6309dad…`, Paket `20261216-214157`. In Cycle 0 wurde **kein Produktcode** geändert; der Produktstand und das Paket bleiben unverändert. Gezielte Cycle-1-Tests sind noch nicht committet/abgeschlossen und keine Freigabe.
+- **Korrigierte Python-Baseline (coverage.py 7.18.0, Branch, Subprozesserfassung):** **39 Dateien**, 10.959 Statements, 7.645 ausgeführt = **69,76 % Line**; 2.628/4.654 Branches = **56,47 % Branch**; **609/741 Funktionen = 82,19 %**; Klassen 10/15; kombinierte Coverage 65,80 %; 3.314 fehlende Statements, 2.026 fehlende Branch-Ziele, 132 nicht ausgeführte Funktionen; 54 bestehende `excluded_lines`. 260 Tests bestanden, 4 übersprungen; 19 Prozess-Datendateien kombiniert.
+  - **Messkorrektur:** Die erste Baseline meldete nur 34 Dateien, weil `coverage.py` das Namespace-Verzeichnis `lib` bei modulbasierter Quelle nicht rekursiv scannt. Fünf nie importierte Dateien (`benchmark_calibration.py` 94, `calibration.py` 135, `calibration_sampling.py` 40, `policy.py` 14, `source_copy.py` 57 Statements; insgesamt 34 Funktionen) wurden mit 0 % ergänzt. Nachweise: [python-coverage-corrected.md](qa/cycle-0/python-coverage-corrected.md), [baseline-correction.txt](qa/cycle-0/baseline-correction.txt); die ursprünglichen 34-Datei-Berichte sind als `*-incomplete-34-of-39.*` archiviert.
+- **Größte Python-Lücken:** die fünf nicht importierten lib-Dateien mit 0 %, danach `lib/publication.py` 19,28 % Line/2,50 % Branch/1 von 9 Funktionen, `lib/verify_members.py` 19,61/10,53/50 %, `recovery.py` 40,00/16,67/28,57 %, `__main__.py` 43,84/22,41/65 %, `lib/provenance_p1.py` 49,02/28,38/100 %, `workers.py` 62,08 % Line, `rendering.py` 64,38 %, `requests.py` 69,19 %, `batch.py` 71,37 %. Legacy-/Erreichbarkeitsstatus von `recovery.py`, `lib/publication.py` und `source_copy.py` ist zu klären.
+- **Node-Baseline (Cycle 0):** 32/32 Tests bestanden. Cycle 1 hat 55 Tests ergänzt: **87/87** Tests bestehen; neu gemessen sind `keymap.mjs` 100 % Line, `media_adapter.mjs` 100 %, `player.mjs` 98,11 % (Line 51 offen), `range.mjs` 100 %, `request_ast.mjs` 100 %, `rpc_client.mjs` 97,48 % (Zeilen 115–117 offen); `bridge.mjs` unverändert 86,99 % Line, `import_windows.mjs` 97,22 %, `media_registry.mjs` 100 %. **Noch ungemessen:** `main/index.mjs`, `preload/index.cjs`, der Renderer (27 TS/TSX, 9.004 Zeilen). Nachweis: [node-coverage.txt](qa/cycle-1/node-coverage.txt).
+- **Ausnahmen-Audit:** 54 bestehende `excluded_lines` in 10 Dateien wurden sichtbar gemacht; jede muss noch auf Legitimität/Befristung geprüft oder durch Tests entfernt werden. Siehe [excluded-lines-audit.txt](qa/cycle-0/excluded-lines-audit.txt).
+- **Renderer/Main/Skripte:** keine TSX-Coverage, keine Komponenten-/Hook-Suite, keine vollständige Main-/Preload-/Skript-Matrix; diese Instrumentierung ist weitere Plan-1-Arbeit.
+- **Weitere noch offene Plan-1-Punkte:** RPC-Vertragsmatrix, Flow-Matrix F01–F32, Property-/Fuzz-/Mutations-/Fault-Injection-/Crash-/Konkurrenz-/Sicherheits-/Installations-/Performance-/Barrierefreiheitstests, vollständige Regression/Coverage des Cycle-1-Stands, Black-Spot-Planung (Plan 2) erst nach Plan-1-Sättigung.
 - Der aktuelle Coverage-/Bug-Fortschritt wird ausschließlich in [QA_CAMPAIGN.md](QA_CAMPAIGN.md) fortgeschrieben; dieses Dokument bleibt die Plan-1-Spezifikation.

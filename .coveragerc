@@ -1,6 +1,13 @@
+# Kanonische QA-Läufe: scripts/qa/run_python_coverage.py. Der Runner erzeugt
+# eine absolute Konfiguration mit beiden Quellwurzeln und erfasst Subprozesse.
+# Diese Datei ist der direkte Fallback für Läufe aus dem Repository-Root;
+# `foley_engine/lib` hat kein __init__.py und muss deshalb separat aufgeführt
+# werden, sonst fehlen nie importierte Dateien im Report.
 [run]
 branch = True
-source = foley_engine
+source =
+    engine/foley_engine
+    engine/foley_engine/lib
 parallel = True
 
 [report]
