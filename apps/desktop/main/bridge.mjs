@@ -365,7 +365,11 @@ export function createBridge(opts){
       const n={...p,paths:hit.paths};
       if(isFolder)n.recurse=true;
       delete n.path_token;delete n.kind;
-      if((method==='import.commit'&&isFolder)||hit.paths.length>16){
+      // Folder-file paging (file_limit/file_offset/listing_id) exists only
+      // for import.commit. import.preview accepts a path list and must be
+      // chunked as files; otherwise the real contract rejects those fields.
+      const pagedFolder=method==='import.commit'&&isFolder;
+      if(pagedFolder||hit.paths.length>16){
         const session=sessionGen;
         const pid=projectId;
         const guard=()=>{
@@ -373,7 +377,7 @@ export function createBridge(opts){
           if(frozenCode)reject(frozenCode);
           if(session!==sessionGen||pid!==projectId)reject('SESSION_CHANGED');
         };
-        return importWindows({method,params:n,folder:isFolder,client,validateParams,validateResult,guard});
+        return importWindows({method,params:n,folder:pagedFolder,client,validateParams,validateResult,guard});
       }
       effective=n;
     }else if(EXPORT_TARGET_METHODS.has(method)){

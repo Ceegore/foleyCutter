@@ -12,27 +12,31 @@
   - `test_benchmark_calibration.py` (12 eigene Tests) für Matching, Toleranzen, Cluster-/Coverage-Kennzahlen und alle Fehlercodes.
   - `test_source_copy.py` (12 Tests, aus Kit `test_v18.py` + Grenzwert-/Mutationstests) für `source_copy.py`.
   - Gezielte Coverage: `calibration.py` 100 % Line/Branch, `benchmark_calibration.py` 99,18 % Line (Branch 82->78 offen), `calibration_sampling.py` 97,92 % Line (Branch 44->38 offen), `source_copy.py` 100 % Line/Branch, `policy.py` 100 %.
-- **Node (55 neue Tests, insgesamt 87):**
+- **Node (61 neue Tests, insgesamt 93):**
   - `request_ast.test.mjs` — 23 Tests: Kit-Referenzfälle, echte remark/GFM-Integration, alle Parserfehlercodes, AST-/Request-Limits, Warnungsdedup.
   - Portierte Kit-Referenztests für `range.mjs`, `player.mjs`, `ui_helpers.test.mjs` (`media_adapter`, `player`, `keymap`), `media_registry.mjs` — 24 Tests.
   - `rpc_client.test.mjs` + lokaler `rpc_fixture.mjs` — 8 Tests für JSONL-Korrelation, Timeout, Backpressure, Crash, Protokoll-/Frame-Fehler, ungültige Konfiguration.
+  - 6 zusätzliche Bridge-Tests: Ordnerdialog, Markdown-Fehlerpfade, Export-Verify/Status mit Tokens, Media-Fehlerzuordnung, Renderer-Reset und **B81-Regression** (17 Ordner).
   - Die Kit-Tests waren im Produkt zuvor nicht vorhanden; die Gemeinsamkeiten/Unterschiede der Implementierungen wurden vor der Übernahme geprüft.
 
 ## Ergebnisse (Zwischenstand)
 - **Python:** 70 neue Tests bestehen (24 Publication/Policy + 46 Kalibrierung/Source-Copy/Benchmark). Gezielte Coverage: `policy.py` 100 % Line; `publication.py` 94,31 % Line (fehlend nur POSIX-Zweig Zeilen 84–89) und 40 Branches mit 1 Partial; `verify_members.py` 96,63 % Line (3 Partial-Branches); `calibration.py` 100 % Line/Branch; `calibration_sampling.py` 97,92 % Line (Branch 44->38 offen); `benchmark_calibration.py` 99,18 % Line (Branch 82->78 offen); `source_copy.py` 100 % Line/Branch. Die vollständige Python-Regression besteht: **334 Tests, 330 bestanden, 4 übersprungen, Exit 0, 397,93 s** ([Log](python-full.txt)). Die vollständige Cycle-1-Gesamtcoverage steht noch aus.
-- **Node:** **87/87 Tests bestehen**, Exit 0, 8.794,163 ms. Produktionsmodule: `bridge.mjs` 86,99/55,52/85,00 %; `import_windows.mjs` 97,22/82,93/100 %; `keymap.mjs` 100/84,44/100 %; `media_adapter.mjs` 100/74,36/93,33 %; `media_registry.mjs` 100/79,17/86,67 %; `player.mjs` 98,11/83,87/100 % (Zeile 51 offen); `range.mjs` 100/96,77/100 %; `request_ast.mjs` 100/96,49/100 %; `rpc_client.mjs` 97,48/88,36/81,82 % (Zeilen 115–117 offen). **Weiter ungemessen:** `main/index.mjs`, `preload/index.cjs`, Renderer und Skripte.
-- **Produktdefekte:** in Cycle 1 bislang keine gefunden. Befunde sind bisher Mess-/Prozess- und Strukturbeobachtungen (siehe [QA_CAMPAIGN.md](../../QA_CAMPAIGN.md)).
+- **Node:** **93/93 Tests bestehen**, Exit 0, 2.887,683 ms. Produktionsmodule: `bridge.mjs` 97,56/61,29/97,50 %; `import_windows.mjs` 100/92,11/100 %; `keymap.mjs` 100/84,44/100 %; `media_adapter.mjs` 100/74,36/93,33 %; `media_registry.mjs` 100/79,17/86,67 %; `player.mjs` 98,11/83,87/100 % (Zeile 51 offen); `range.mjs` 100/96,77/100 %; `request_ast.mjs` 100/95,61/100 %; `rpc_client.mjs` 97,48/88,36/81,82 % (Zeilen 115–117 offen). **Weiter ungemessen:** `main/index.mjs`, `preload/index.cjs`, Renderer und Skripte.
+- **B81 (Mittel, Quelllevel behoben):** `import.preview` mit mehr als 16 ausgewählten Ordnern scheiterte am echten RPC-Vertrag mit `SCHEMA_VIOLATION` (`file_limit`). Die Bridge aktiviert Ordnermodus-Paging jetzt nur für `import.commit`; 17 Ordner werden bei der Vorschau in 16+1 Pfade zerlegt. Regressionstest und Bestätigung mit echtem `rpc.json` bestehen. **Frischer Paket-/Installations-/E2E-Lauf für B81 steht aus.**
+- **Produktdefekte:** In Cycle 1 wurde B81 gefunden und im Quellstand behoben; weitere Produktdefekte bislang nicht. Mess-/Prozess- und Strukturbeobachtungen stehen in [QA_CAMPAIGN.md](../../QA_CAMPAIGN.md).
 - **Mess-/Prozess:** QA-01 (fehlende 5 Dateien) und QA-03 (nicht importierte lib-Dateien) geschlossen; QA-02 (unwired Node-Helfer) offen; QA-04 (D:-Speicherplatz) entschärft durch Verschieben der regenerierbaren npm-/uv-Caches nach `C:\Users\user\AppData\Local\FoleyQACaches\` (Inhalt erhalten). Der neue Runner validierte 39/39 Dateien in gezielten Läufen; die vollständige absolute Cycle-1-Gesamtcoverage steht wegen Laufzeit noch aus.
 
 ## Nächste Schritte
-1. Vollständige Cycle-1-Gesamtcoverage mit dem Runner (Laufzeit optimieren), Baseline-Delta dokumentieren.
-2. Verbleibende Python-Module nach Risiko schließen (u. a. `__main__`, `recovery`, `rendering`, `workers`, `requests`, `library`, `batch`, `delivery`, `export_managed`, `store`); Branch-Partials in `calibration_sampling.py`/`benchmark_calibration.py`.
-3. Node-Hauptmodule (`main/index.mjs`, `preload/index.cjs`) und verbleibende Branch-Lücken; danach Renderer-Coverage aufsetzen.
-4. 54 Alt-Ausschlüsse auditieren; Vertrags-, Flow- und Spezialmatrizen beginnen.
-5. Plan 1 erst nach gesättigter Coverage und zwei sauberen Zyklen abschließen; erst dann Plan 2 entwerfen.
+1. **B81 verifiziert ausrollen:** frischen Paket-/Installations-/E2E-Lauf auf neuem Ziel (wegen D:-Platzmangel ggf. auf C:) durchführen und Belege/Doku nachziehen.
+2. Vollständige Cycle-1-Gesamtcoverage mit dem Runner (Laufzeit optimieren), Baseline-Delta dokumentieren.
+3. Verbleibende Python-Module nach Risiko schließen (u. a. `__main__`, `recovery`, `rendering`, `workers`, `requests`, `library`, `batch`, `delivery`, `export_managed`, `store`); Branch-Partials in `calibration_sampling.py`/`benchmark_calibration.py`.
+4. Node-Hauptmodule (`main/index.mjs`, `preload/index.cjs`) und verbleibende Branch-Lücken; danach Renderer-Coverage aufsetzen.
+5. 54 Alt-Ausschlüsse auditieren; Vertrags-, Flow- und Spezialmatrizen beginnen.
+6. Plan 1 erst nach gesättigter Coverage und zwei sauberen Zyklen abschließen; erst dann Plan 2 entwerfen.
 
 ## Artefakte
-- [node-coverage.txt](node-coverage.txt) — Node-Gesamtprotokoll inkl. Coverage
+- [node-coverage.txt](node-coverage.txt) — Node-Gesamtprotokoll inkl. Coverage (93 Tests)
+- [node-bridge-tests.txt](node-bridge-tests.txt) — erweiterte Bridge-Tests inkl. B81-Regression
 - [python-new-tests.txt](python-new-tests.txt) — Python-Testprotokoll Publication/Policy (24 Tests)
 - [python-new-tests-coverage.txt](python-new-tests-coverage.txt) — gezielter Python-Coverage-Report Publication/Policy
 - [python-calibration-tests.txt](python-calibration-tests.txt) — Python-Testprotokoll Kalibrierung/Source-Copy/Benchmark (51 Tests inkl. Policy)

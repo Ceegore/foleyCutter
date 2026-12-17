@@ -2,562 +2,598 @@ TAP version 13
 # Subtest: channel name is stable
 ok 1 - channel name is stable
   ---
-  duration_ms: 64.6949
+  duration_ms: 3.3026
   type: 'test'
   ...
 # Subtest: unknown method rejected
 ok 2 - unknown method rejected
   ---
-  duration_ms: 145.8626
+  duration_ms: 63.8331
   type: 'test'
   ...
 # Subtest: choose create only succeeds on empty directory
 ok 3 - choose create only succeeds on empty directory
   ---
-  duration_ms: 105.7984
+  duration_ms: 25.3541
   type: 'test'
   ...
 # Subtest: create rejects non-empty directory
 ok 4 - create rejects non-empty directory
   ---
-  duration_ms: 455.093
+  duration_ms: 336.0055
   type: 'test'
   ...
 # Subtest: project.create resolves token to absolute root and clears tokens on open
 ok 5 - project.create resolves token to absolute root and clears tokens on open
   ---
-  duration_ms: 515.5073
+  duration_ms: 157.4484
   type: 'test'
   ...
 # Subtest: preview/start reuse: same target token, project switch revokes it
 ok 6 - preview/start reuse: same target token, project switch revokes it
   ---
-  duration_ms: 716.9798
+  duration_ms: 146.0314
   type: 'test'
   ...
 # Subtest: long-running export calls use the extended bounded timeout
 ok 7 - long-running export calls use the extended bounded timeout
   ---
-  duration_ms: 275.7629
+  duration_ms: 31.6021
   type: 'test'
   ...
 # Subtest: zip export sends target directory and zip_name separately
 ok 8 - zip export sends target directory and zip_name separately
   ---
-  duration_ms: 232.4569
+  duration_ms: 82.1076
   type: 'test'
   ...
 # Subtest: markdown is converted to the AST input for parse and commit
 ok 9 - markdown is converted to the AST input for parse and commit
   ---
-  duration_ms: 305.6788
+  duration_ms: 54.7158
   type: 'test'
   ...
 # Subtest: import.preview substitutes paths from token, refuses arbitrary path
 ok 10 - import.preview substitutes paths from token, refuses arbitrary path
   ---
-  duration_ms: 331.9756
+  duration_ms: 31.1207
+  type: 'test'
+  ...
+# Subtest: folder preview with more than 16 folders chunks without commit paging
+ok 11 - folder preview with more than 16 folders chunks without commit paging
+  ---
+  duration_ms: 50.605
   type: 'test'
   ...
 # Subtest: drop resolves trusted absolute paths only
-ok 11 - drop resolves trusted absolute paths only
+ok 12 - drop resolves trusted absolute paths only
   ---
-  duration_ms: 133.1791
+  duration_ms: 11.7666
   type: 'test'
   ...
 # Subtest: media URL: single flight, revoked on switch, rejects unknown fields
-ok 12 - media URL: single flight, revoked on switch, rejects unknown fields
+ok 13 - media URL: single flight, revoked on switch, rejects unknown fields
   ---
-  duration_ms: 280.4272
+  duration_ms: 24.1092
   type: 'test'
   ...
 # Subtest: media info mismatch (wrong artifact_id) rejected
-ok 13 - media info mismatch (wrong artifact_id) rejected
+ok 14 - media info mismatch (wrong artifact_id) rejected
   ---
-  duration_ms: 216.2756
+  duration_ms: 15.8903
   type: 'test'
   ...
 # Subtest: media info invalid descriptor (bad sha256) rejected
-ok 14 - media info invalid descriptor (bad sha256) rejected
+ok 15 - media info invalid descriptor (bad sha256) rejected
   ---
-  duration_ms: 147.9828
+  duration_ms: 13.2012
   type: 'test'
   ...
 # Subtest: media path outside opened project root rejected
-ok 15 - media path outside opened project root rejected
+ok 16 - media path outside opened project root rejected
   ---
-  duration_ms: 93.3015
+  duration_ms: 11.8829
   type: 'test'
   ...
 # Subtest: raw root rejected by schema gate (no path passthrough)
-ok 16 - raw root rejected by schema gate (no path passthrough)
+ok 17 - raw root rejected by schema gate (no path passthrough)
   ---
-  duration_ms: 322.6713
+  duration_ms: 9.4199
   type: 'test'
   ...
 # Subtest: schema failure is surfaced, not silently accepted
-ok 17 - schema failure is surfaced, not silently accepted
+ok 18 - schema failure is surfaced, not silently accepted
   ---
-  duration_ms: 140.4208
+  duration_ms: 15.0273
   type: 'test'
   ...
 # Subtest: no project: methods that need one are denied
-ok 18 - no project: methods that need one are denied
+ok 19 - no project: methods that need one are denied
   ---
-  duration_ms: 115.2662
+  duration_ms: 12.1164
   type: 'test'
   ...
 # Subtest: freeze blocks subsequent calls including media
-ok 19 - freeze blocks subsequent calls including media
+ok 20 - freeze blocks subsequent calls including media
   ---
-  duration_ms: 131.5361
+  duration_ms: 7.8259
   type: 'test'
   ...
 # Subtest: real registry: media.url + handleMedia 206 partial content and revoke on project.close
-ok 20 - real registry: media.url + handleMedia 206 partial content and revoke on project.close
+ok 21 - real registry: media.url + handleMedia 206 partial content and revoke on project.close
   ---
-  duration_ms: 551.5523
+  duration_ms: 171.776
+  type: 'test'
+  ...
+# Subtest: os.choose selects a folder and rejects unknown kinds
+ok 22 - os.choose selects a folder and rejects unknown kinds
+  ---
+  duration_ms: 17.6916
+  type: 'test'
+  ...
+# Subtest: markdown parse errors map to stable bridge codes
+ok 23 - markdown parse errors map to stable bridge codes
+  ---
+  duration_ms: 27.7051
+  type: 'test'
+  ...
+# Subtest: export.verify/status rewrite target and work tokens
+ok 24 - export.verify/status rewrite target and work tokens
+  ---
+  duration_ms: 20.9559
+  type: 'test'
+  ...
+# Subtest: media registry errors map to stable bridge codes
+ok 25 - media registry errors map to stable bridge codes
+  ---
+  duration_ms: 25.1846
+  type: 'test'
+  ...
+# Subtest: resetRenderer revokes tokens and media but keeps the open project
+ok 26 - resetRenderer revokes tokens and media but keeps the open project
+  ---
+  duration_ms: 15.2513
   type: 'test'
   ...
 # Subtest: files import.commit chunked by 16 with stable deterministic tokens
-ok 21 - files import.commit chunked by 16 with stable deterministic tokens
+ok 27 - files import.commit chunked by 16 with stable deterministic tokens
   ---
-  duration_ms: 20.0077
+  duration_ms: 12.4054
   type: 'test'
   ...
 # Subtest: files import.preview chunked by 16 and returns aggregate
-ok 22 - files import.preview chunked by 16 and returns aggregate
+ok 28 - files import.preview chunked by 16 and returns aggregate
   ---
-  duration_ms: 1.1183
+  duration_ms: 0.7087
   type: 'test'
   ...
 # Subtest: too many file paths rejected with TOO_MANY_PATHS
-ok 23 - too many file paths rejected with TOO_MANY_PATHS
+ok 29 - too many file paths rejected with TOO_MANY_PATHS
   ---
-  duration_ms: 8.2847
+  duration_ms: 2.1065
   type: 'test'
   ...
 # Subtest: folder paging: first call carries file_limit/file_offset, later carries listing_id
-ok 24 - folder paging: first call carries file_limit/file_offset, later carries listing_id
+ok 30 - folder paging: first call carries file_limit/file_offset, later carries listing_id
   ---
-  duration_ms: 0.9954
+  duration_ms: 4.3343
   type: 'test'
   ...
 # Subtest: folder empty enumeration (file_total 0) returns immediately
-ok 25 - folder empty enumeration (file_total 0) returns immediately
+ok 31 - folder empty enumeration (file_total 0) returns immediately
   ---
-  duration_ms: 1.8547
+  duration_ms: 2.0135
   type: 'test'
   ...
 # Subtest: folder missing listing_id => BAD_RESULT on first page
-ok 26 - folder missing listing_id => BAD_RESULT on first page
+ok 32 - folder missing listing_id => BAD_RESULT on first page
   ---
-  duration_ms: 1.1922
+  duration_ms: 1.941
   type: 'test'
   ...
 # Subtest: folder changed listing_id => IMPORT_PARTIAL
-ok 27 - folder changed listing_id => IMPORT_PARTIAL
+ok 33 - folder changed listing_id => IMPORT_PARTIAL
   ---
-  duration_ms: 1.4559
+  duration_ms: 1.1916
   type: 'test'
   ...
 # Subtest: missing mutation_token on files => BAD_PARAMS from validator
-ok 28 - missing mutation_token on files => BAD_PARAMS from validator
+ok 34 - missing mutation_token on files => BAD_PARAMS from validator
   ---
-  duration_ms: 0.5762
+  duration_ms: 0.4921
   type: 'test'
   ...
 # Subtest: late RPC failure => IMPORT_PARTIAL
-ok 29 - late RPC failure => IMPORT_PARTIAL
+ok 35 - late RPC failure => IMPORT_PARTIAL
   ---
-  duration_ms: 131.49
+  duration_ms: 0.6887
   type: 'test'
   ...
 # Subtest: first page timeout => STATUS_UNKNOWN
-ok 30 - first page timeout => STATUS_UNKNOWN
+ok 36 - first page timeout => STATUS_UNKNOWN
   ---
-  duration_ms: 0.8736
+  duration_ms: 0.6635
   type: 'test'
   ...
 # Subtest: guard is called before and after each RPC and its error propagates
-ok 31 - guard is called before and after each RPC and its error propagates
+ok 37 - guard is called before and after each RPC and its error propagates
   ---
-  duration_ms: 8.4747
+  duration_ms: 1.7658
   type: 'test'
   ...
 # Subtest: results are aggregated and no internal fields leak into params
-ok 32 - results are aggregated and no internal fields leak into params
+ok 38 - results are aggregated and no internal fields leak into params
   ---
-  duration_ms: 3.9514
+  duration_ms: 0.6726
   type: 'test'
   ...
 # Subtest: real bytes via GET, Range and HEAD
-ok 33 - real bytes via GET, Range and HEAD
+ok 39 - real bytes via GET, Range and HEAD
   ---
-  duration_ms: 1999.4796
+  duration_ms: 521.583
   type: 'test'
   ...
 # Subtest: reject URL tricks, unauthorized methods, revocation
-ok 34 - reject URL tricks, unauthorized methods, revocation
+ok 40 - reject URL tricks, unauthorized methods, revocation
   ---
-  duration_ms: 316.1332
+  duration_ms: 283.0226
   type: 'test'
   ...
 # Subtest: reject incorrect hash and changed file
-ok 35 - reject incorrect hash and changed file
+ok 41 - reject incorrect hash and changed file
   ---
-  duration_ms: 43.2132
+  duration_ms: 128.6009
   type: 'test'
   ...
 # Subtest: reject traversal and external files
-ok 36 - reject traversal and external files
+ok 42 - reject traversal and external files
   ---
-  duration_ms: 333.1572
+  duration_ms: 88.3446
   type: 'test'
   ...
 # Subtest: reject symlink if OS supports it
-ok 37 - reject symlink if OS supports it
+ok 43 - reject symlink if OS supports it
   ---
-  duration_ms: 390.1195
+  duration_ms: 46.8635
   type: 'test'
   ...
 # Subtest: expiry and bounded capability registry
-ok 38 - expiry and bounded capability registry
+ok 44 - expiry and bounded capability registry
   ---
-  duration_ms: 473.0276
+  duration_ms: 24.716
   type: 'test'
   ...
 # Subtest: sequence uses frozen order
-ok 39 - sequence uses frozen order
+ok 45 - sequence uses frozen order
   ---
-  duration_ms: 89.1032
+  duration_ms: 7.5148
   type: 'test'
   ...
 # Subtest: all failed loop terminates
-ok 40 - all failed loop terminates
+ok 46 - all failed loop terminates
   ---
-  duration_ms: 9.6782
+  duration_ms: 0.7225
   type: 'test'
   ...
 # Subtest: late old completion cannot advance new playback
-ok 41 - late old completion cannot advance new playback
+ok 47 - late old completion cannot advance new playback
   ---
-  duration_ms: 0.9348
+  duration_ms: 0.7578
   type: 'test'
   ...
 # Subtest: loop stops between rounds
-ok 42 - loop stops between rounds
+ok 48 - loop stops between rounds
   ---
-  duration_ms: 13.3913
+  duration_ms: 9.7004
   type: 'test'
   ...
 # Subtest: stop in state callback does not start clip
-ok 43 - stop in state callback does not start clip
+ok 49 - stop in state callback does not start clip
   ---
-  duration_ms: 2.0778
+  duration_ms: 32.0683
   type: 'test'
   ...
 # Subtest: closed
-ok 44 - closed
+ok 50 - closed
   ---
-  duration_ms: 16.9648
+  duration_ms: 5.3369
   type: 'test'
   ...
 # Subtest: suffix
-ok 45 - suffix
+ok 51 - suffix
   ---
-  duration_ms: 0.8305
+  duration_ms: 0.5631
   type: 'test'
   ...
 # Subtest: open and clamp
-ok 46 - open and clamp
+ok 52 - open and clamp
   ---
-  duration_ms: 0.259
+  duration_ms: 0.5651
   type: 'test'
   ...
 # Subtest: invalid
-ok 47 - invalid
+ok 53 - invalid
   ---
-  duration_ms: 0.2697
+  duration_ms: 0.3282
   type: 'test'
   ...
 # Subtest: empty
-ok 48 - empty
+ok 54 - empty
   ---
-  duration_ms: 0.2835
+  duration_ms: 0.2189
   type: 'test'
   ...
 # Subtest: table aliases, optional values and source list
-ok 49 - table aliases, optional values and source list
+ok 55 - table aliases, optional values and source list
   ---
-  duration_ms: 14.2748
+  duration_ms: 4.9632
   type: 'test'
   ...
 # Subtest: table header aliases are trimmed and case-insensitive
-ok 50 - table header aliases are trimmed and case-insensitive
+ok 56 - table header aliases are trimmed and case-insensitive
   ---
-  duration_ms: 0.5193
+  duration_ms: 0.5029
   type: 'test'
   ...
 # Subtest: scoped heading, bold inline code and list fields
-ok 51 - scoped heading, bold inline code and list fields
+ok 57 - scoped heading, bold inline code and list fields
   ---
-  duration_ms: 1.4192
+  duration_ms: 1.1643
   type: 'test'
   ...
 # Subtest: real remark heading, list and ignored prose
-ok 52 - real remark heading, list and ignored prose
+ok 58 - real remark heading, list and ignored prose
   ---
-  duration_ms: 165.242
+  duration_ms: 34.3212
   type: 'test'
   ...
 # Subtest: real remark table and request scope
-ok 53 - real remark table and request scope
+ok 59 - real remark table and request scope
   ---
-  duration_ms: 19.2728
+  duration_ms: 9.7524
   type: 'test'
   ...
 # Subtest: ambiguous fields rejected but identical values deduplicate
-ok 54 - ambiguous fields rejected but identical values deduplicate
+ok 60 - ambiguous fields rejected but identical values deduplicate
   ---
-  duration_ms: 2.0493
+  duration_ms: 1.5495
   type: 'test'
   ...
 # Subtest: optional, empty, null, boolean and invalid values
-ok 55 - optional, empty, null, boolean and invalid values
+ok 61 - optional, empty, null, boolean and invalid values
   ---
-  duration_ms: 1.2467
+  duration_ms: 0.9135
   type: 'test'
   ...
 # Subtest: two heading requests and field lists
-ok 56 - two heading requests and field lists
+ok 62 - two heading requests and field lists
   ---
-  duration_ms: 0.4699
+  duration_ms: 0.9269
   type: 'test'
   ...
 # Subtest: invalid heading IDs and unsupported headings
-ok 57 - invalid heading IDs and unsupported headings
+ok 63 - invalid heading IDs and unsupported headings
   ---
-  duration_ms: 0.9997
+  duration_ms: 0.6625
   type: 'test'
   ...
 # Subtest: unknown table headers cannot silently disappear
-ok 58 - unknown table headers cannot silently disappear
+ok 64 - unknown table headers cannot silently disappear
   ---
-  duration_ms: 2.4893
+  duration_ms: 1.335
   type: 'test'
   ...
 # Subtest: table without ID and ragged table rows
-ok 59 - table without ID and ragged table rows
+ok 65 - table without ID and ragged table rows
   ---
-  duration_ms: 1.2546
+  duration_ms: 0.7491
   type: 'test'
   ...
 # Subtest: table header with unsupported inline is skipped with warning
-ok 60 - table header with unsupported inline is skipped with warning
+ok 66 - table header with unsupported inline is skipped with warning
   ---
-  duration_ms: 2.6226
+  duration_ms: 0.6213
   type: 'test'
   ...
 # Subtest: links are not resolved as filename text
-ok 61 - links are not resolved as filename text
+ok 67 - links are not resolved as filename text
   ---
-  duration_ms: 0.677
+  duration_ms: 3.4842
   type: 'test'
   ...
 # Subtest: field context supports break, emphasis and inline code
-ok 62 - field context supports break, emphasis and inline code
+ok 68 - field context supports break, emphasis and inline code
   ---
-  duration_ms: 0.5359
+  duration_ms: 0.3436
   type: 'test'
   ...
 # Subtest: unknown section content and field lists
-ok 63 - unknown section content and field lists
+ok 69 - unknown section content and field lists
   ---
-  duration_ms: 2.0535
+  duration_ms: 0.5342
   type: 'test'
   ...
 # Subtest: example fences and HTML ignored, explicit raw JSON block preserved
-ok 64 - example fences and HTML ignored, explicit raw JSON block preserved
+ok 70 - example fences and HTML ignored, explicit raw JSON block preserved
   ---
-  duration_ms: 0.5996
+  duration_ms: 0.6354
   type: 'test'
   ...
 # Subtest: real remark fenced JSON is preserved only with explicit index
-ok 65 - real remark fenced JSON is preserved only with explicit index
+ok 71 - real remark fenced JSON is preserved only with explicit index
   ---
-  duration_ms: 5.4076
+  duration_ms: 2.2893
   type: 'test'
   ...
 # Subtest: json block option validates index and node shape
-ok 66 - json block option validates index and node shape
+ok 72 - json block option validates index and node shape
   ---
-  duration_ms: 1.91
+  duration_ms: 0.7754
   type: 'test'
   ...
 # Subtest: no inferred requests from prose
-ok 67 - no inferred requests from prose
+ok 73 - no inferred requests from prose
   ---
-  duration_ms: 0.7302
+  duration_ms: 0.4787
   type: 'test'
   ...
 # Subtest: invalid root and child nodes
-ok 68 - invalid root and child nodes
+ok 74 - invalid root and child nodes
   ---
-  duration_ms: 1.706
+  duration_ms: 0.4814
   type: 'test'
   ...
 # Subtest: AST depth and node-count limits
-ok 69 - AST depth and node-count limits
+ok 75 - AST depth and node-count limits
   ---
-  duration_ms: 184.8888
+  duration_ms: 237.2851
   type: 'test'
   ...
 # Subtest: request count limit
-ok 70 - request count limit
+ok 76 - request count limit
   ---
-  duration_ms: 44.6187
+  duration_ms: 26.0723
   type: 'test'
   ...
 # Subtest: all alias families convert and warnings are deduplicated
-ok 71 - all alias families convert and warnings are deduplicated
+ok 77 - all alias families convert and warnings are deduplicated
   ---
-  duration_ms: 1.097
+  duration_ms: 0.6459
   type: 'test'
   ...
 # Subtest: strict JSON: nested duplicates, unsafe numbers, surrogate, invalid syntax
-ok 72 - strict JSON: nested duplicates, unsafe numbers, surrogate, invalid syntax
+ok 78 - strict JSON: nested duplicates, unsafe numbers, surrogate, invalid syntax
   ---
-  duration_ms: 14.8671
+  duration_ms: 7.7351
   type: 'test'
   ...
 # Subtest: persistent correlated requests and remote errors
-ok 73 - persistent correlated requests and remote errors
+ok 79 - persistent correlated requests and remote errors
   ---
-  duration_ms: 1541.0373
+  duration_ms: 709.5656
   type: 'test'
   ...
 # Subtest: timeout uncertain, late reply ignored, no retry
-ok 74 - timeout uncertain, late reply ignored, no retry
+ok 80 - timeout uncertain, late reply ignored, no retry
   ---
-  duration_ms: 913.8655
+  duration_ms: 325.3509
   type: 'test'
   ...
 # Subtest: bounded pending and invalid request before write
-ok 75 - bounded pending and invalid request before write
+ok 81 - bounded pending and invalid request before write
   ---
-  duration_ms: 902.4715
+  duration_ms: 436.1628
   type: 'test'
   ...
 # Subtest: crash rejects all pending and prevents further calls
-ok 76 - crash rejects all pending and prevents further calls
+ok 82 - crash rejects all pending and prevents further calls
   ---
-  duration_ms: 663.257
+  duration_ms: 232.5899
   type: 'test'
   ...
 # Subtest: malformed frame fails session
-ok 77 - malformed frame fails session
+ok 83 - malformed frame fails session
   ---
-  duration_ms: 634.6972
+  duration_ms: 200.644
   type: 'test'
   ...
 # Subtest: oversized frame fails session
-ok 78 - oversized frame fails session
+ok 84 - oversized frame fails session
   ---
-  duration_ms: 656.1105
+  duration_ms: 163.4159
   type: 'test'
   ...
 # Subtest: invalid configuration and request values are rejected locally
-ok 79 - invalid configuration and request values are rejected locally
+ok 85 - invalid configuration and request values are rejected locally
   ---
-  duration_ms: 630.6212
+  duration_ms: 142.1886
   type: 'test'
   ...
 # Subtest: adapter resolves only on ended; pause and resume
-ok 80 - adapter resolves only on ended; pause and resume
+ok 86 - adapter resolves only on ended; pause and resume
   ---
-  duration_ms: 44.985
+  duration_ms: 8.9201
   type: 'test'
   ...
 # Subtest: abort during URL resolution never creates audio
-ok 81 - abort during URL resolution never creates audio
+ok 87 - abort during URL resolution never creates audio
   ---
-  duration_ms: 13.9972
+  duration_ms: 30.1136
   type: 'test'
   ...
 # Subtest: late event cannot resolve replacement
-ok 82 - late event cannot resolve replacement
+ok 88 - late event cannot resolve replacement
   ---
-  duration_ms: 2.0886
+  duration_ms: 4.1583
   type: 'test'
   ...
 # Subtest: startup timeout and media error release resource
-ok 83 - startup timeout and media error release resource
+ok 89 - startup timeout and media error release resource
   ---
-  duration_ms: 38.0801
+  duration_ms: 27.0684
   type: 'test'
   ...
 # Subtest: play rejection is error, never counted as completed
-ok 84 - play rejection is error, never counted as completed
+ok 90 - play rejection is error, never counted as completed
   ---
-  duration_ms: 1.1747
+  duration_ms: 0.8519
   type: 'test'
   ...
 # Subtest: sequence uses one live element, stop aborts current
-ok 85 - sequence uses one live element, stop aborts current
+ok 91 - sequence uses one live element, stop aborts current
   ---
-  duration_ms: 12.2095
+  duration_ms: 3.369
   type: 'test'
   ...
 # Subtest: keymap context conflict and reserved keys
-ok 86 - keymap context conflict and reserved keys
+ok 92 - keymap context conflict and reserved keys
   ---
-  duration_ms: 1.4669
+  duration_ms: 2.0967
   type: 'test'
   ...
 # Subtest: keymap exact modifiers and no edit/repeat/IME/dialog interception
-ok 87 - keymap exact modifiers and no edit/repeat/IME/dialog interception
+ok 93 - keymap exact modifiers and no edit/repeat/IME/dialog interception
   ---
-  duration_ms: 1.2203
+  duration_ms: 1.9295
   type: 'test'
   ...
-1..87
-# tests 87
+1..93
+# tests 93
 # suites 0
-# pass 87
+# pass 93
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 8794.163
+# duration_ms 2887.6831
 # start of coverage report
-# ------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# ------------------------------------------------------------------------------------------------
 # file                        | line % | branch % | funcs % | uncovered lines
-# ------------------------------------------------------------------------------------------------------------------------------------------------------------------
-# apps                        |        |          |         | 
-#  desktop                    |        |          |         | 
-#   main                      |        |          |         | 
-#    bridge.mjs               |  86.99 |    55.52 |   85.00 | 59-68 218-220 237-238 289-300 309 369-377 397-398 400-403 406 408-416 424-428 482-484 518-520 542-551
-#    lib                      |        |          |         | 
-#     import_windows.mjs      |  97.22 |    82.93 |  100.00 | 44-45
-#     keymap.mjs              | 100.00 |    84.44 |  100.00 | 
-#     media_adapter.mjs       | 100.00 |    74.36 |   93.33 | 
-#     media_registry.mjs      | 100.00 |    79.17 |   86.67 | 
+# ------------------------------------------------------------------------------------------------
+# apps                        |        |          |         |
+#  desktop                    |        |          |         |
+#   main                      |        |          |         |
+#    bridge.mjs               |  97.56 |    61.29 |   97.50 | 237-238 309 428-432 486-488 522-524
+#    lib                      |        |          |         |
+#     import_windows.mjs      | 100.00 |    92.11 |  100.00 |
+#     keymap.mjs              | 100.00 |    84.44 |  100.00 |
+#     media_adapter.mjs       | 100.00 |    74.36 |   93.33 |
+#     media_registry.mjs      | 100.00 |    79.17 |   86.67 |
 #     player.mjs              |  98.11 |    83.87 |  100.00 | 51
-#     range.mjs               | 100.00 |    96.77 |  100.00 | 
-#     request_ast.mjs         | 100.00 |    96.49 |  100.00 | 
+#     range.mjs               | 100.00 |    96.77 |  100.00 |
+#     request_ast.mjs         | 100.00 |    95.61 |  100.00 |
 #     rpc_client.mjs          |  97.48 |    88.36 |   81.82 | 115-117
-#   tests                     |        |          |         | 
-#    bridge.test.mjs          | 100.00 |    85.93 |   93.83 | 
+#   tests                     |        |          |         |
+#    bridge.test.mjs          | 100.00 |    87.86 |   90.52 |
 #    import_windows.test.mjs  |  99.59 |    96.72 |   94.55 | 185
-#    media_registry.test.mjs  | 100.00 |    91.67 |  100.00 | 
-#    player.test.mjs          | 100.00 |   100.00 |   91.67 | 
-#    range.test.mjs           | 100.00 |   100.00 |  100.00 | 
-#    request_ast.test.mjs     | 100.00 |   100.00 |  100.00 | 
-#    rpc_client.test.mjs      | 100.00 |   100.00 |  100.00 | 
+#    media_registry.test.mjs  | 100.00 |    91.67 |  100.00 |
+#    player.test.mjs          | 100.00 |   100.00 |   91.67 |
+#    range.test.mjs           | 100.00 |   100.00 |  100.00 |
+#    request_ast.test.mjs     | 100.00 |   100.00 |  100.00 |
+#    rpc_client.test.mjs      | 100.00 |   100.00 |  100.00 |
 #    rpc_fixture.mjs          |  80.33 |    71.43 |  100.00 | 31-33 36-38 43-45 47-49
-#    ui_helpers.test.mjs      | 100.00 |   100.00 |  100.00 | 
-# ------------------------------------------------------------------------------------------------------------------------------------------------------------------
-# all files                   |  95.62 |    80.87 |   94.12 | 
-# ------------------------------------------------------------------------------------------------------------------------------------------------------------------
+#    ui_helpers.test.mjs      | 100.00 |   100.00 |  100.00 |
+# ------------------------------------------------------------------------------------------------
+# all files                   |  98.62 |    82.20 |   94.36 |
+# ------------------------------------------------------------------------------------------------
 # end of coverage report

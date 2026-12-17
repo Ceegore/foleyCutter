@@ -25,7 +25,7 @@ function fakeContract(){
     'project.create':{params:obj({root:{type:'string'},name:{type:'string'}},['root']),result:obj({project_id:{type:'string'},name:{type:'string'}},[ 'project_id','name'])},
     'project.open':{params:obj({root:{type:'string'}},['root']),result:obj({project_id:{type:'string'},name:{type:'string'}},['project_id','name'])},
     'project.close':{params:obj({}),result:obj({})},
-    'import.preview':{params:obj({paths:{type:'array',minItems:1,items:{type:'string'}},recurse:{type:'boolean'},copy_mode:{enum:['copy','reference']}},[ 'paths']),result:obj({sources:{type:'array',items:obj({source_id:{type:'string'}},['source_id'])}},[ 'sources'])},
+    'import.preview':{params:obj({paths:{type:'array',minItems:1,items:{type:'string'}},recurse:{type:'boolean'}},[ 'paths']),result:obj({items:{type:'array',items:obj({basename:{type:'string'},size_bytes:{type:'integer'}},['basename','size_bytes'])},errors:{type:'array'}},[ 'items','errors'])},
     'import.commit':{params:obj({paths:{type:'array',minItems:1,items:{type:'string'}},copy_mode:{enum:['copy']},recurse:{type:'boolean'},mutation_token:{type:'string'}},[ 'paths','copy_mode','recurse','mutation_token']),result:obj({items:{type:'array'},errors:{type:'array'}},[ 'items','errors'])},
     'tracks.list':{params:obj({}),result:obj({items:{type:'array'}},[ 'items'])},
     'editor.commit':{params:obj({assignment_id:{type:'string'},track_id:{type:'string'},start_frame:{type:'integer'},end_frame_exclusive:{type:'integer'},mutation_token:{type:'string'}},[ 'assignment_id','track_id','start_frame','end_frame_exclusive','mutation_token']),result:obj({candidate_id:{type:'string'}},['candidate_id'])},
@@ -35,6 +35,9 @@ function fakeContract(){
     'export.start':{params:obj({candidate_ids:{type:'array',minItems:1,items:{type:'string'}},target:{type:'string'},kind:{enum:['folder','zip']},mode:{enum:['full','delta']},zip_name:{type:'string'},preview_hash:{type:'string'},mutation_token:{type:'string'}},[ 'candidate_ids','target','kind','mode','preview_hash','mutation_token']),result:obj({run_id:{type:'string'},count:{type:'integer'},verified:{type:'boolean'},name:{type:'string'}},[ 'run_id','count','verified','name'])},
     'request.parse':{params:obj({},[],true),result:obj({},[],true)},
     'request.commit':{params:obj({},[],true),result:obj({},[],true)},
+    'export.verify':{params:obj({},[],true),result:obj({},[],true)},
+    'export.status':{params:obj({},[],true),result:obj({},[],true)},
+    'export.recover':{params:obj({},[],true),result:obj({},[],true)},
   };
 }
 
@@ -61,7 +64,7 @@ function makeBridge(ws,opts={}){
       case 'project.create':return {project_id:'p-1',name:'demo'};
       case 'project.open':return {project_id:'p-1',name:'demo'};
       case 'project.close':return {};
-      case 'import.preview':return {sources:[{source_id:'s-1'}]};
+      case 'import.preview':return {items:params.paths.map(p=>({basename:String(p).split(/[\\/]/).pop(),size_bytes:1})),errors:[]};
       case 'import.commit':return {items:[{assignment_id:'a-1',track_id:'t-1',artifact_id:'art-1',frames:10,rate:48000,basename:'take1',source_id:'s-1',channels:2}],errors:[]};
       case 'tracks.list':return {items:[]};
       case 'editor.commit':return {candidate_id:'c-1'};
@@ -69,6 +72,9 @@ function makeBridge(ws,opts={}){
       case 'media.info':return opts.mediaInfo||{artifact_id:'art-1',path:ws.file1,sha256:'a'.repeat(64)};
       case 'export.preview':return {preview_hash:'ph',count:1,items:[],blocked:[]};
       case 'export.start':return {run_id:'run-1',count:1,verified:true,name:'out'};
+      case 'export.verify':
+      case 'export.status':return {ok:true};
+      case 'export.recover':return {ok:true};
       case 'request.parse':return {source:'json',catalog_hash:'a'.repeat(64),rows:[],warnings:[]};
       case 'request.commit':return {catalog_hash:'a'.repeat(64),changed:[]};
       default:{const e=new Error('MOCK_MISSING');e.code='MOCK_MISSING';throw e;}
@@ -119,8 +125,10 @@ function makeBridge(ws,opts={}){
     engineRoot:'/engine',repoRoot:'/repo',uiRoot:'/ui',
   };
   if(!opts.useRealRegistry)bridgeOpts.registry=fakeRegistry;
+  if(opts.registry)bridgeOpts.registry=opts.registry;
   // Real registry: main injects createRegistry(root); the bridge picks the project root.
   if(opts.useRealRegistry)bridgeOpts.createRegistry=root=>createMediaRegistry({root});
+  if(opts.createRegistry)bridgeOpts.createRegistry=opts.createRegistry;
   const bridge=createBridge(bridgeOpts);
   return {bridge,tokens,calls,registered,revoked,sink,validate};
 }
@@ -232,13 +240,37 @@ test('import.preview substitutes paths from token, refuses arbitrary path',async
   await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
   const picked=await bridge.dispatch({method:'os.choose',kind:'files'});
   assert.equal(picked.names.length,1);
-  const out=await bridge.dispatch({method:'import.preview',params:{path_token:picked.token,recurse:false,copy_mode:'copy'}});
-  assert.ok(out.sources);
+  const out=await bridge.dispatch({method:'import.preview',params:{path_token:picked.token,recurse:false}});
+  assert.equal(out.items.length,1);
+  assert.deepEqual(out.errors,[]);
   const sent=calls.find(c=>c.method==='import.preview').params;
   assert.ok(Array.isArray(sent.paths)&&sent.paths.length===1);
   assert.ok(!Object.hasOwn(sent,'path_token'));
   await assert.rejects(()=>bridge.dispatch({method:'import.preview',params:{paths:[ws.file2],recurse:false}}),e=>e.code==='PARAMS_FORBIDDEN'||e.code==='BAD_PARAMS');
   assert.ok(tokens.size()>=1);
+});
+
+test('folder preview with more than 16 folders chunks without commit paging',async()=>{
+  const ws=await makeWorkspace();const {bridge,calls,sink}=makeBridge(ws);
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const dirs=[];
+  for(let i=0;i<17;i++){const dir=join(ws.root,`bulk-folder-${i}`);await mkdir(dir);dirs.push(dir);}
+  sink.queue['folder']=dirs;
+  const picked=await bridge.dispatch({method:'os.choose',kind:'folder'});
+  assert.equal(picked.names.length,17);
+  const out=await bridge.dispatch({method:'import.preview',params:{
+    path_token:picked.token,kind:'folder',recurse:true}});
+  assert.equal(out.items.length,17);
+  assert.deepEqual(out.errors,[]);
+  const previewCalls=calls.filter(c=>c.method==='import.preview');
+  assert.equal(previewCalls.length,2);
+  assert.deepEqual(previewCalls.map(c=>c.params.paths.length),[16,1]);
+  for(const c of previewCalls){
+    assert.equal(Object.hasOwn(c.params,'file_limit'),false);
+    assert.equal(Object.hasOwn(c.params,'file_offset'),false);
+    assert.equal(Object.hasOwn(c.params,'listing_id'),false);
+  }
 });
 
 test('drop resolves trusted absolute paths only',async()=>{
@@ -351,4 +383,95 @@ test('real registry: media.url + handleMedia 206 partial content and revoke on p
   const after=await bridge.handleMedia(new Request(url,{headers:{range:'bytes=0-3'}}));
   assert.equal(after.status,404);
   bridge.close();
+});
+
+test('os.choose selects a folder and rejects unknown kinds',async()=>{
+  const ws=await makeWorkspace();const {bridge,tokens}=makeBridge(ws);
+  const folder=await bridge.dispatch({method:'os.choose',kind:'folder'});
+  assert.match(folder.token,/^[a-f0-9]{64}$/);
+  assert.equal(folder.names.length,1);
+  assert.ok(tokens.resolve('folder',folder.token).paths.includes(ws.root));
+  await assert.rejects(()=>bridge.dispatch({method:'os.choose',kind:'bogus'}),
+    e=>e.code==='DIALOG_KIND');
+});
+
+test('markdown parse errors map to stable bridge codes',async()=>{
+  const ws=await makeWorkspace();const {bridge}=makeBridge(ws);
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const parse=markdown=>bridge.dispatch({method:'request.parse',params:{markdown}});
+  await assert.rejects(()=>parse('# Request: R\n\nFilename: [x](https://example.invalid)'),
+    e=>e.code==='UNSUPPORTED_INLINE');
+  await assert.rejects(()=>parse('plain prose'),e=>e.code==='NO_SUPPORTED_REQUESTS');
+  await assert.rejects(()=>parse(''),e=>e.code==='BAD_PARAMS');
+  await assert.rejects(()=>parse('x'.repeat(900*1024+1)),e=>e.code==='MARKDOWN_TOO_LARGE');
+});
+
+test('export.verify/status rewrite target and work tokens',async()=>{
+  const ws=await makeWorkspace();const {bridge,calls,sink}=makeBridge(ws);
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const target=await bridge.dispatch({method:'os.choose',kind:'target'});
+  sink.queue['target']=ws.emptyDir;
+  const work=await bridge.dispatch({method:'os.choose',kind:'target'});
+  await bridge.dispatch({method:'export.verify',params:{target_token:target.token,kind:'folder'}});
+  let sent=calls.filter(c=>c.method==='export.verify').pop().params;
+  assert.equal(sent.path,ws.realTarget);
+  assert.ok(!Object.hasOwn(sent,'target'));
+  assert.ok(!Object.hasOwn(sent,'kind'));
+  await bridge.dispatch({method:'export.verify',params:{
+    target_token:target.token,kind:'zip',zip_name:'out.zip'}});
+  sent=calls.filter(c=>c.method==='export.verify').pop().params;
+  assert.equal(sent.path,join(ws.realTarget,'out.zip'));
+  await bridge.dispatch({method:'export.status',params:{
+    target_token:target.token,work_token:work.token,kind:'folder'}});
+  sent=calls.filter(c=>c.method==='export.status').pop().params;
+  assert.equal(sent.target,ws.realTarget);
+  assert.equal(sent.work_root,ws.emptyDir);
+  assert.ok(!Object.hasOwn(sent,'target_token'));
+  assert.ok(!Object.hasOwn(sent,'work_token'));
+});
+
+test('media registry errors map to stable bridge codes',async()=>{
+  const ws=await makeWorkspace();
+  const mediaInfo={artifact_id:'art-1',path:'',sha256:''};
+  let thrown='MEDIA_HASH_MISMATCH';
+  const custom={register(){const e=new Error(thrown);e.code=thrown;throw e;},
+    revoke(){},clear(){},async handle(){return new Response(null,{status:404});}};
+  const {bridge}=makeBridge(ws,{registry:custom,mediaInfo});
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const path=join(ws.emptyDir,'clip.wav');
+  await writeFile(path,Buffer.from('RIFF....WAVE'));
+  mediaInfo.path=await realpath(path);
+  mediaInfo.sha256='b'.repeat(64);
+  for(const [message,code] of [
+    ['UNSAFE_MEDIA_PATH','MEDIA_PATH_REJECTED'],['UNSAFE_MEDIA_FILE','MEDIA_PATH_REJECTED'],
+    ['BAD_MEDIA_DESCRIPTOR','BAD_RESULT'],['MEDIA_HASH_MISMATCH','MEDIA_CHANGED'],
+    ['MEDIA_CHANGED','MEDIA_CHANGED'],['MEDIA_CHANGED_OR_LIMIT','MEDIA_CHANGED'],
+    ['MEDIA_TOKEN_LIMIT','MEDIA_BUSY'],['BAD_REGISTRY_CONFIG','MEDIA_REJECTED'],
+    ['BAD_ROOT','MEDIA_REJECTED'],['SOMETHING_ELSE','MEDIA_REJECTED'],
+  ]){
+    thrown=message;
+    await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),
+      e=>e.code===code,message);
+  }
+});
+
+test('resetRenderer revokes tokens and media but keeps the open project',async()=>{
+  const ws=await makeWorkspace();let clears=0;
+  const custom={async register(){return {token:'a'.repeat(64)}},revoke(){},
+    clear(){clears++;},async handle(){return new Response(null,{status:404});}};
+  const {bridge,tokens}=makeBridge(ws,{registry:custom});
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const target=await bridge.dispatch({method:'os.choose',kind:'target'});
+  await bridge.ensureRegistry();
+  bridge.resetRenderer();
+  assert.equal(tokens.size(),0);
+  assert.equal(clears,1);
+  assert.equal(bridge.projectId(),'p-1');
+  assert.throws(()=>tokens.resolve('target',target.token),e=>e.code==='BAD_TOKEN');
+  const out=await bridge.dispatch({method:'tracks.list',params:{}});
+  assert.deepEqual(out,{items:[]});
 });

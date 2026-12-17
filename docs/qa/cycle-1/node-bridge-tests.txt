@@ -1,0 +1,166 @@
+TAP version 13
+# Subtest: channel name is stable
+ok 1 - channel name is stable
+  ---
+  duration_ms: 2.7952
+  type: 'test'
+  ...
+# Subtest: unknown method rejected
+ok 2 - unknown method rejected
+  ---
+  duration_ms: 25.5234
+  type: 'test'
+  ...
+# Subtest: choose create only succeeds on empty directory
+ok 3 - choose create only succeeds on empty directory
+  ---
+  duration_ms: 18.1901
+  type: 'test'
+  ...
+# Subtest: create rejects non-empty directory
+ok 4 - create rejects non-empty directory
+  ---
+  duration_ms: 17.3634
+  type: 'test'
+  ...
+# Subtest: project.create resolves token to absolute root and clears tokens on open
+ok 5 - project.create resolves token to absolute root and clears tokens on open
+  ---
+  duration_ms: 16.7149
+  type: 'test'
+  ...
+# Subtest: preview/start reuse: same target token, project switch revokes it
+ok 6 - preview/start reuse: same target token, project switch revokes it
+  ---
+  duration_ms: 25.4022
+  type: 'test'
+  ...
+# Subtest: long-running export calls use the extended bounded timeout
+ok 7 - long-running export calls use the extended bounded timeout
+  ---
+  duration_ms: 13.5671
+  type: 'test'
+  ...
+# Subtest: zip export sends target directory and zip_name separately
+ok 8 - zip export sends target directory and zip_name separately
+  ---
+  duration_ms: 11.7996
+  type: 'test'
+  ...
+# Subtest: markdown is converted to the AST input for parse and commit
+ok 9 - markdown is converted to the AST input for parse and commit
+  ---
+  duration_ms: 44.5745
+  type: 'test'
+  ...
+# Subtest: import.preview substitutes paths from token, refuses arbitrary path
+ok 10 - import.preview substitutes paths from token, refuses arbitrary path
+  ---
+  duration_ms: 24.5678
+  type: 'test'
+  ...
+# Subtest: folder preview with more than 16 folders chunks without commit paging
+ok 11 - folder preview with more than 16 folders chunks without commit paging
+  ---
+  duration_ms: 45.8012
+  type: 'test'
+  ...
+# Subtest: drop resolves trusted absolute paths only
+ok 12 - drop resolves trusted absolute paths only
+  ---
+  duration_ms: 15.3575
+  type: 'test'
+  ...
+# Subtest: media URL: single flight, revoked on switch, rejects unknown fields
+ok 13 - media URL: single flight, revoked on switch, rejects unknown fields
+  ---
+  duration_ms: 20.0882
+  type: 'test'
+  ...
+# Subtest: media info mismatch (wrong artifact_id) rejected
+ok 14 - media info mismatch (wrong artifact_id) rejected
+  ---
+  duration_ms: 11.3701
+  type: 'test'
+  ...
+# Subtest: media info invalid descriptor (bad sha256) rejected
+ok 15 - media info invalid descriptor (bad sha256) rejected
+  ---
+  duration_ms: 18.6504
+  type: 'test'
+  ...
+# Subtest: media path outside opened project root rejected
+ok 16 - media path outside opened project root rejected
+  ---
+  duration_ms: 16.8372
+  type: 'test'
+  ...
+# Subtest: raw root rejected by schema gate (no path passthrough)
+ok 17 - raw root rejected by schema gate (no path passthrough)
+  ---
+  duration_ms: 16.6527
+  type: 'test'
+  ...
+# Subtest: schema failure is surfaced, not silently accepted
+ok 18 - schema failure is surfaced, not silently accepted
+  ---
+  duration_ms: 28.1427
+  type: 'test'
+  ...
+# Subtest: no project: methods that need one are denied
+ok 19 - no project: methods that need one are denied
+  ---
+  duration_ms: 17.0241
+  type: 'test'
+  ...
+# Subtest: freeze blocks subsequent calls including media
+ok 20 - freeze blocks subsequent calls including media
+  ---
+  duration_ms: 15.1264
+  type: 'test'
+  ...
+# Subtest: real registry: media.url + handleMedia 206 partial content and revoke on project.close
+ok 21 - real registry: media.url + handleMedia 206 partial content and revoke on project.close
+  ---
+  duration_ms: 85.711
+  type: 'test'
+  ...
+# Subtest: os.choose selects a folder and rejects unknown kinds
+ok 22 - os.choose selects a folder and rejects unknown kinds
+  ---
+  duration_ms: 14.5568
+  type: 'test'
+  ...
+# Subtest: markdown parse errors map to stable bridge codes
+ok 23 - markdown parse errors map to stable bridge codes
+  ---
+  duration_ms: 21.9702
+  type: 'test'
+  ...
+# Subtest: export.verify/status rewrite target and work tokens
+ok 24 - export.verify/status rewrite target and work tokens
+  ---
+  duration_ms: 17.5288
+  type: 'test'
+  ...
+# Subtest: media registry errors map to stable bridge codes
+ok 25 - media registry errors map to stable bridge codes
+  ---
+  duration_ms: 39.6368
+  type: 'test'
+  ...
+# Subtest: resetRenderer revokes tokens and media but keeps the open project
+ok 26 - resetRenderer revokes tokens and media but keeps the open project
+  ---
+  duration_ms: 15.3913
+  type: 'test'
+  ...
+1..26
+# tests 26
+# suites 0
+# pass 26
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1128.1728
