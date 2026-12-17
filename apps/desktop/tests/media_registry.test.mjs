@@ -55,4 +55,20 @@ test('stream limit and already-aborted request',async t=>{const {path,registry:r
  const late=await r.handle(new Request(url,{signal:aborted.signal}));
  assert.ok([200,404].includes(late.status));await late.text();
 });
+test('descriptor, empty-file and size-limit validation',async t=>{const root=await realpath(await mkdtemp(join(tmpdir(),'foley-media-limits-')));t.after(async()=>{await rm(root,{recursive:true,force:true});});
+ const registry=await createMediaRegistry({root});
+ await assert.rejects(registry.register({path:1,sha256:hash}),/BAD_MEDIA_DESCRIPTOR/);
+ const mp3=join(root,'clip.mp3');await writeFile(mp3,data);
+ await assert.rejects(registry.register({path:mp3,sha256:hash}),/BAD_MEDIA_DESCRIPTOR/);
+ const empty=join(root,'empty.wav');await writeFile(empty,'');
+ await assert.rejects(registry.register({path:empty,sha256:hash}),/MEDIA_CHANGED_OR_LIMIT/);
+ const big=join(root,'big.wav');await writeFile(big,Buffer.alloc(32,1));
+ const small=await createMediaRegistry({root,maxBytes:10});
+ await assert.rejects(small.register({path:big,
+   sha256:createHash('sha256').update(Buffer.alloc(32,1)).digest('hex')}),/MEDIA_CHANGED_OR_LIMIT/);
+});
+test('revoke destroys active streams',async t=>{const {path,registry:r}=await fixture(t);const {url,token}=await r.register({path,sha256:hash});
+ const response=await r.handle(new Request(url));const reader=response.body.getReader();
+ r.revoke(token);await assert.rejects(reader.read());
+});
 test('expiry and bounded capability registry',async t=>{let clock=100;const {path,registry:r}=await fixture(t,{now:()=>clock,ttlMs:20,maxTokens:1});const {url}=await r.register({path,sha256:hash});await assert.rejects(r.register({path,sha256:hash}),/MEDIA_TOKEN_LIMIT/);clock=121;assert.equal((await r.handle(new Request(url))).status,404);assert.ok((await r.register({path,sha256:hash})).url);});
