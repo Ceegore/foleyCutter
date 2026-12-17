@@ -111,6 +111,43 @@ async function clearIpcFaults(app) {
   });
 }
 
+// Whitebox-Guard-Pruefung: ruft den React-onClick-Handler direkt auf, auch wenn
+// das Control durch UI-Spiegelung disabled ist. Nur fuer die verteidigenden
+// Guards, die ueber normale Bedienung nicht ausloesbar sind.
+async function invokeReactOnClick(locator, label = 'React-onClick') {
+  const handle = await locator.elementHandle();
+  if (!handle) throw new Error(`Kein Element fuer ${label}`);
+  try {
+    await handle.evaluate((el) => {
+      const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'));
+      const props = key ? el[key] : null;
+      if (!props || typeof props.onClick !== 'function') {
+        throw new Error(`Kein React-onClick an ${el.tagName}`);
+      }
+      props.onClick({
+        stopPropagation() {},
+        preventDefault() {},
+        target: el,
+        currentTarget: el,
+        nativeEvent: {},
+        type: 'click',
+        button: 0,
+        isTrusted: false,
+      });
+    });
+  } finally {
+    await handle.dispose();
+  }
+}
+
+async function setNativeInputValue(locator, value) {
+  await locator.evaluate((el, next) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(el, next);
+    el.dispatchEvent(new Event('input', {bubbles: true}));
+  }, value);
+}
+
 async function waitOrError(page, locator, {timeoutMs = INTERACTION_MS, label = 'Selektor'} = {}) {
   const errorLoc = page.locator('.inline-error[role="alert"]');
   const deadline = Date.now() + timeoutMs;
@@ -3289,6 +3326,322 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'Auftragsdialog im frischen Projekt geschlossen',
     });
     recordStep('fresh-project-naming-locked', 'ok');
+
+    // Whitebox-Guard-Pruefung: defensive Handler-Zweige, die ueber die reguläre
+    // UI wegen disabled/Spiegelung nicht ausloesbar sind. Der Handler wird am
+    // selben DOM-Control ueber React-Props aufgerufen; Zustandswechsel laufen
+    // weiterhin ausschließlich durch die echte Komponente.
+    const guardTarget = join(runRoot, 'whitebox-export-target');
+    mkdirSync(guardTarget, {recursive: true});
+    const pushGuardTarget = async () => {
+      await app.evaluate((_electron, payload) => {
+        globalThis.__e2eQueue.push({paths: [payload.path]});
+      }, {path: guardTarget});
+    };
+
+    if (await page.getByTestId('export').isDisabled()) {
+      await invokeReactOnClick(page.getByTestId('export'), 'Export-Trigger ohne Annahme');
+      const exportNoAccept = page.locator('.modal');
+      await exportNoAccept.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await pushGuardTarget();
+      await exportNoAccept.locator('button', {hasText: 'Ziel wählen'}).click();
+      await waitFor(async () => (await exportNoAccept.locator('.field__path').first().innerText())
+        .includes(basename(guardTarget)), {
+        timeoutMs: INTERACTION_MS, label: 'Whitebox-Exportziel gewählt',
+      });
+      const previewNoAccept = exportNoAccept.locator('button').filter({hasText: /^Vorschau$/});
+      await waitFor(async () => await previewNoAccept.isDisabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Vorschau ohne akzeptierte Varianten deaktiviert',
+      });
+      await invokeReactOnClick(previewNoAccept, 'Vorschau ohne akzeptierte Varianten');
+      await exportNoAccept.locator('.inline-error').filter({
+        hasText: 'Keine akzeptierten Varianten ausgewählt.',
+      }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+      recordStep('whitebox-export-no-accepted', 'ok');
+      await exportNoAccept.locator('button[aria-label="Export schließen"]').click();
+      await waitFor(async () => await page.locator('.modal').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Whitebox-Exportdialog ohne Annahme geschlossen',
+      });
+    }
+
+    await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
+    const rqWhite = page.locator('.rq-modal');
+    await rqWhite.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const rqImportWhite = rqWhite.locator('.rq-section').first();
+    const rqTextWhite = rqImportWhite.locator('.rq-text');
+    await rqTextWhite.fill('');
+    const rqParseWhite = rqImportWhite.getByRole('button', {name: 'Vorschau', exact: true});
+    await waitFor(async () => await rqParseWhite.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Request-Vorschau bei leerer Eingabe deaktiviert',
+    });
+    await invokeReactOnClick(rqParseWhite, 'Request-Vorschau mit leerer Eingabe');
+    await rqWhite.locator('.inline-error').filter({
+      hasText: 'EINGABE_LEER',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-requests-empty-input', 'ok');
+    await rqImportWhite.getByRole('tab', {name: 'TXT', exact: true}).click();
+    await rqTextWhite.fill('ID: E2E-TXT-75\nDateiname: `e2e-txt-75.wav`\n');
+    await rqParseWhite.click();
+    await waitFor(async () => await rqImportWhite.locator('.rq-table-wrap').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Request-Vorschau',
+    });
+    await rqImportWhite.getByLabel('Warnungen bestätigt').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    const rqCommitWhite = rqImportWhite.getByRole('button', {name: 'Übernehmen', exact: true});
+    await waitFor(async () => await rqCommitWhite.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Request-Übernahme ohne Warnungsack deaktiviert',
+    });
+    await invokeReactOnClick(rqCommitWhite, 'Request-Übernahme ohne Warnungsack');
+    await rqWhite.locator('.inline-error').filter({
+      hasText: 'WARNUNGEN_BESTAETIGEN',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-requests-warning-ack', 'ok');
+    const rqNamingWhite = rqWhite.locator('.rq-section').filter({
+      hasText: 'Namenspräfix',
+    }).first();
+    await rqNamingWhite.locator('input.rq-input').fill('WHITE');
+    await rqNamingWhite.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await waitFor(async () => await rqNamingWhite.locator('.rq-table').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Namensvorschau',
+    });
+    await rqNamingWhite.locator('.inline-warn').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    const rqApplyWhite = rqNamingWhite.getByRole('button', {name: 'Anwenden', exact: true});
+    await waitFor(async () => await rqApplyWhite.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Naming-Apply gesperrt',
+    });
+    await invokeReactOnClick(rqApplyWhite, 'Naming-Apply bei gesperrtem Artefakt');
+    await rqWhite.locator('.inline-error').filter({
+      hasText: 'NAMED_ARTIFACT_LOCKED',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-requests-naming-locked', 'ok');
+    await rqWhite.locator('.modal__foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.rq-modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Requestdialog geschlossen',
+    });
+
+    await page.locator('.app-header').getByRole('button', {name: 'Loop', exact: true}).click();
+    const loopWhite = page.locator('.lp-dialog');
+    await loopWhite.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const loopBaseWhite = loopWhite.getByLabel('Basisname', {exact: true});
+    const loopRenderWhite = loopWhite.getByTestId('loop-render');
+    await loopBaseWhite.fill('');
+    await waitFor(async () => await loopRenderWhite.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Loop-Render mit leerem Basisnamen deaktiviert',
+    });
+    await invokeReactOnClick(loopRenderWhite, 'Loop-Render mit leerem Basisnamen');
+    await loopWhite.locator('.inline-error').filter({
+      hasText: 'Basisname erforderlich.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-loop-basename', 'ok');
+    await loopBaseWhite.fill('whitebox-loop');
+    await loopWhite.getByLabel('Start-Frame', {exact: true}).fill('0');
+    await loopWhite.getByLabel('End-Frame (exklusiv)', {exact: true}).fill('1');
+    await loopWhite.getByLabel('Crossfade-Frames für Render', {exact: true}).fill('1');
+    await waitFor(async () => await loopRenderWhite.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Loop-Render mit ungültigem Crossfade deaktiviert',
+    });
+    await invokeReactOnClick(loopRenderWhite, 'Loop-Render mit ungültigem Crossfade');
+    await loopWhite.locator('.inline-error').filter({
+      hasText: 'Crossfade-Länge muss',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-loop-crossfade', 'ok');
+    await page.locator('.lp-backdrop').click({position: {x: 5, y: 5}});
+    await waitFor(async () => await page.locator('.lp-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Loopdialog geschlossen',
+    });
+
+    const rrWhite = page.locator('.rr-panel');
+    const noMarksReject = rrWhite.locator('.rr-bulk__buttons button')
+      .filter({hasText: 'Ablehnen (0)'}).first();
+    await invokeReactOnClick(noMarksReject, 'RightRail Bulk ohne Markierung');
+    await rrWhite.locator('.rr-bulk .inline-error').filter({
+      hasText: 'Keine Variante markiert.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-rightrail-no-marks', 'ok');
+    const warnRowWhite = rrWhite.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row__warn')})
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    if (await warnRowWhite.count() > 0) {
+      const warnBoxesWhite = await warnRowWhite.locator('.rr-warn input[type="checkbox"]').all();
+      for (const cb of warnBoxesWhite) if (await cb.isChecked()) await cb.uncheck();
+      await invokeReactOnClick(warnRowWhite.locator('.rr-action--ok').first(),
+        'RightRail Einzelannahme mit offenen Warnungen');
+      await page.locator('.toast--error').filter({
+        hasText: 'Warnungen nicht bestätigt',
+      }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+      recordStep('whitebox-rightrail-single-warning', 'ok');
+      await warnRowWhite.locator('.rr-row__mark input[type="checkbox"]').check();
+      const bulkAcceptWhite = rrWhite.locator('.rr-bulk__buttons button')
+        .filter({hasText: 'Annehmen ('}).first();
+      await waitFor(async () => await bulkAcceptWhite.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Whitebox-Bulkannahme markiert',
+      });
+      await bulkAcceptWhite.click();
+      await rrWhite.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+      const bulkConfirmWhite = rrWhite.getByTestId('rr-bulk-confirm');
+      await waitFor(async () => await bulkConfirmWhite.isDisabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Bulkannahme ohne Warnungsack deaktiviert',
+      });
+      await invokeReactOnClick(bulkConfirmWhite, 'Bulkannahme ohne Warnungsack');
+      await rrWhite.locator('.rr-bulk .inline-error').filter({
+        hasText: 'Alle Warnungen der ausgewählten Varianten müssen bestätigt werden.',
+      }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+      recordStep('whitebox-rightrail-bulk-warning', 'ok');
+      await rrWhite.locator('.rr-confirm__foot button').filter({hasText: 'Abbrechen'}).click();
+      await waitFor(async () => await rrWhite.locator('.rr-confirm').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Whitebox-Bulkbestaetigung geschlossen',
+      });
+      await warnRowWhite.locator('.rr-row__mark input[type="checkbox"]').uncheck();
+    }
+
+    const whiteAcceptRow = rrWhite.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    await whiteAcceptRow.locator('.candidate-row__name').click();
+    await waitFor(async () => await page.locator('.candidate-row.is-active').count() === 1, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Kandidat aktiv',
+    });
+    await acceptActiveCandidate('Whitebox-Kandidat akzeptierbar');
+    await waitFor(async () => await page.getByTestId('export').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Export nach Whitebox-Annahme aktiv',
+    });
+    recordStep('whitebox-accept-candidate', 'ok');
+
+    await page.getByTestId('export').click();
+    const exportManagedWhite = page.locator('.modal');
+    await exportManagedWhite.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportManagedWhite.locator('.seg__btn').filter({hasText: /^Verwaltet$/}).click();
+    await pushGuardTarget();
+    await exportManagedWhite.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportManagedWhite.locator('.field__path').first().innerText())
+      .includes(basename(guardTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-verwaltetes Ziel gewählt',
+    });
+    const previewManagedWhite = exportManagedWhite.locator('button').filter({hasText: /^Vorschau$/});
+    await waitFor(async () => await previewManagedWhite.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Verwaltete Vorschau ohne Arbeitsverzeichnis deaktiviert',
+    });
+    await invokeReactOnClick(previewManagedWhite, 'Verwaltete Vorschau ohne Arbeitsverzeichnis');
+    await exportManagedWhite.locator('.inline-error').filter({
+      hasText: 'Arbeitsverzeichnis für verwaltetes Ziel fehlt.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-export-managed-no-work', 'ok');
+    await exportManagedWhite.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Verwaltetdialog geschlossen',
+    });
+
+    await page.getByTestId('export').click();
+    const exportZipWhite = page.locator('.modal');
+    await exportZipWhite.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await exportZipWhite.locator('.seg__btn').filter({hasText: /^ZIP$/}).click();
+    await pushGuardTarget();
+    await exportZipWhite.locator('button', {hasText: 'Ziel wählen'}).click();
+    await waitFor(async () => (await exportZipWhite.locator('.field__path').first().innerText())
+      .includes(basename(guardTarget)), {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-ZIP-Ziel gewählt',
+    });
+    await exportZipWhite.locator('input[aria-label="ZIP-Dateiname"]').fill('a/b.zip');
+    const previewZipWhite = exportZipWhite.locator('button').filter({hasText: /^Vorschau$/});
+    await waitFor(async () => await previewZipWhite.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'ZIP-Vorschau bei ungültigem Namen deaktiviert',
+    });
+    await invokeReactOnClick(previewZipWhite, 'ZIP-Vorschau mit ungültigem Namen');
+    await exportZipWhite.locator('.inline-error').filter({
+      hasText: 'Ungültiger ZIP-Dateiname.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-export-zip-invalid', 'ok');
+    await exportZipWhite.locator('button[aria-label="Export schließen"]').click();
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-ZIPdialog geschlossen',
+    });
+
+    await page.getByTestId('revision-tools-trigger').click();
+    const rvWhite = page.locator('.rv-dialog');
+    await rvWhite.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await rvWhite.getByLabel('Vorschlagziel').selectOption('new');
+    const rvBaseWhite = rvWhite.getByLabel('Basisname');
+    const longWhite = 'x'.repeat(200);
+    await setNativeInputValue(rvBaseWhite, longWhite);
+    await waitFor(async () => (await rvBaseWhite.inputValue()).length === 200, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Basisname gesetzt',
+    });
+    const rvCreateWhite = rvWhite.getByTestId('proposal-create');
+    await waitFor(async () => await rvCreateWhite.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Proposal mit langem Basisnamen aktiv',
+    });
+    await rvCreateWhite.click();
+    await rvWhite.locator('.inline-error').filter({
+      hasText: 'Basisname zu lang.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-revision-long-base', 'ok');
+    await rvBaseWhite.fill('whitebase');
+    const rvPrefixWhite = rvWhite.getByLabel('Namenspräfix');
+    await setNativeInputValue(rvPrefixWhite, longWhite);
+    await waitFor(async () => (await rvPrefixWhite.inputValue()).length === 200, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Praefix gesetzt',
+    });
+    await rvCreateWhite.click();
+    await rvWhite.locator('.inline-error').filter({
+      hasText: 'Präfix zu lang.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-revision-long-prefix', 'ok');
+    await rvWhite.locator('button[aria-label="Vorschlagsdialog schließen"]').click();
+    await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Revisiondialog geschlossen',
+    });
+
+    await page.locator('.candidate-detail__actions')
+      .getByRole('button', {name: 'Auswahl aufheben', exact: true}).click();
+    await page.locator('.candidate-detail--empty').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await page.getByTestId('revision-tools-trigger').click();
+    const rvNoCandidate = page.locator('.rv-dialog');
+    await rvNoCandidate.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await rvNoCandidate.getByLabel('Vorschlagziel').selectOption('existing');
+    const createNoCandidate = rvNoCandidate.getByTestId('proposal-create');
+    await waitFor(async () => await createNoCandidate.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Proposal ohne Kandidat (existing) deaktiviert',
+    });
+    await invokeReactOnClick(createNoCandidate, 'Proposal existing ohne Kandidat');
+    await rvNoCandidate.locator('.inline-error').filter({
+      hasText: 'Für eine bestehende Variante zuerst rechts eine Variante wählen.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-revision-no-candidate', 'ok');
+    await rvNoCandidate.locator('button[aria-label="Vorschlagsdialog schließen"]').click();
+    await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Revisiondialog (ohne Kandidat) geschlossen',
+    });
+
+    await page.locator('.wave-actions').getByRole('button', {
+      name: 'Auswahl aufheben', exact: true,
+    }).click();
+    await page.getByTestId('revision-tools-trigger').click();
+    const rvNoSelection = page.locator('.rv-dialog');
+    await rvNoSelection.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const saveNoSelection = rvNoSelection.getByTestId('draft-save');
+    await waitFor(async () => await saveNoSelection.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Draft-Save ohne Auswahl deaktiviert',
+    });
+    await invokeReactOnClick(saveNoSelection, 'Draft-Save ohne Auswahl');
+    await rvNoSelection.locator('.inline-error').filter({
+      hasText: 'Kein Bereich gewählt – Start/Ende im Editor festlegen.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('whitebox-revision-save-no-selection', 'ok');
+    const createNoSelection = rvNoSelection.getByTestId('proposal-create');
+    await waitFor(async () => await createNoSelection.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Proposal ohne Auswahl deaktiviert',
+    });
+    await invokeReactOnClick(createNoSelection, 'Proposal ohne Auswahl');
+    await page.waitForTimeout(200);
+    recordStep('whitebox-revision-create-no-selection', 'ok');
+    await rvNoSelection.locator('button[aria-label="Vorschlagsdialog schließen"]').click();
+    await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Whitebox-Revisiondialog (ohne Auswahl) geschlossen',
+    });
 
     const fatal = pageErrors.filter((e) => !/NotAllowedError|play\(\) request|interrupted by a call/i.test(e.message));
     assert.deepEqual(fatal, [], 'Renderer-Fehler: ' + JSON.stringify(fatal));
