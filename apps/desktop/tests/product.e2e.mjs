@@ -812,7 +812,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
         return lower.includes('abgeschlossen') || lower.includes('abgebrochen') || lower.includes('unterbrochen')
           ? state
           : null;
-      }, {timeoutMs: 180000, intervalMs: 300, label: 'Batch-Endzustand'});
+      }, {timeoutMs: 300000, intervalMs: 300, label: 'Batch-Endzustand'});
       assert.ok(batchOutcome.toLowerCase().includes('abgeschlossen'), 'Batch nicht erfolgreich beendet: ' + batchOutcome);
       await waitFor(async () => (await activeSourceLabel()) === sourceBeforeBatch, {
         timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle nach Batch-Ende erhalten',
@@ -2916,6 +2916,78 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await batchPollDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Poll-Fehler geschlossen',
+    });
+
+    await page.getByTestId('batch-trigger').click();
+    const batchUnmountDialog = page.locator('.bt-dialog');
+    await batchUnmountDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchUnmountTrack = batchUnmountDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchUnmountTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Unmount Quelle geladen',
+    });
+    await batchUnmountTrack.check();
+    await waitFor(async () => await batchUnmountDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Unmount Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-unmount-batch', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-unmount-batch', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true,
+      value: {
+        batch_id: 'e2e-unmount-batch', state: 'running', total: 1, succeeded: 0, failed: 0,
+        items: [],
+      },
+    });
+    await batchUnmountDialog.getByTestId('batch-start').click();
+    await batchUnmountDialog.locator('.bt-status .bt-state').filter({
+      hasText: 'Läuft',
+    }).first().waitFor({state: 'visible', timeout: HEAVY_MS});
+    await page.waitForTimeout(300);
+    await batchUnmountDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog mit laufendem Timer geschlossen',
+    });
+    await clearIpcFaults(app);
+    recordStep('ipc-batch-unmount-timer', 'ok');
+
+    const manyTracks = await page.evaluate(async () => {
+      const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
+      const base = (Array.isArray(res?.items) ? res.items : [])[0];
+      if (!base) return [];
+      return Array.from({length: 501}, (_, i) => ({
+        ...base,
+        assignment_id: `e2e-many-${i}`,
+        artifact_id: `e2e-many-artifact-${i}`,
+        basename: `e2e-many-${i}.wav`,
+      }));
+    });
+    assert.equal(manyTracks.length, 501, '501 Mock-Quellen nicht erzeugt');
+    await ipcFault(app, {
+      method: 'tracks.list', kind: 'response',
+      value: {items: manyTracks, total: 501},
+    });
+    await page.getByTestId('batch-trigger').click();
+    const batchManyDialog = page.locator('.bt-dialog');
+    await batchManyDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const selectAllMany = batchManyDialog.getByRole('button', {
+      name: 'Alle auswählen', exact: true,
+    });
+    await waitFor(async () => ((await selectAllMany.getAttribute('title')) || '')
+      .includes('Nur 500 Quellen pro Stapel'), {
+      timeoutMs: HEAVY_MS, label: 'Batch-Titel bei >500 Quellen',
+    });
+    recordStep('ipc-batch-too-many-tracks', 'ok');
+    await clearIpcFaults(app);
+    await batchManyDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach >500 Quellen geschlossen',
     });
 
     await ipcFault(app, {method: 'request.list', kind: 'error', code: 'E2E_REQUEST_LIST_FAIL'});

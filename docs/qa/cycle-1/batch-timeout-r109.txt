@@ -1,0 +1,20 @@
+QA-06 — Batch-Endzustand-Timeout (E2E, 17.12.2026)
+
+Lauf: .local/e2e-2026-12-17T22-29-25-678Z-10c0ad3b (R109, erster Versuch)
+Fehler: Batch-Endzustand Zeitüberschreitung (180000 ms) um ca. 22:34:13.
+Batch: cdffb2ef-5b72-43ab-9c97-4cfe1e5f74e4 (2 Quellen, je 1,000 s Noise-MKV)
+Start: 22:31:11.832900+00:00
+Job 1 beendet: 22:33:43.955666+00:00
+Job 2 beendet: 22:34:16.906801+00:00
+Batchstate in project.sqlite3: completed, finished_at 22:34:16.907308+00:00
+Beide batch_item-Einträge: succeeded, error_code NULL.
+
+Bewertung: kein Produktdefekt im Batch-Ergebnis; der Batch wurde erfolgreich
+fertig, jedoch ca. 3 s nach dem E2E-Timeout. Der Lauf war unter Last deutlich
+langsamer als frühere Läufe. Als Test-Harness-/Performance-Befund QA-06
+dokumentiert. Das E2E-Wartezeitlimit für 'Batch-Endzustand' wurde von
+180000 ms auf 300000 ms erhöht. Der Wiederholungslauf R109B (150 Schritte)
+bestand mit Exit 0 und 0 Page-Errors.
+
+Offen für Plan 2: Performanz-/Soak-Messung des echten Batch-Pfads mit
+mehreren Quellen und unter reproduzierbarer Last.
