@@ -618,11 +618,8 @@ def _materialize(p: Project, tools: dict, items: list[dict], layout: dict,
     from .rendering import verify_artifact
     entries: list[dict] = []
     seen_audio: set[str] = set()
-    seen_sidecar: set[str] = set()
     for item in items:
         if item["action"] in ("unchanged", "conflict"):
-            continue
-        if mode == "delta" and item["action"] == "unchanged":
             continue
         name = item["name"]
         mf.check_pair_names(name)
@@ -630,10 +627,6 @@ def _materialize(p: Project, tools: dict, items: list[dict], layout: dict,
         if key in seen_audio:
             raise ExportError("NAME_COLLISION")
         seen_audio.add(key)
-        side_key = mf.audio_sidecar_name(name).casefold()
-        if side_key in seen_audio or side_key in seen_sidecar:
-            raise ExportError("NAME_COLLISION")
-        seen_sidecar.add(side_key)
         try:
             verified = verify_artifact(p, tools, item["artifact_id"])
         except (ValueError, StoreError) as exc:
