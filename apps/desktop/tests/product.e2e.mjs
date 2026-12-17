@@ -1819,6 +1819,58 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: 'E2E_IMPORT_COMMIT_FAIL',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('importpanel-commit-error', 'ok');
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {
+      method: 'import.preview',
+      kind: 'response',
+      value: {
+        items: Array.from({length: 61}, (_, i) => ({
+          basename: i < 2 ? 'dup.wav' : `file-${i}.wav`,
+          size_bytes: i * 100,
+        })),
+        errors: [{}, {code: 'UNKNOWN_X'}],
+      },
+    });
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .import-problems--warn').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await page.locator('.panel--import .import-problems--error').waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await page.locator('.panel--import .import-preview__more').filter({
+      hasText: '… 1 weitere',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('importpanel-preview-edge', 'ok');
+    const importCancel = page.getByTestId('import-cancel');
+    if (await importCancel.count() && await importCancel.isEnabled()) await importCancel.click();
+    await waitFor(async () => await page.locator('.panel--import .import-preview').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Importvorschau abgebrochen',
+    });
+    await page.getByTestId('import-preflight').uncheck();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {method: 'import.commit', kind: 'error', code: 'E2E_IMPORT_DIRECT_FAIL'});
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'E2E_IMPORT_DIRECT_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.getByTestId('import-preflight').check();
+    recordStep('importpanel-direct-commit-error', 'ok');
+    await page.locator('.dropzone').evaluate((el) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(['keine mediendatei'], 'drop-probe.wav', {type: 'audio/wav'}));
+      el.dispatchEvent(new DragEvent('drop', {
+        bubbles: true, cancelable: true, dataTransfer: dt,
+      }));
+    });
+    await page.locator('.toast--error').filter({
+      hasText: 'Drop fehlgeschlagen',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('importpanel-drop-error', 'ok');
 
     // Letzte CenterView-/Media-Handler: Reset auf letzten Render, Media-Events, Ablehnen.
     await page.getByLabel('Präfix', {exact: true}).fill('e2e');
