@@ -132,6 +132,28 @@ export function Wave({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playhead]);
 
+  // Wheel muss nativ und nicht-passiv registriert werden, damit preventDefault
+  // fuer Zoom/Pan wirkt und keine Browser-Warnung entsteht.
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return undefined;
+    const onWheel = (ev: WheelEvent) => {
+      if (disabled || frames <= 0) return;
+      if (ev.ctrlKey) {
+        ev.preventDefault();
+        const rect = wrap.getBoundingClientRect();
+        const anchor = frameAt(ev.clientX, rect, frames, view);
+        zoomBy(ev.deltaY > 0 ? 1.25 : 0.8, anchor);
+      } else if (isZoomed) {
+        ev.preventDefault();
+        const delta = Math.round((ev.deltaY !== 0 ? ev.deltaY : ev.deltaX) * (span / 400));
+        panBy(delta);
+      }
+    };
+    wrap.addEventListener('wheel', onWheel, {passive: false});
+    return () => wrap.removeEventListener('wheel', onWheel);
+  });
+
   useEffect(() => {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
@@ -373,23 +395,6 @@ export function Wave({
     onSeek(frameAt(ev.clientX, rect, frames, view));
   };
 
-  const onWheel = (ev: React.WheelEvent<HTMLDivElement>) => {
-    if (disabled || frames <= 0) return;
-    // Strg+Mausrad = Zoom um Cursorposition, ansonsten horizontaler Pan
-    if (ev.ctrlKey) {
-      ev.preventDefault();
-      const wrap = wrapRef.current;
-      if (!wrap) return;
-      const rect = wrap.getBoundingClientRect();
-      const anchor = frameAt(ev.clientX, rect, frames, view);
-      zoomBy(ev.deltaY > 0 ? 1.25 : 0.8, anchor);
-    } else if (isZoomed) {
-      ev.preventDefault();
-      const delta = Math.round((ev.deltaY !== 0 ? ev.deltaY : ev.deltaX) * (span / 400));
-      panBy(delta);
-    }
-  };
-
   const onKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>) => {
     if (disabled || frames <= 0) return;
     const big = span > 64;
@@ -459,7 +464,6 @@ export function Wave({
       onPointerUp={onPointerUp}
       onPointerLeave={() => setHoverFrame(null)}
       onDoubleClick={onDoubleClick}
-      onWheel={onWheel}
       onKeyDown={onKeyDown}
     >
       <canvas ref={canvasRef} className="wave__canvas" />

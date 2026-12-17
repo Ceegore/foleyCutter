@@ -1330,6 +1330,75 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     await shot('08-export-dialog-extra.png');
 
+    // Transport, Review-Aktionen, Auswahl-Reset und Wellenform-Gesten.
+    const transport = page.locator('.transport');
+    await page.getByTestId('play').click();
+    await transport.locator('button').filter({hasText: 'Variante hören'}).click();
+    await transport.locator('button[aria-label="Pause"]').click();
+    await transport.locator('button[aria-label="Stopp"]').click();
+    await page.locator('.candidate-detail__actions')
+      .getByRole('button', {name: 'Zurückstellen', exact: true}).click();
+    await page.waitForTimeout(500);
+
+    const wave = page.locator('.wave');
+    await wave.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const box = await wave.boundingBox();
+    assert.ok(box, 'Wellenform nicht messbar');
+    const startInput = page.getByLabel('Start (Frame)');
+    const endInput = page.getByLabel('Ende (exklusiv)');
+    const totalFrames = Number(await startInput.getAttribute('max')) + 1;
+    const bandStart = box.x + box.width * (1000 / totalFrames);
+    const bandEnd = box.x + box.width * (5000 / totalFrames);
+    const setRange = async () => {
+      await startInput.fill('1000');
+      await endInput.fill('5000');
+    };
+    const drag = async (x1, x2) => {
+      await page.mouse.move(x1, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x2, box.y + box.height / 2, {steps: 5});
+      await page.mouse.up();
+    };
+    await setRange();
+    await drag((bandStart + bandEnd) / 2, (bandStart + bandEnd) / 2 + 30);
+    await setRange();
+    await drag(bandStart + 2, bandStart + 40);
+    await setRange();
+    await drag(bandEnd - 2, bandEnd + 40);
+    await setRange();
+    await drag(box.x + box.width * 0.6, box.x + box.width * 0.7);
+    await page.mouse.dblclick(box.x + box.width * 0.5, box.y + box.height / 2);
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -200);
+    await page.keyboard.up('Control');
+    await page.mouse.wheel(0, 200);
+    await wave.focus();
+    for (const key of ['+', '-', '0', 'ArrowLeft', 'ArrowRight',
+      'PageUp', 'PageDown', 'Home', 'End']) {
+      await page.keyboard.press(key);
+    }
+    await wave.focus();
+    await page.keyboard.press('+');
+    await page.keyboard.down('Alt');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.up('Alt');
+    await page.keyboard.press('0');
+    await page.mouse.move(box.x + box.width + 20, box.y + box.height + 20);
+    await page.locator('.wave-actions')
+      .getByRole('button', {name: 'Auswahl aufheben', exact: true}).click();
+    await page.locator('.candidate-detail__actions')
+      .getByRole('button', {name: 'Auswahl aufheben', exact: true}).click();
+    await page.locator('.candidate-detail--empty').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const reselectRow = page.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    await reselectRow.locator('.candidate-row__name').click();
+    await waitFor(async () => await page.locator('.candidate-row.is-active').count() === 1, {
+      timeoutMs: INTERACTION_MS, label: 'aktive Variante nach Wellenformblock',
+    });
+    recordStep('transport-wave-selection', 'ok');
+
     // Kandidat muss im Review-Panel aktiv markiert sein (echte Auswahl per Klick).
     const active = await page.locator('.candidate-row.is-active').count();
     assert.ok(active >= 1, 'Keine aktive Variante im Review-Panel');
