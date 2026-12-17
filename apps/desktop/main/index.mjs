@@ -72,8 +72,7 @@ function cloneNode(node){
   return node;
 }
 
-function loadSharedCandidate(){
-  const path=join(engineDir,'contracts','_shared','candidate.dto.json');
+function loadSharedCandidate(path=join(engineDir,'contracts','_shared','candidate.dto.json')){
   let doc;
   try{doc=JSON.parse(readFileSync(path,'utf8'));}
   catch{throw new Error('CONTRACT_INVALID_JSON');}
@@ -316,3 +315,6 @@ app.whenReady().then(start).catch((err)=>{
 
 process.on('uncaughtException',()=>fatal('MAIN_CRASH'));
 process.on('unhandledRejection',()=>fatal('MAIN_REJECTION'));
+
+export {cloneNode, loadSharedCandidate, inlineCandidateRefs, loadContract,
+  buildValidators, safeChildEnv};
