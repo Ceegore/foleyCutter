@@ -345,6 +345,10 @@ def _parse_txt(raw: str) -> dict[str, Any]:
             value = value[2:-2].strip()
         if not value:
             continue
+        if not rows and key not in ("id", "expected_count"):
+            # Labels wie Loop/Scope/Filename beziehen sich auf die zuletzt
+            # gelesene Request-Zeile. Ohne ID darf das kein IndexError werden.
+            raise ValueError("BAD_REQUEST")
         if key == "id":
             if not _ID_RE.match(value):
                 raise ValueError("BAD_ID")
@@ -385,12 +389,11 @@ def _parse_txt(raw: str) -> dict[str, Any]:
                 raise ValueError("BAD_SCOPE_OR_LOOP")
             rows[-1][key] = value
             continue
-        if key in ("filename", "label", "prompt", "target_description"):
-            if key in ("filename", "label"):
-                _basename(value) if key == "filename" else None
-            rows[-1][key] = value
-            continue
-        warnings.append("UNKNOWN_LABEL")
+        # Alle uebrigen bekannten Labels sind reine Text-/Namensfelder.
+        if key == "filename":
+            _basename(value)
+        rows[-1][key] = value
+        continue
     if not rows:
         raise ValueError("NO_SUPPORTED_REQUESTS")
     return _parse_strict_document({"schema_version": 1, "requests": rows}) | {
