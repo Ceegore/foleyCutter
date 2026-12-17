@@ -198,6 +198,12 @@ def test_policy_and_zip_validation():
     with pytest.raises(delivery.ExportError) as caught:
         delivery._validate_zip_name("a/b.zip")
     assert caught.value.code == "BAD_ZIP_NAME"
+    with pytest.raises(delivery.ExportError) as caught:
+        delivery._validate_zip_name(".zip")
+    assert caught.value.code == "BAD_ZIP_NAME"
+    with pytest.raises(delivery.ExportError) as caught:
+        delivery._validate_zip_name(".a.zip")
+    assert caught.value.code == "BAD_ZIP_NAME"
     assert delivery._validate_zip_name(None) is None
     assert delivery._validate_zip_name("Export.zip") == "Export.zip"
 
