@@ -1518,22 +1518,40 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     await pauseBatch.click();
     const resumeBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Fortsetzen', exact: true});
+    const retryBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Wiederholen', exact: true});
+    const cancelBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Abbrechen', exact: true});
     await waitFor(async () => await resumeBatch.isEnabled(), {
       timeoutMs: HEAVY_MS, intervalMs: 100, label: 'Zusatzbatch pausiert',
     });
     await resumeBatch.click();
-    const cancelBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Abbrechen', exact: true});
+    await waitFor(async () => await pauseBatch.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Zusatzbatch nach Fortsetzen pausierbar',
+    });
+    await pauseBatch.click();
+    await waitFor(async () => await resumeBatch.isEnabled(), {
+      timeoutMs: HEAVY_MS, intervalMs: 100, label: 'Zusatzbatch erneut pausiert',
+    });
+    if (await retryBatch.isEnabled()) {
+      await retryBatch.click();
+      await page.waitForTimeout(500);
+    }
     await waitFor(async () => await cancelBatch.isEnabled(), {
-      timeoutMs: INTERACTION_MS, label: 'Zusatzbatch nach Fortsetzen abbrechbar',
+      timeoutMs: INTERACTION_MS, label: 'Zusatzbatch nach Retry abbrechbar',
     });
     await cancelBatch.click();
     await waitFor(async () => {
       const t = (await batchDialog.locator('.bt-status .bt-state').innerText().catch(() => '')).trim().toLowerCase();
       return t === 'abgebrochen';
     }, {timeoutMs: 120000, intervalMs: 300, label: 'Zusatzbatch abgebrochen'});
-    if (await batchDialog.locator('.bt-summary').count()) {
-      await batchDialog.locator('button[aria-label="Abschlussmeldung schließen"]').click();
-    }
+    const clearBatchSelection = batchDialog.locator('button').filter({hasText: 'Auswahl leeren'});
+    if (await clearBatchSelection.isEnabled()) await clearBatchSelection.click();
+    await batchDialog.locator('.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first().check();
+    await waitFor(async () => await batchDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Ein-Quellen-Abschlussbatch startbar',
+    });
+    await batchDialog.getByTestId('batch-start').click();
+    await batchDialog.locator('.bt-summary').waitFor({state: 'visible', timeout: HEAVY_MS});
+    await batchDialog.locator('button[aria-label="Abschlussmeldung schließen"]').click();
     await batchDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Zusatzblock geschlossen',
