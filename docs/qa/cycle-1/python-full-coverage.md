@@ -1,7 +1,7 @@
-# Gesamtcoverage-Snapshot (Cycle 1, 17.12.2026, full-6)
+# Gesamtcoverage-Snapshot (Cycle 1, 17.12.2026, full-7)
 
-- Lauf: `run_python_coverage.py --label cycle1-full-6 --replace --pytest-target engine/tests scripts/test_toolchain.py scripts/test_win_metrics.py`
-- **9592/10935 Statements (87.72 % Line), 3755/4632 Branches (81.07 %), 54 Exklusionen; 39/39 Dateien.**
+- Lauf: `run_python_coverage.py --label cycle1-full-7 --replace --pytest-target engine/tests scripts/test_toolchain.py scripts/test_win_metrics.py`
+- **9670/10935 Statements (88.43 % Line), 3806/4632 Branches (82.17 %), 54 Exklusionen; 39/39 Dateien.**
 - Verbleibende Top-Lücken:
   - `delivery.py`: 336 fehlende Zeilen (864/1200 Statements)
   - `batch.py`: 264 fehlende Zeilen (658/922 Statements)
@@ -11,5 +11,3 @@
   - `review.py`: 65 fehlende Zeilen (235/300 Statements)
   - `loops.py`: 53 fehlende Zeilen (174/227 Statements)
   - `lib/provenance_p1.py`: 52 fehlende Zeilen (50/102 Statements)
-  - `manifest.py`: 40 fehlende Zeilen (133/173 Statements)
-  - `ledger.py`: 38 fehlende Zeilen (108/146 Statements)
