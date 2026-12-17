@@ -126,6 +126,8 @@ function makeBridge(ws,opts={}){
   };
   if(!opts.useRealRegistry)bridgeOpts.registry=fakeRegistry;
   if(opts.registry)bridgeOpts.registry=opts.registry;
+  if(opts.client)bridgeOpts.client=opts.client;
+  if(opts.dialogs)bridgeOpts.dialogs=opts.dialogs;
   // Real registry: main injects createRegistry(root); the bridge picks the project root.
   if(opts.useRealRegistry)bridgeOpts.createRegistry=root=>createMediaRegistry({root});
   if(opts.createRegistry)bridgeOpts.createRegistry=opts.createRegistry;
@@ -458,6 +460,175 @@ test('media registry errors map to stable bridge codes',async()=>{
   }
 });
 
+test('token store validates inputs, resolves and expires',async()=>{
+  const ws=await makeWorkspace();
+  const store=createProjectTokenStore();
+  const ok=store.mint('files',[ws.file1],['take1.wav']);
+  assert.equal(store.size(),1);
+  assert.deepEqual(store.resolve('files',ok.token),{paths:[ws.file1],names:['take1.wav']});
+  assert.throws(()=>store.mint('bogus',[ws.file1],['x']),e=>e.code==='DIALOG_KIND');
+  for(const paths of ['x',[],[...Array(501)].map(()=>ws.file1),[1],['relative'],['C:\\a\0b']]){
+    assert.throws(()=>store.mint('files',paths,Array.isArray(paths)?paths.map(()=> 'x'):[]),e=>e.code===('DIALOG_PATHS')||e.code==='DIALOG_PATH');
+  }
+  assert.throws(()=>store.mint('files',[ws.file1],'x'),e=>e.code==='DIALOG_NAMES');
+  assert.throws(()=>store.mint('files',[ws.file1],[]),e=>e.code==='DIALOG_NAMES');
+  for(const names of [['' ],['.'],['..'],['a/b'],['a\\b'],['a\0b'],['x'.repeat(512)]]){
+    const paths=names.map(()=>ws.file1);
+    assert.throws(()=>store.mint('files',paths,names),e=>e.code==='DIALOG_NAMES');
+  }
+  assert.throws(()=>store.resolve('bogus',ok.token),e=>e.code==='DIALOG_KIND');
+  assert.throws(()=>store.resolve('files','short'),e=>e.code==='BAD_TOKEN');
+  assert.throws(()=>store.resolve('folder',ok.token),e=>e.code==='BAD_TOKEN');
+  store.revokeAll();
+  assert.equal(store.size(),0);
+  const realNow=Date.now;
+  try{
+    Date.now=()=>0;
+    const old=store.mint('files',[ws.file1],['take1.wav']);
+    Date.now=()=>60*60*1000+1;
+    assert.throws(()=>store.resolve('files',old.token),e=>e.code==='BAD_TOKEN');
+  }finally{Date.now=realNow;}
+});
+
+test('bridge option validation rejects incomplete wiring',async()=>{
+  const client={call:async()=>{}};
+  const dialogs={show:async()=>({canceled:true,filePaths:[]}),save:async()=>({})};
+  const validators={validateParams(){},validateResult(){}};
+  const compiled={};
+  const registry={register(){},handle(){},revoke(){},clear(){}};
+  assert.throws(()=>createBridge({}),e=>e.message==='BRIDGE_NO_CLIENT');
+  assert.throws(()=>createBridge({client}),e=>e.message==='BRIDGE_NO_DIALOGS');
+  assert.throws(()=>createBridge({client,dialogs}),e=>e.message==='BRIDGE_NO_VALIDATOR');
+  assert.throws(()=>createBridge({client,dialogs,...validators}),
+    e=>e.message==='BRIDGE_NO_CONTRACT');
+  assert.throws(()=>createBridge({client,dialogs,...validators,compiled}),
+    e=>e.message==='BRIDGE_NO_REGISTRY');
+  assert.ok(createBridge({client,dialogs,...validators,compiled,registry}));
+});
+
+test('choose returns null for cancel/invalid dialog results and rejects bad dialogs',async()=>{
+  const ws=await makeWorkspace();
+  const canceled={show:async()=>({canceled:true,filePaths:[]}),save:async()=>({})};
+  const {bridge}=makeBridge(ws,{dialogs:canceled});
+  for(const kind of ['create','open','files','folder','target']){
+    assert.equal(await bridge.dispatch({method:'os.choose',kind}),null);
+  }
+  const invalid={show:async()=>({canceled:false,filePaths:[]}),save:async()=>({})};
+  const {bridge:bad}=makeBridge(ws,{dialogs:invalid});
+  for(const kind of ['create','open','files','folder','target']){
+    assert.equal(await bad.dispatch({method:'os.choose',kind}),null);
+  }
+  const responses={};
+  const custom={show:async(kind)=>({canceled:false,filePaths:responses[kind]}),save:async()=>({})};
+  const {bridge:b2}=makeBridge(ws,{dialogs:custom});
+  for(const kind of ['files','folder']) responses[kind]=[...Array(501)].map(()=>ws.file1);
+  await assert.rejects(()=>b2.dispatch({method:'os.choose',kind:'files'}),e=>e.code==='DIALOG_TOO_MANY');
+  await assert.rejects(()=>b2.dispatch({method:'os.choose',kind:'folder'}),e=>e.code==='DIALOG_TOO_MANY');
+  responses.create=[ws.file1];
+  await assert.rejects(()=>b2.dispatch({method:'os.choose',kind:'create'}),e=>e.code==='DIALOG_NOT_DIR');
+  responses.create=[join(ws.root,'missing-dir')];
+  await assert.rejects(()=>b2.dispatch({method:'os.choose',kind:'create'}),e=>e.code==='DIALOG_PATH');
+  responses.create=[ws.notEmpty];
+  await assert.rejects(()=>b2.dispatch({method:'os.choose',kind:'create'}),e=>e.code==='DIALOG_DIR_NOT_EMPTY');
+  const empty=join(ws.root,'empty.wav');await writeFile(empty,'');
+  responses.files=[empty];
+  await assert.rejects(()=>b2.dispatch({method:'os.choose',kind:'files'}),e=>e.code==='DIALOG_EMPTY_FILE');
+  responses.files=[ws.root];
+  await assert.rejects(()=>b2.dispatch({method:'os.choose',kind:'files'}),e=>e.code==='DIALOG_NOT_FILE');
+  responses.files=['relative.wav'];
+  await assert.rejects(()=>b2.dispatch({method:'os.choose',kind:'files'}),e=>e.code==='DIALOG_PATH');
+  responses.folder=[ws.root];
+  assert.match((await b2.dispatch({method:'os.choose',kind:'folder'})).token,/^[a-f0-9]{64}$/);
+  responses.target=[ws.file1];
+  await assert.rejects(()=>b2.dispatch({method:'os.choose',kind:'target'}),e=>e.code==='DIALOG_NOT_DIR');
+});
+
+test('drop and dispatch payload validation paths',async()=>{
+  const ws=await makeWorkspace();
+  const {bridge}=makeBridge(ws);
+  await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:'x'}),e=>e.code==='BAD_PAYLOAD');
+  await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[]}),e=>e.code==='DROP_INVALID');
+  await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[...Array(501)].map(()=>ws.file1)}),e=>e.code==='DROP_INVALID');
+  await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:['relative.wav']}),e=>e.code==='DROP_INVALID_PATH');
+  await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[ws.file1+'\0']}),e=>e.code==='DROP_INVALID_PATH');
+  await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[join(ws.root,'missing.wav')]}),e=>e.code==='DIALOG_PATH');
+  await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[ws.notEmpty]}),e=>e.code==='DIALOG_NOT_FILE');
+  const ok=await bridge.dispatch({method:'os.drop',paths:[ws.file1]});
+  assert.equal(ok.names.length,1);
+  for(const payload of [null,[],42,{method:1}]){
+    await assert.rejects(()=>bridge.dispatch(payload),e=>e.code==='BAD_PAYLOAD');
+  }
+  await assert.rejects(()=>bridge.dispatch({method:'tracks.list',params:{}}),e=>e.code==='NO_PROJECT');
+  await assert.rejects(()=>bridge.dispatch({method:'project.create',params:{}}),e=>e.code==='BAD_PARAMS');
+  await assert.rejects(()=>bridge.dispatch({method:'project.open',params:{}}),e=>e.code==='BAD_PARAMS');
+});
+
+test('controller client errors map to stable bridge codes',async()=>{
+  const ws=await makeWorkspace();
+  const cases=[
+    [Object.assign(new Error('slow'),{code:'TIMEOUT'}),'STATUS_UNKNOWN'],
+    [Object.assign(new Error('down'),{code:'CONTROLLER_UNAVAILABLE'}),'CONTROLLER_UNAVAILABLE'],
+    [Object.assign(new Error('denied'),{code:'E_DENIED'}),'E_DENIED'],
+    [new Error('plain'),'CONTROLLER_UNAVAILABLE'],
+  ];
+  for(const [failure,expected] of cases){
+    const {bridge}=makeBridge(ws,{client:{async call(){throw failure;}}});
+    await assert.rejects(()=>bridge.dispatch({method:'hello',params:{}}),e=>e.code===expected);
+  }
+});
+
+test('invalid freshly created registry is rejected',async()=>{
+  const ws=await makeWorkspace();
+  const {bridge}=makeBridge(ws,{useRealRegistry:true,createRegistry:async()=>({})});
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  await assert.rejects(()=>bridge.ensureRegistry(),e=>e.code==='BAD_RESULT');
+});
+
+test('invalid project result is rejected after client call',async()=>{
+  const ws=await makeWorkspace();
+  const tokens=createProjectTokenStore();
+  const token=tokens.mint('create',[ws.emptyDir],['project-empty']);
+  const client={async call(){return {};}};
+  const dialogs={async show(){return {canceled:true,filePaths:[]};},async save(){return {};}};
+  const registry={register(){},handle(){},revoke(){},clear(){}};
+  const bridge=createBridge({client,tokens,compiled:{'project.create':{}},
+    validateParams(){},validateResult(){},dialogs,registry});
+  await assert.rejects(
+    ()=>bridge.dispatch({method:'project.create',params:{path_token:token.token}}),
+    e=>e.code==='BAD_RESULT');
+});
+
+test('media registration detects session loss and restores/cleans token',async()=>{
+  const ws=await makeWorkspace();
+  let bridge;
+  const registry={
+    async register(){bridge.resetRenderer();return {token:'a'.repeat(64),url:`foley-media://asset/${'a'.repeat(64)}`};},
+    revoke(){},clear(){},async handle(){return new Response(null,{status:200});},
+  };
+  ({bridge}=makeBridge(ws,{registry}));
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const mediaPath=join(ws.emptyDir,'art-1.wav');
+  await writeFile(mediaPath,Buffer.from('RIFF....WAVE'));
+  ws.file1=await realpath(mediaPath);
+  await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),
+    e=>e.code==='MEDIA_REJECTED');
+});
+
+test('media plain registry failure escapes without synthesized code',async()=>{
+  const ws=await makeWorkspace();
+  const {bridge}=makeBridge(ws,{useRealRegistry:true,
+    createRegistry:async()=>{throw new Error('plain-registry');}});
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const mediaPath=join(ws.emptyDir,'art-1.wav');
+  await writeFile(mediaPath,Buffer.from('RIFF....WAVE'));
+  ws.file1=await realpath(mediaPath);
+  await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),
+    /plain-registry/);
+});
+
 test('resetRenderer revokes tokens and media but keeps the open project',async()=>{
   const ws=await makeWorkspace();let clears=0;
   const custom={async register(){return {token:'a'.repeat(64)}},revoke(){},
@@ -471,6 +642,7 @@ test('resetRenderer revokes tokens and media but keeps the open project',async()
   assert.equal(tokens.size(),0);
   assert.equal(clears,1);
   assert.equal(bridge.projectId(),'p-1');
+  assert.equal(bridge.projectEpoch(),null);
   assert.throws(()=>tokens.resolve('target',target.token),e=>e.code==='BAD_TOKEN');
   const out=await bridge.dispatch({method:'tracks.list',params:{}});
   assert.deepEqual(out,{items:[]});

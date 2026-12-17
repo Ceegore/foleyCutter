@@ -19,6 +19,12 @@ test('loop stops between rounds',async()=>{
   const heard=[];let p;p=new SequencePlayer(async id=>{heard.push(id);if(heard.length===4)p.stop()});
   assert.equal((await p.play(['a','b'],'loop')).status,'aborted');assert.deepEqual(heard,['a','b','a','b']);
 });
+test('stop during loop yield aborts before next round',async()=>{
+  let p; let first=true;
+  p=new SequencePlayer(async()=>{if(first){first=false;setTimeout(()=>p.stop(),0);}});
+  assert.deepEqual(await p.play(['a'],'loop'),{status:'aborted',played:1});
+});
+
 test('stop in state callback does not start clip',async()=>{
   const heard=[];let p;p=new SequencePlayer(async id=>heard.push(id),s=>{if(s.status==='playing')p.stop()});
   assert.equal((await p.play(['a'])).status,'aborted');assert.deepEqual(heard,[]);

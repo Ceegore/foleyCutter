@@ -306,7 +306,6 @@ export function createBridge(opts){
       if(!base)reject('DIALOG_NAMES');
       return tokens.mint('target',[real],[base]);
     }
-    return reject('DIALOG_KIND');
   }
 
   async function handleDrop(files){

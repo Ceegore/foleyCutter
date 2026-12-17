@@ -88,6 +88,17 @@ for (const method of ['malformed', 'oversized']) {
   });
 }
 
+test('shutdown timeout kills an unresponsive child', async () => {
+  const c = new RpcClient({
+    executable: process.execPath,
+    args: ['-e', 'setInterval(()=>{},1000)'],
+    cwd: repo,
+    methods: ['echo'],
+  });
+  const result = await c.close(20);
+  assert.ok(result);
+});
+
 test('invalid configuration and request values are rejected locally', async () => {
   for (const opts of [
     {executable: 'node'}, {cwd: 'relative'}, {args: [1]}, {methods: 'echo'},

@@ -18,6 +18,16 @@ test('abort during URL resolution never creates audio',async()=>{let finish;cons
 test('late event cannot resolve replacement',async()=>{const {a,elements}=fixture();const p=a.startClip('old');await tick();const q=a.startClip('new');await assert.rejects(p,{name:'AbortError'});await tick();let done=false;q.then(()=>done=true);elements[0].emit('ended');await tick();assert.equal(done,false);elements[1].emit('ended');await q;});
 test('startup timeout and media error release resource',async()=>{const {a}=fixture({resolveUrl:()=>new Promise(()=>{}),startTimeoutMs:10});await assert.rejects(a.startClip('slow'),/MEDIA_START_TIMEOUT/);const other=fixture();const p=other.a.startClip('bad');await tick();other.elements[0].emit('error');await assert.rejects(p,/MEDIA_ERROR/);assert.equal(other.elements[0].src,'');});
 test('play rejection is error, never counted as completed',async()=>{class Blocked extends FakeAudio{async play(){throw Error('blocked');}}const {a}=fixture({makeAudio:()=>new Blocked()});await assert.rejects(a.startClip('blocked'),/blocked/);});
+test('default audio factory uses global Audio',async()=>{
+  const original=globalThis.Audio;const made=[];
+  class GlobalAudio extends FakeAudio{constructor(){super();made.push(this);}}
+  globalThis.Audio=GlobalAudio;
+  try{
+    const a=createMediaAdapter({resolveUrl:id=>'authorized:'+id});
+    const p=a.startClip('default');await tick();
+    assert.equal(made.length,1);made[0].emit('ended');await p;
+  }finally{globalThis.Audio=original;}
+});
 test('sequence uses one live element, stop aborts current',async()=>{const {a,elements}=fixture();const p=new SequencePlayer(a.startClip);const q=p.play(['1','2'],'loop');await tick();elements[0].emit('ended');await tick();assert.equal(elements.length,2);assert.equal(elements[0].paused,true);p.stop();assert.equal((await q).status,'aborted');assert.equal(elements[1].src,'');});
 const row=(context,code,action,modifiers=[])=>({context,code,action,modifiers});const actions=['accept','reject','play'];
 test('keymap context conflict and reserved keys',()=>{assert.throws(()=>validateKeymap([row('global','KeyA','accept'),row('review','KeyA','reject')],actions),/CONFLICT/);assert.throws(()=>validateKeymap([row('review','F4','play',['Alt'])],actions),/RESERVED/);assert.equal(validateKeymap([row('review','KeyA','accept'),row('editor','KeyA','play')],actions).length,2);});
