@@ -19,6 +19,16 @@ class FakeAudio extends EventTarget {
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
+class DeferredAudio extends FakeAudio {
+  constructor() {super();this.resolvePlay = null;this.rejectPlay = null;}
+  play() {
+    return new Promise((resolve, reject) => {
+      this.resolvePlay = resolve;
+      this.rejectPlay = reject;
+    });
+  }
+}
+
 test('range rejects invalid sizes', () => {
   for (const size of [-1, 1.5, NaN, Infinity, '10', null]) {
     assert.throws(() => byteRange('bytes=0-1', size), /INVALID_SIZE/);
@@ -174,4 +184,11 @@ test('media adapter rejects invalid config and handles early failures', async ()
   await assert.rejects(clip3, {name: 'AbortError'});
   element2.pending.shift().resolve();
   assert.equal(await resumeResolve, false);
+
+  let deferred;
+  const pendingStart = createMediaAdapter({resolveUrl: () => 'authorized:x',
+    makeAudio: () => (deferred = new DeferredAudio())});
+  const early = pendingStart.startClip('x');await tick();
+  pendingStart.stop();deferred.resolvePlay();
+  await assert.rejects(early, {name: 'AbortError'});
 });
