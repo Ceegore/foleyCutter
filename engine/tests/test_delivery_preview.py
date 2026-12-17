@@ -96,6 +96,9 @@ def test_status_and_handle_errors(monkeypatch, tmp_path):
         "verified": True}
     assert delivery.handle(None, {}, "export.recover", {"kind": "folder"}) == {
         "recovered": True}
+    with pytest.raises(delivery.ExportError) as caught:
+        delivery.handle(None, {}, "unknown.method", {})
+    assert caught.value.code == "UNKNOWN_METHOD"
     monkeypatch.setattr(export_managed, "handle",
                         lambda *a: {"managed": True})
     assert delivery.handle(None, {}, "export.preview",
