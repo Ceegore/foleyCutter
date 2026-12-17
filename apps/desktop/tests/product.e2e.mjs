@@ -2191,6 +2191,41 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await page.locator('.rr-panel .inline-error').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'RightRail-Kandidatenfehler zurückgesetzt',
     });
+    await page.evaluate(() => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.id = 'e2e-real-drop-input';
+      input.multiple = true;
+      input.style.display = 'none';
+      document.body.appendChild(input);
+    });
+    await page.setInputFiles('#e2e-real-drop-input', fixture);
+    await page.evaluate(() => {
+      const input = document.getElementById('e2e-real-drop-input');
+      if (!input) throw new Error('Datei-Input für Drop fehlt');
+      const dt = new DataTransfer();
+      for (const file of input.files) dt.items.add(file);
+      const zone = document.querySelector('.dropzone');
+      if (!zone) throw new Error('Dropzone fehlt');
+      zone.dispatchEvent(new DragEvent('drop', {
+        bubbles: true, cancelable: true, dataTransfer: dt,
+      }));
+      input.remove();
+    });
+    await page.locator('.panel--import .import-preview').waitFor({
+      state: 'visible', timeout: IMPORT_MS,
+    });
+    await page.locator('.panel--import .import-preview__list').filter({
+      hasText: 'foley-noise.mkv',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('importpanel-real-drop-success', 'ok');
+    const realDropCancel = page.getByTestId('import-cancel');
+    if (await realDropCancel.count() && await realDropCancel.isEnabled()) {
+      await realDropCancel.click();
+    }
+    await waitFor(async () => await page.locator('.panel--import .import-preview').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Echter Drop-Vorschau abgebrochen',
+    });
     await page.locator('.dropzone').evaluate((el) => {
       const dt = new DataTransfer();
       dt.items.add(new File(['keine mediendatei'], 'drop-probe.wav', {type: 'audio/wav'}));
@@ -2473,8 +2508,23 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await railRefresh.isEnabled(), {
       timeoutMs: INTERACTION_MS, label: 'RightRail nach Pager bereit',
     });
+    await waitFor(async () => await railNext.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'RightRail erneut nächste Seite aktiv',
+    });
+    await railNext.click();
+    await waitFor(async () => await railPrev.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'RightRail Offset 200 aktiv',
+    });
+    await waitFor(async () => await railRefresh.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'RightRail für Offset-Korrektur bereit',
+    });
     await clearIpcFaults(app);
     await railRefresh.click();
+    await waitFor(async () => await railNext.isDisabled()
+      && await railFault.locator('.rr-row').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'RightRail Offset-Korrektur auf erste Seite',
+    });
+    recordStep('ipc-rightrail-offset-correction', 'ok');
     recordStep('ipc-rightrail-pager', 'ok');
 
     await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
