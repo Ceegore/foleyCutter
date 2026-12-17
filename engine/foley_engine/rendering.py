@@ -421,7 +421,7 @@ def materialize_render(
             ff,
             fp,
         )
-    except FileExistsError as exc:  # pragma: no cover - wir leeren zuvor
+    except FileExistsError as exc:
         raise ValueError("RENDER_STAGING_CONFLICT") from exc
     try:
         status = render_media.verify_render(

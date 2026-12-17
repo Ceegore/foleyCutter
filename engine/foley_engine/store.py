@@ -73,7 +73,7 @@ class StoreError(ValueError):
         self.code = code
         self.details = details
 
-    def __repr__(self) -> str:  # pragma: no cover - Debug
+    def __repr__(self) -> str:
         return f"StoreError({self.code!r}, {str(self)!r})"
 
 
@@ -121,7 +121,7 @@ def _canonical_local_root(root: Path) -> tuple[Path, str]:
         raise StoreError("BAD_ROOT", "root muss ein Path sein")
     try:
         raw = str(root)
-    except Exception as exc:  # pragma: no cover - defensiv
+    except Exception as exc:
         raise StoreError("BAD_ROOT", "root unlesbar") from exc
     if not raw or "\x00" in raw:
         raise StoreError("BAD_ROOT", "root leer oder enthaelt NUL")
@@ -171,10 +171,7 @@ def sqlite_wal_fixed(version: str) -> bool:
     """
     if not isinstance(version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         return False
-    try:
-        parts = tuple(int(p) for p in version.split("."))
-    except ValueError:  # pragma: no cover - durch Regex abgedeckt
-        return False
+    parts = tuple(int(p) for p in version.split("."))
     return (
         parts >= MIN_SQLITE
         or (parts[0:2] == (3, 44) and parts[2] >= 6)
@@ -546,7 +543,7 @@ class Project:
                                      "Token bereits mit anderem Payload verwendet")
                 try:
                     return json.loads(row["response_json"])
-                except ValueError as exc:  # pragma: no cover - DB-Korruption
+                except ValueError as exc:
                     raise StoreError("RECEIPT_CORRUPT", "Receipt unlesbar") from exc
             result = fn()
             if not isinstance(result, Mapping):
@@ -584,7 +581,7 @@ class _ConnProxy:
     def execute(self, sql: str, *args: Any, **kwargs: Any) -> Any:
         return self._real.execute(sql, *args, **kwargs)
 
-    def __getattr__(self, name: str) -> Any:  # pragma: no cover - delegierend
+    def __getattr__(self, name: str) -> Any:
         return getattr(self._real, name)
 
 
@@ -758,7 +755,7 @@ def _checkpoint_and_close_prepare(conn: sqlite3.Connection) -> None:
 # Test-Hilfen (kein Produktionspfad)
 # ---------------------------------------------------------------------------
 
-def _create_in_temp(base: Path, name: str = "proj") -> Project:  # pragma: no cover
+def _create_in_temp(base: Path, name: str = "proj") -> Project:
     root = base / name
     root.mkdir()
     return Project.create(root, name=name)

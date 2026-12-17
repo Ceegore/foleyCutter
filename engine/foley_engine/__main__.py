@@ -171,7 +171,7 @@ class _StdinReader(threading.Thread):
         self._stream = stream
         self._sink = sink
 
-    def run(self) -> None:  # pragma: no cover - threading
+    def run(self) -> None:
         while True:
             try:
                 message = read_message(self._stream)

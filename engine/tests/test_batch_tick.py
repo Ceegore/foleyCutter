@@ -140,6 +140,19 @@ def test_tick_render_exception_and_mark_failed(monkeypatch, tmp_path):
     assert calls
 
 
+def test_tick_db_error_falls_back(monkeypatch, tmp_path):
+    class BadDB:
+        def execute(self, *a, **k):
+            raise RuntimeError("db")
+
+    p = SimpleNamespace(id="tick-bad", root=tmp_path, db=BadDB(),
+                        _recovery_done=True)
+    rt = batch._BatchRuntime()
+    monkeypatch.setattr(batch, "_rt", lambda *a: rt)
+    result = batch.tick(p, {})
+    assert result["started"] == 0
+
+
 def test_mark_failed(tmp_path):
     db = _DB()
     p = SimpleNamespace(db=db, root=tmp_path)

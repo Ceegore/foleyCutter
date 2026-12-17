@@ -1448,7 +1448,7 @@ def tick(p: Any, tools: Mapping[str, str]) -> dict[str, Any]:
             "'completed_with_issues')",
             (p.id,),
         ).fetchall()
-    except Exception:  # pragma: no cover - defensive
+    except Exception:
         batches = []
 
     # Fuer Dispatch nur aktiv laufende Batches; uebrige Zustaende nur fuer
