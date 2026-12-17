@@ -1394,6 +1394,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.keyboard.up('Alt');
     await page.keyboard.press('0');
     await page.locator('.wave__zoom button[aria-label="Verkleinern"]').click();
+    await page.locator('.wave__zoom').dispatchEvent('dblclick');
     await page.mouse.move(box.x + box.width + 20, box.y + box.height + 20);
     await page.locator('.wave-actions')
       .getByRole('button', {name: 'Auswahl aufheben', exact: true}).click();
@@ -1505,6 +1506,34 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await historyRow.click();
       await batchDialog.locator('.bt-status').waitFor({state: 'visible', timeout: IMPORT_MS});
     }
+    await batchDialog.locator('button').filter({hasText: /^Alle auswählen$/}).click();
+    await waitFor(async () => await batchDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Zusatzbatch startbar',
+    });
+    await batchDialog.getByTestId('batch-start').click();
+    await batchDialog.locator('.bt-status').waitFor({state: 'visible', timeout: IMPORT_MS});
+    const pauseBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Pausieren', exact: true});
+    await waitFor(async () => await pauseBatch.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Zusatzbatch pausierbar',
+    });
+    await pauseBatch.click();
+    const resumeBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Fortsetzen', exact: true});
+    await waitFor(async () => await resumeBatch.isEnabled(), {
+      timeoutMs: HEAVY_MS, intervalMs: 100, label: 'Zusatzbatch pausiert',
+    });
+    await resumeBatch.click();
+    const cancelBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Abbrechen', exact: true});
+    await waitFor(async () => await cancelBatch.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Zusatzbatch nach Fortsetzen abbrechbar',
+    });
+    await cancelBatch.click();
+    await waitFor(async () => {
+      const t = (await batchDialog.locator('.bt-status .bt-state').innerText().catch(() => '')).trim().toLowerCase();
+      return t === 'abgebrochen';
+    }, {timeoutMs: 120000, intervalMs: 300, label: 'Zusatzbatch abgebrochen'});
+    if (await batchDialog.locator('.bt-summary').count()) {
+      await batchDialog.locator('button[aria-label="Abschlussmeldung schließen"]').click();
+    }
     await batchDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Zusatzblock geschlossen',
@@ -1604,6 +1633,15 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await adoptOnly.click();
       await page.waitForTimeout(500);
     }
+    await rv.getByLabel('Basisname').fill('e2e-rv-drop');
+    await rv.getByLabel('Vorschlagziel').selectOption('new');
+    await rv.getByTestId('proposal-create').click();
+    await waitFor(async () => await rv.locator('.rv-item button')
+      .filter({hasText: 'Verwerfen'}).count() > 0, {
+      timeoutMs: HEAVY_MS, intervalMs: 150, label: 'neuer Vorschlag zum Verwerfen',
+    });
+    await rv.locator('.rv-item button').filter({hasText: 'Verwerfen'}).first().click();
+    await page.waitForTimeout(500);
     await rv.locator('button[aria-label="Vorschlagsdialog schließen"]').click();
     await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach Zusatzblock geschlossen',
