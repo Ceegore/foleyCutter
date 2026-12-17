@@ -55,6 +55,7 @@ test('inlineCandidateRefs walks arrays/objects and strips nested ids', () => {
     $id: 'root',
     properties: {
       candidate: {$ref: 'foley.candidate.dto', $id: 'inner'},
+      candidateExtra: {$ref: 'foley.candidate.dto', extra: true},
       other: {$ref: 'other', extra: true},
       array: [{$ref: '#/$defs/foley.candidate.dto'}, {$id: 'nested'}],
     },

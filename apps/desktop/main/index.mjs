@@ -214,7 +214,7 @@ async function start(){
     validateParams:(method,params)=>validators.check(`${method}.params`,params,`${method}.params`),
     validateResult:(method,result)=>validators.check(`${method}.result`,result,`${method}.result`),
     dialogs:{
-      show:(view,opts)=>win?dialog.showOpenDialog(win,opts):Promise.resolve({canceled:true,filePaths:[]}),
+      show:(view,opts)=>dialog.showOpenDialog(win,opts),
     },
   });
 
@@ -233,7 +233,7 @@ async function start(){
     if(!UI_ASSET_RE.test(name))return new Response(null,{status:404});
     let body;
     try{body=await readFile(join(uiRoot,name));}catch{return new Response(null,{status:404});}
-    const mime=MIME_BY_EXT.get(extname(name).toLowerCase())||'application/octet-stream';
+    const mime=MIME_BY_EXT.get(extname(name).toLowerCase());
     return new Response(body,{headers:{
       'Content-Type':mime,
       'Content-Security-Policy':CSP,

@@ -45,7 +45,6 @@ const LONG_CALL_METHODS=new Set([
 const UTF8=new TextEncoder();
 const TOKEN_HASH_RE=/^[a-f0-9]{64}$/;
 // Public media URL bound to the registry reverse-proxy scheme (main/index.mjs).
-const PUBLIC_MEDIA_PATH_RE=/^\/asset\/([a-f0-9]{64})$/;
 const REGISTRY_MEDIA_RE=/^foley-media:\/\/asset\/([a-f0-9]{64})$/;
 const FORBIDDEN_PARAM_KEYS=new Set(['path','root_path','target_path','files','root','paths','target']);
 const MARKDOWN_METHODS=new Set(['request.parse','request.commit']);
@@ -161,16 +160,13 @@ function isAudioArtifactPath(path){
   return Boolean(m);
 }
 function buildPublicUrl(token){
-  if(typeof token!=='string'||!TOKEN_HASH_RE.test(token))reject('BAD_RESULT');
   return `foley://media/asset/${token}`;
 }
 
 function extractTokenFromPublicUrl(url){
   if(typeof url!=='string'||url.length>512)return null;
-  const m=/^foley:\/\/media(\/asset\/[a-f0-9]{64})$/.exec(url);
-  if(!m)return null;
-  const p=PUBLIC_MEDIA_PATH_RE.exec(m[1]);
-  return p?p[1]:null;
+  const m=/^foley:\/\/media\/asset\/([a-f0-9]{64})$/.exec(url);
+  return m?m[1]:null;
 }
 
 export function createBridge(opts){

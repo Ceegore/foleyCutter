@@ -188,6 +188,12 @@ test('main starts one trusted window and registers all handlers', async () => {
     new Request('app://studio/not-allowed.js'))).status, 404);
   assert.equal((await protocolHandlers.get('foley')(
     new Request('foley://other/asset/' + 'a'.repeat(64)))).status, 404);
+  assert.equal((await protocolHandlers.get('foley')(
+    new Request('foley://media/asset/' + 'a'.repeat(64)))).status, 404);
+  assert.equal((await protocolHandlers.get('app')(
+    {method: 'GET', url: 'not-a-url'})).status, 404);
+  assert.equal((await protocolHandlers.get('app')(
+    new Request('app://studio/assets/missing-abcdefgh.js'))).status, 404);
 
   const requestCalls = [];
   webRequestHandler({url: 'app://studio/index.html'}, (v) => requestCalls.push(v));
@@ -250,7 +256,13 @@ test('main starts one trusted window and registers all handlers', async () => {
   contents.handlers.get('will-navigate')[0]({preventDefault() {this.prevented = true;}});
   contents.handlers.get('will-redirect')[0]({preventDefault() {}});
   contents.handlers.get('did-start-navigation')[0]({}, 'app://studio/index.html', false, true);
+  contents.handlers.get('did-start-navigation')[0]({}, 'app://studio/index.html', false, false);
+  contents.handlers.get('did-start-navigation')[0]({}, 'app://studio/index.html', true, true);
   contents.handlers.get('unresponsive')[0]();
+  const stop = contents.stop;
+  contents.stop = () => {throw new Error('stop');};
+  contents.handlers.get('unresponsive')[0]();
+  contents.stop = stop;
   contents.handlers.get('render-process-gone')[0]();
   assert.equal(win.reloads, 1);
 
@@ -264,8 +276,13 @@ test('main starts one trusted window and registers all handlers', async () => {
   assert.equal(ipcRemoved, 1);
   assert.equal(rpc.closeCode, 3000);
   assert.ok(rpc.calls.some((call) => call.method === 'shutdown'));
+  contents.handlers.get('render-process-gone')[0]();
   assert.ok(mainCrashHandlers.length >= 1);
   assert.ok(mainRejectionHandlers.length >= 1);
   for (const handler of mainCrashHandlers) handler(new Error('crash'));
   for (const handler of mainRejectionHandlers) handler(new Error('rejection'), Promise.resolve());
+  const afterFatal = await ipcHandler.fn(
+    {sender: contents, senderFrame: contents.mainFrame},
+    {method: 'hello', params: {protocol_version: 1}});
+  assert.deepEqual(afterFatal, {ok: false, code: 'MAIN_CRASH'});
 });

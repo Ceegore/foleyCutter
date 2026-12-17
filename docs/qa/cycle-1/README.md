@@ -6,7 +6,7 @@
 - **Renderer (Messpipeline, vorläufige Baseline):**
   - Playwright-JSCoverage → V8-to-Istanbul → Sourcemaps; unminifizierter Coverage-Build. **58,62 % Lines / 56,20 % Branches / 32,98 % Functions** (14-Schritt-Multi-Lauf mit Audio-Skip; 11-Schritt-Basis 51,96/55,64/25,00). Standard-E2E blockiert in dieser Umgebung am Audio-Fortschritt; B83-Installation verhält sich identisch. Details: [renderer-coverage.md](renderer-coverage.md).
 - **Node (52 neue Tests, Zwischenstand):**
-  - **145 Node-Tests**; alle gemessenen Produktmodule **100 % Lines und Functions**; Branch 100 % in allen Libs/Preload, 89,25 % Bridge, 85,71 % `main/index`; 94,26 % Branches gesamt inkl. Fixture. Renderer-Baseline und Audio-Umgebungsblocker siehe oben ([Beleg](node-coverage.md)).
+  - **145 Node-Tests**; alle gemessenen Produktmodule **100 % Lines und Functions**; Branch 100 % in allen Libs/Preload, 89,67 % Bridge, 90,53 % `main/index`; 95,03 % Branches gesamt inkl. Fixture. Renderer-Baseline und Audio-Umgebungsblocker siehe oben ([Beleg](node-coverage.md)).
 - **Python (631 neue Tests):**
 - **Python-Exklusions-Audit (5 neue Tests):**
   - `engine/tests/test_exclusions_edges.py` (**4 Tests**) plus Batch-Tick-DB-Fallback (**1 Test**); 54 → 20 Exklusionen reduziert, Rest dokumentiert ([Audit](python-exclusions-audit.md)).
