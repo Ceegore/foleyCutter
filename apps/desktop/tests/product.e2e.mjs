@@ -3121,6 +3121,131 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach >500 Quellen geschlossen',
     });
 
+    const overLimitBase = await page.evaluate(async () => {
+      const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
+      return (Array.isArray(res?.items) ? res.items : [])
+        .find((candidate) => candidate.decision === 'accepted')
+        ?? (Array.isArray(res?.items) ? res.items : [])[0] ?? null;
+    });
+    assert.ok(overLimitBase, 'Keine Basisvariante für Export-Überlimit');
+    const overLimitCandidates = Array.from({length: 501}, (_, i) => ({
+      ...overLimitBase,
+      candidate_id: `e2e-overlimit-${i}`,
+      name: `E2E_OVERLIMIT_${i}`,
+      decision: 'accepted',
+    }));
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'response', persistent: true,
+      value: {items: overLimitCandidates, total: overLimitCandidates.length},
+    });
+    await page.getByTestId('batch-trigger').click();
+    const batchOverLimitDialog = page.locator('.bt-dialog');
+    await batchOverLimitDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchOverLimitTrack = batchOverLimitDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchOverLimitTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Überlimit Quelle geladen',
+    });
+    await batchOverLimitTrack.check();
+    await waitFor(async () => await batchOverLimitDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Überlimit Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-overlimit-batch', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-overlimit-batch', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true,
+      value: {
+        batch_id: 'e2e-overlimit-batch', state: 'running', total: 1, succeeded: 0, failed: 0,
+        items: [],
+      },
+    });
+    await batchOverLimitDialog.getByTestId('batch-start').click();
+    await batchOverLimitDialog.locator('.bt-status .bt-state').filter({
+      hasText: 'Läuft',
+    }).first().waitFor({state: 'visible', timeout: HEAVY_MS});
+    await batchOverLimitDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog für Export-Überlimit geschlossen',
+    });
+    await page.getByTestId('export').click();
+    const exportOverLimit = page.locator('.modal');
+    await exportOverLimit.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const overLimitTarget = join(runRoot, 'export-overlimit');
+    mkdirSync(overLimitTarget, {recursive: true});
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: overLimitTarget});
+    await exportOverLimit.getByRole('button', {name: 'Ziel wählen', exact: true}).click();
+    await waitFor(async () => {
+      const txt = await exportOverLimit.locator('.field__path').first().innerText();
+      return txt && !/Noch nicht gewählt/i.test(txt);
+    }, {timeoutMs: INTERACTION_MS, label: 'Export-Überlimit-Ziel gewählt'});
+    await exportOverLimit.locator('.inline-warn').filter({
+      hasText: 'höchstens 500',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await waitFor(async () => (await exportOverLimit.locator('.export-summary').innerText())
+      .includes('501'), {
+      timeoutMs: INTERACTION_MS, label: 'Export-Überlimit 501 Varianten',
+    });
+    const overLimitPreview = exportOverLimit.getByRole('button', {name: 'Vorschau', exact: true});
+    await waitFor(async () => await overLimitPreview.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Export-Vorschau bei Überlimit deaktiviert',
+    });
+    await invokeReactOnClick(overLimitPreview, 'Export-Vorschau bei Überlimit');
+    await exportOverLimit.locator('.inline-error').filter({
+      hasText: 'Zu viele akzeptierte Varianten (501)',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-export-overlimit-guard', 'ok');
+    await clearIpcFaults(app);
+    await page.keyboard.press('Escape');
+    await waitFor(async () => await page.locator('.modal').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Export-Überlimit-Dialog geschlossen',
+    });
+
+    await page.getByTestId('batch-trigger').click();
+    const batchRestoreDialog = page.locator('.bt-dialog');
+    await batchRestoreDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchRestoreTrack = batchRestoreDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchRestoreTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Wiederherstellung Quelle geladen',
+    });
+    await batchRestoreTrack.check();
+    await waitFor(async () => await batchRestoreDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Wiederherstellung Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-restore-batch', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-restore-batch', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true,
+      value: {
+        batch_id: 'e2e-restore-batch', state: 'running', total: 1, succeeded: 0, failed: 0,
+        items: [],
+      },
+    });
+    await batchRestoreDialog.getByTestId('batch-start').click();
+    await batchRestoreDialog.locator('.bt-status .bt-state').filter({
+      hasText: 'Läuft',
+    }).first().waitFor({state: 'visible', timeout: HEAVY_MS});
+    recordStep('ipc-export-overlimit-candidates-restored', 'ok');
+    await batchRestoreDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Wiederherstellung geschlossen',
+    });
+    await clearIpcFaults(app);
+
     await ipcFault(app, {method: 'request.list', kind: 'error', code: 'E2E_REQUEST_LIST_FAIL'});
     await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
     const rqListFault = page.locator('.rq-modal');
