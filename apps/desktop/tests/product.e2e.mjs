@@ -375,6 +375,11 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     recordStep('01-start', 'ok');
     await page.keyboard.press('x');
     recordStep('center-no-active-item-guard', 'ok');
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.keyboard.press(' ');
+    recordStep('center-space-no-active-source', 'ok');
 
     await importTrigger.click();
     // Vorschau ist Standard: entweder import-confirm erscheint oder (Preflight aus) .source-row.
@@ -4487,7 +4492,12 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     recordStep('whitebox-requests-empty-input', 'ok');
     await rqImportWhite.getByRole('tab', {name: 'TXT', exact: true}).click();
     await rqTextWhite.fill('ID: E2E-TXT-75\nDateiname: `e2e-txt-75.wav`\n');
+    await ipcFault(app, {method: 'request.parse', kind: 'transform', delayMs: 800});
     await rqParseWhite.click();
+    await page.waitForTimeout(150);
+    await invokeReactOnClick(rqWhite.locator('button[aria-label="Schließen"]').first(), 'Auftragsdialog schließen während busy');
+    assert.equal(await rqWhite.count(), 1, 'Auftragsdialog schloss trotz busy');
+    recordStep('requests-close-busy-guard', 'ok');
     await waitFor(async () => await rqImportWhite.locator('.rq-table-wrap').count() > 0, {
       timeoutMs: INTERACTION_MS, label: 'Whitebox-Request-Vorschau',
     });
