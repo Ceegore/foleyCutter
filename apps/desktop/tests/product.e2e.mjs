@@ -1721,6 +1721,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       const items = Array.isArray(res?.items) ? res.items.map((c) => ({...c})) : [];
       const warned = items.filter((c) => Array.isArray(c.warnings) && c.warnings.length > 0);
       if (!warned.length) return null;
+      for (const c of items) {
+        c.rate = 0;
+      }
       for (const c of warned) {
         c.warnings = ['E2E_ACK_WARN_1', 'E2E_ACK_WARN_2', 'E2E_ACK_WARN_3', 'E2E_ACK_WARN_4'];
       }
@@ -1737,6 +1740,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }, {
       timeoutMs: INTERACTION_MS, label: 'Warnkandidat mit vier Warnungen geladen',
     });
+    const mockFrameText = (await rail.locator('.candidate-row__frames').first().innerText()).trim();
+    assert.equal(mockFrameText, '—', 'formatFrameCompact mit Rate 0 muss — liefern');
+    recordStep('format-frame-compact-zero-rate', 'ok');
     const warnRow = rail.locator('.rr-row:has(.rr-warn-panel)').first();
     if (await warnRow.count()) {
       await warnRow.locator('.rr-row__mark input').check();
@@ -1763,6 +1769,12 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'RightRail nach Warnungs-Mock aktualisiert',
     });
     recordStep('rightrail-warning-ack-overflow', 'ok');
+    const realWarnRowAfterMock = rail.locator('.rr-row:has(.rr-warn-panel)').first();
+    if (await realWarnRowAfterMock.count()) {
+      const realWarnAck = realWarnRowAfterMock.locator('.rr-ack-all input');
+      if (!(await realWarnAck.isChecked())) await realWarnAck.check();
+      recordStep('rightrail-real-warning-ack-after-mock', 'ok');
+    }
     const openRow = rail.locator('.rr-row:has(.dot--unreviewed)').first();
     if (await openRow.count()) {
       await openRow.locator('.rr-row__mark input').check();
@@ -4475,6 +4487,47 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: 'E2E_TRACKS_FAIL',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('project-open-tracks-error', 'ok');
+
+    await clearIpcFaults(app);
+    const tracksZeroRate = await page.evaluate(async () => {
+      const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
+      const items = (Array.isArray(res?.items) ? res.items : []).map((track, index) => (
+        index === 0 ? {...track, rate: 0} : track
+      ));
+      return {items, total: items.length};
+    });
+    assert.ok(tracksZeroRate.items.length > 0, 'Keine Tracks für Rate-0-Format');
+    await page.locator('.app-header').getByRole('button', {name: 'Projekt schließen', exact: true}).click();
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await ipcFault(app, {method: 'tracks.list', kind: 'response', value: tracksZeroRate});
+    await page.getByTestId('project-open').click();
+    await page.locator('.panel--center .panel__head .badge--muted').filter({
+      hasText: '—',
+    }).waitFor({state: 'visible', timeout: IMPORT_MS});
+    recordStep('format-rate-zero-badge', 'ok');
+
+    const tracksFractionRate = await page.evaluate(async () => {
+      const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
+      const items = (Array.isArray(res?.items) ? res.items : []).map((track, index) => (
+        index === 0 ? {...track, rate: 48000.5} : track
+      ));
+      return {items, total: items.length};
+    });
+    assert.ok(tracksFractionRate.items.length > 0, 'Keine Tracks für gebrochene Rate');
+    await page.locator('.app-header').getByRole('button', {name: 'Projekt schließen', exact: true}).click();
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await ipcFault(app, {method: 'tracks.list', kind: 'response', value: tracksFractionRate});
+    await page.getByTestId('project-open').click();
+    await page.locator('.panel--center .panel__head .badge--muted').filter({
+      hasText: '48000.50 Hz',
+    }).waitFor({state: 'visible', timeout: IMPORT_MS});
+    recordStep('format-rate-fraction-badge', 'ok');
 
     // Zweites, frisches Projekt: Namenspräfix ohne veröffentlichte Artefakte anwenden.
     await page.locator('.app-header').getByRole('button', {name: 'Projekt schließen', exact: true}).click();
