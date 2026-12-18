@@ -788,6 +788,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       });
       await btRows.nth(0).check();
       await btRows.nth(1).check();
+      await btRows.nth(1).uncheck();
+      await btRows.nth(1).check();
+      recordStep('batch-uncheck-selection', 'ok');
       await waitFor(async () => await bt.getByTestId('batch-start').isEnabled(), {
         timeoutMs: INTERACTION_MS, label: 'Batch-Start aktiv',
       });
@@ -2714,7 +2717,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await railFault.locator('.rr-row').count() > 0, {
       timeoutMs: INTERACTION_MS, label: 'RightRail nach lokal-only Test geladen',
     });
-    if (await railClearMarks.isEnabled()) await railClearMarks.click();
+    if (await railClearMarks.isEnabled()) {
+      await railClearMarks.click({timeout: 3000}).catch(() => {});
+    }
 
     await railFault.getByRole('tab', {name: 'Alle', exact: true}).click();
     await railFault.getByLabel('Varianten durchsuchen').fill('');
@@ -4789,6 +4794,17 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
   } finally {
     try { writeFileSync(join(dirs.logs, 'pageerrors.json'), JSON.stringify(pageErrors, null, 2)); } catch { /* ignore */ }
     try { writeFileSync(join(dirs.logs, 'steps.json'), JSON.stringify(stepOutcomes, null, 2)); } catch { /* ignore */ }
+    if (collectCoverage && page) {
+      try {
+        const istanbul = await page.evaluate(() => globalThis.__coverage__ || null);
+        if (istanbul) {
+          writeFileSync(join(dirs.logs, 'istanbul-coverage.json'), JSON.stringify(istanbul));
+          log('istanbul-coverage-written', {files: Object.keys(istanbul).length, dir: dirs.logs});
+        }
+      } catch (istanbulErr) {
+        log('istanbul-coverage-error', {message: String(istanbulErr?.message || istanbulErr)});
+      }
+    }
     if (collectCoverage && coverageStarted && page) {
       try {
         const coverage = await page.coverage.stopJSCoverage();

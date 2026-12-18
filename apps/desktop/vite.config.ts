@@ -1,12 +1,30 @@
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, '..', '..');
 const root = resolve(here, 'renderer');
 const outDir = resolve(here, 'dist');
 const entry = resolve(root, 'index.html');
+const require = createRequire(import.meta.url);
+const rendererIstanbul = process.env.FOLEY_RENDERER_ISTANBUL === '1';
+const babelPlugins: unknown[] = [];
+if (rendererIstanbul) {
+  const istanbulPlugin = require(resolve(
+    repoRoot, '.local', 'qa', 'node-lib', 'node_modules', 'babel-plugin-istanbul',
+  ));
+  babelPlugins.push([istanbulPlugin, {
+    cwd: repoRoot,
+    exclude: ['**/node_modules/**'],
+    compact: true,
+    produceSourceMap: true,
+    coverageGlobalScope: 'globalThis',
+    coverageGlobalScopeFunc: false,
+  }]);
+}
 
 /**
  * Strikte Produktions-CSP für das Renderer-Bundle. Medien laufen ausschließlich
@@ -46,7 +64,10 @@ function cspPlugin(): Plugin {
 export default defineConfig({
   root,
   base: './',
-  plugins: [react(), cspPlugin()],
+  plugins: [
+    react(rendererIstanbul ? {babel: {plugins: babelPlugins}} : undefined),
+    cspPlugin(),
+  ],
   build: {
     outDir,
     emptyOutDir: true,

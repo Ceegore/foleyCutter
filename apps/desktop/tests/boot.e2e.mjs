@@ -97,6 +97,10 @@ test('boot: Boot- und Provider-Fehlerpfade mit eigener JSCoverage', {timeout: 18
         state: 'visible', timeout: 15000,
       });
       const body = (await page.locator('body').innerText()).replace(/\s+/g, ' ').trim();
+      const istanbul = await page.evaluate(() => globalThis.__coverage__ || null).catch(() => null);
+      if (istanbul) {
+        writeFileSync(join(logs, `boot-${scenario.name}-istanbul.json`), JSON.stringify(istanbul), 'utf8');
+      }
       const entries = await page.coverage.stopJSCoverage();
       const rawPath = join(logs, `boot-${scenario.name}.json`);
       writeFileSync(rawPath, JSON.stringify(entries), 'utf8');
