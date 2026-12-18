@@ -1210,6 +1210,26 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       assert.equal(await page.getByLabel('Ende (exklusiv)').inputValue(), zoomEnd, 'Gesamtansicht aenderte Ende');
       recordStep('wave-zoom-preserves-selection', 'ok');
 
+      const wavePointerBox = await zoomWave.boundingBox();
+      assert.ok(wavePointerBox, 'Wellenform-Bounding-Box fehlt');
+      const wavePointerY = wavePointerBox.y + wavePointerBox.height * 0.65;
+      await page.keyboard.down('Shift');
+      await page.mouse.move(wavePointerBox.x + wavePointerBox.width * 0.3, wavePointerY);
+      await page.mouse.down();
+      await page.mouse.move(wavePointerBox.x + wavePointerBox.width * 0.6, wavePointerY, {steps: 5});
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
+      await page.getByLabel('Start (Frame)').fill(zoomStart);
+      await page.getByLabel('Ende (exklusiv)').fill(zoomEnd);
+      await zoomWave.dispatchEvent('pointerup', {
+        pointerId: 987654,
+        clientX: wavePointerBox.x + 10,
+        clientY: wavePointerY,
+        button: 0,
+      });
+      await page.waitForTimeout(100);
+      recordStep('wave-pointer-create-and-release-guard', 'ok');
+
       // B60: Markierte Varianten haben Vorrang; Sequenz/Endlos muessen auch
       // bei leerer aktueller Filteransicht verfuegbar sein und diese spielen.
       await page.locator('.rr-tabs').getByRole('tab', {name: 'Alle', exact: true}).click();
