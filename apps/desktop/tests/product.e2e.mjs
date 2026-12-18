@@ -4944,7 +4944,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.waitForTimeout(1000);
     await clearIpcFaults(app);
     await ipcFault(app, {
-      method: 'batch.status', kind: 'response', persistent: true, delayMs: 3000,
+      method: 'batch.status', kind: 'response', persistent: true, delayMs: 6000,
       value: {
         batch_id: 'e2e-exit-batch', state: 'running', total: 1, succeeded: 0, failed: 0,
         items: [],
@@ -4979,6 +4979,19 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       code: 'E2E_RACE_SAVE_FAIL',
     });
     await invokeReactOnClick(rvUnmountRace.getByTestId('draft-save'), 'Revision-Race: zweiter Save');
+    await page.waitForTimeout(250);
+    await invokeReactOnClick(rvUnmountRace.getByTestId('draft-save'), 'Revision-Race: realer Save für Draft');
+    await rvUnmountRace.locator('.rv-meta').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'editor.reset', kind: 'response', delayMs: 6000,
+      value: {deleted: true, draft_id: 'e2e-race-draft'},
+    });
+    await invokeReactOnClick(rvUnmountRace.getByTestId('draft-reset'), 'Revision-Race: erster Reset');
+    await ipcFault(app, {
+      method: 'editor.reset', kind: 'error', delayMs: 6000,
+      code: 'E2E_RACE_RESET_FAIL',
+    });
+    await invokeReactOnClick(rvUnmountRace.getByTestId('draft-reset'), 'Revision-Race: zweiter Reset');
     recordStep('race-revision-draft-requests-pending', 'ok');
     await invokeReactOnClick(page.getByRole('button', {
       name: 'Projekt schließen', exact: true,
