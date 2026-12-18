@@ -450,6 +450,16 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       return probe.hasSurface;
     }, {timeoutMs: HEAVY_MS, intervalMs: 150, label: 'Wellenform-Peaks geladen'});
     recordStep('peaks', 'ok');
+    await page.evaluate(() => {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('tabindex', '0');
+      svg.id = 'e2e-focus-svg';
+      document.body.appendChild(svg);
+      svg.focus();
+    });
+    await page.keyboard.press('x');
+    await page.evaluate(() => document.getElementById('e2e-focus-svg')?.remove());
+    recordStep('center-keyboard-svg-focus', 'ok');
     const resetLastRenderEarly = page.getByRole('button', {name: 'Auf letzte Variante', exact: true});
     await waitFor(async () => await resetLastRenderEarly.count() === 1, {
       timeoutMs: INTERACTION_MS, label: 'Auf-letzte-Variante-Schaltfläche vorhanden',
@@ -1706,6 +1716,27 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await rail.locator('.rr-row').count() > 0, {
       timeoutMs: INTERACTION_MS, label: 'RightRail-Zeilen nach Markierung geladen',
     });
+    const mockWarningPage = await page.evaluate(async () => {
+      const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
+      const items = Array.isArray(res?.items) ? res.items.map((c) => ({...c})) : [];
+      const warned = items.filter((c) => Array.isArray(c.warnings) && c.warnings.length > 0);
+      if (!warned.length) return null;
+      for (const c of warned) {
+        c.warnings = ['E2E_ACK_WARN_1', 'E2E_ACK_WARN_2', 'E2E_ACK_WARN_3', 'E2E_ACK_WARN_4'];
+      }
+      return {...res, items};
+    });
+    assert.ok(mockWarningPage, 'Kein Warnkandidat für >3-Ack-Summary');
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'response', value: mockWarningPage, persistent: true,
+    });
+    await rail.locator('button[aria-label="Varianten aktualisieren"]').click();
+    await waitFor(async () => {
+      const firstWarn = rail.locator('.rr-row:has(.rr-warn-panel)').first();
+      return await firstWarn.locator('.rr-warn-list input').count() > 3;
+    }, {
+      timeoutMs: INTERACTION_MS, label: 'Warnkandidat mit vier Warnungen geladen',
+    });
     const warnRow = rail.locator('.rr-row:has(.rr-warn-panel)').first();
     if (await warnRow.count()) {
       await warnRow.locator('.rr-row__mark input').check();
@@ -1722,8 +1753,16 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       const ackAll = warnRow.locator('.rr-ack-all input');
       if (await ackAll.isChecked()) await ackAll.uncheck();
       await ackAll.check();
+      await ackAll.uncheck();
+      await ackAll.check();
       await clearMarks.click();
     }
+    await clearIpcFaults(app);
+    await rail.locator('button[aria-label="Varianten aktualisieren"]').click();
+    await waitFor(async () => await rail.locator('.rr-row').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'RightRail nach Warnungs-Mock aktualisiert',
+    });
+    recordStep('rightrail-warning-ack-overflow', 'ok');
     const openRow = rail.locator('.rr-row:has(.dot--unreviewed)').first();
     if (await openRow.count()) {
       await openRow.locator('.rr-row__mark input').check();
@@ -2615,6 +2654,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.getByLabel('Präfix', {exact: true}).fill('');
     await page.getByLabel('Basisname', {exact: true}).fill('e2e');
     await page.getByLabel('Basisname', {exact: true}).fill('');
+    await page.getByLabel('Präfix', {exact: true}).fill('e2e');
+    await page.getByLabel('Basisname', {exact: true}).fill('e2e-base');
+    recordStep('render-prefix-basename-params', 'ok');
     await page.getByLabel('Start (Frame)').fill('1000');
     await page.getByLabel('Ende (exklusiv)').fill('5000');
     await page.getByTestId('render').click();
@@ -2623,6 +2665,8 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: HEAVY_MS, intervalMs: 100, label: 'letzter Render für Auswahl-Reset',
     });
     await resetLast.click();
+    await page.getByLabel('Präfix', {exact: true}).fill('');
+    await page.getByLabel('Basisname', {exact: true}).fill('');
     const existingRenderCandidate = await page.evaluate(async () => {
       const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
       const first = (Array.isArray(res?.items) ? res.items : [])[0] ?? null;
