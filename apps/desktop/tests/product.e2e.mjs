@@ -338,6 +338,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
           if (!res || res.ok !== true || !res.value || typeof res.value !== 'object') return res;
           const value = structuredClone(res.value);
           if (typeof fault.total === 'number') value.total = fault.total;
+          if (fault.patch && typeof fault.patch === 'object') Object.assign(value, fault.patch);
           if (fault.unlock && Array.isArray(value.items)) {
             value.items = value.items.map((item) => ({...item, locked: false}));
           }
@@ -536,6 +537,33 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     // Echte Wiedergabe: Quelle hoeren, aktuellen Zeitfortschritt am Audio-Element lesen.
     // Das Element stammt aus new Audio() und ist nicht am DOM angehaengt.
     if (skipPlayback) {
+      const playCallsBefore = await page.evaluate(() => globalThis.__e2ePlayCalls || 0);
+      await page.evaluate(() => {
+        const desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'duration');
+        window.__e2eDurationDesc = desc;
+        Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
+          configurable: true, get() { return NaN; },
+        });
+      });
+      await page.getByTestId('play').click();
+      await waitFor(async () => await page.evaluate(
+        (before) => (globalThis.__e2ePlayCalls || 0) > before, playCallsBefore,
+      ), {timeoutMs: INTERACTION_MS, label: 'Audio-Play für Duration-Guard'});
+      await page.evaluate(() => {
+        const el = globalThis.__e2eAudio;
+        if (!el) throw new Error('Audio-Element für Duration-Guard fehlt');
+        el.dispatchEvent(new Event('loadedmetadata'));
+        el.dispatchEvent(new Event('timeupdate'));
+        el.dispatchEvent(new Event('ended'));
+      });
+      await page.waitForTimeout(150);
+      await page.evaluate(() => {
+        if (window.__e2eDurationDesc) {
+          Object.defineProperty(HTMLMediaElement.prototype, 'duration', window.__e2eDurationDesc);
+          delete window.__e2eDurationDesc;
+        }
+      });
+      recordStep('media-player-invalid-duration-guards', 'ok');
       recordStep('playback', 'skipped-no-audio-device');
     } else {
       await page.getByTestId('play').click();
@@ -3683,6 +3711,81 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await clearIpcFaults(app);
     recordStep('ipc-batch-unmount-timer', 'ok');
 
+    const openBatchForPollClose = async (suffix) => {
+      await page.getByTestId('batch-trigger').click();
+      const dlg = page.locator('.bt-dialog');
+      await dlg.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      const track = dlg.locator('.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+      await waitFor(async () => await track.count() > 0, {
+        timeoutMs: INTERACTION_MS, label: `Batch-Quelle für ${suffix}`,
+      });
+      await track.check();
+      const startBtn = dlg.getByTestId('batch-start');
+      await waitFor(async () => await startBtn.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: `Batch-Start für ${suffix}`,
+      });
+      return {dlg, startBtn};
+    };
+    {
+      const {dlg, startBtn} = await openBatchForPollClose('Generation-Erfolg');
+      await ipcFault(app, {
+        method: 'batch.create', kind: 'response',
+        value: {batch_id: 'e2e-gen-batch', state: 'draft'},
+      });
+      await ipcFault(app, {
+        method: 'batch.start', kind: 'response',
+        value: {batch_id: 'e2e-gen-batch', state: 'running'},
+      });
+      await ipcFault(app, {
+        method: 'batch.status', kind: 'response',
+        value: {batch_id: 'e2e-gen-batch', state: 'running', total: 1, succeeded: 0, failed: 0, items: []},
+      });
+      await ipcFault(app, {
+        method: 'batch.status', kind: 'response', delayMs: 800,
+        value: {batch_id: 'e2e-gen-batch', state: 'running', total: 1, succeeded: 0, failed: 0, items: []},
+      });
+      await startBtn.click();
+      await waitFor(async () => await dlg.locator('.bt-status .bt-state').filter({
+        hasText: 'Läuft',
+      }).count() > 0, {timeoutMs: INTERACTION_MS, label: 'Poll-Generation Läuft sichtbar'});
+      await page.waitForTimeout(150);
+      await dlg.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+      await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Dialog für Poll-Generation geschlossen',
+      });
+      await page.waitForTimeout(1000);
+      recordStep('ipc-batch-poll-generation-mismatch', 'ok');
+    }
+    {
+      const {dlg, startBtn} = await openBatchForPollClose('Generation-Fehler');
+      await ipcFault(app, {
+        method: 'batch.create', kind: 'response',
+        value: {batch_id: 'e2e-gen-fail-batch', state: 'draft'},
+      });
+      await ipcFault(app, {
+        method: 'batch.start', kind: 'response',
+        value: {batch_id: 'e2e-gen-fail-batch', state: 'running'},
+      });
+      await ipcFault(app, {
+        method: 'batch.status', kind: 'response',
+        value: {batch_id: 'e2e-gen-fail-batch', state: 'running', total: 1, succeeded: 0, failed: 0, items: []},
+      });
+      await ipcFault(app, {
+        method: 'batch.status', kind: 'error', delayMs: 800, code: 'E2E_POLL_GEN_FAIL',
+      });
+      await startBtn.click();
+      await waitFor(async () => await dlg.locator('.bt-status .bt-state').filter({
+        hasText: 'Läuft',
+      }).count() > 0, {timeoutMs: INTERACTION_MS, label: 'Poll-Generation-Fehler Läuft sichtbar'});
+      await page.waitForTimeout(150);
+      await dlg.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+      await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Dialog für Poll-Generation-Fehler geschlossen',
+      });
+      await page.waitForTimeout(1000);
+      recordStep('ipc-batch-poll-generation-error-mismatch', 'ok');
+    }
+
     const manyTracks = await page.evaluate(async () => {
       const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
       const base = (Array.isArray(res?.items) ? res.items : [])[0];
@@ -4519,6 +4622,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     recordStep('ipc-export-preview-blocked', 'ok');
     await ipcFault(app, {method: 'export.preview', kind: 'transform', delayMs: 700});
     await exportMock.locator('button').filter({hasText: /^Vorschau$/}).click();
+    await page.waitForTimeout(100);
+    await invokeReactOnClick(exportMock.getByTestId('inspect-recovery'),
+      'Recovery-Status während laufender Vorschau');
     await exportMock.locator('.seg__btn').filter({hasText: /^Delta$/}).click();
     await page.waitForTimeout(1000);
     assert.equal(await exportMock.locator('.preview-list').count(), 0,
@@ -4757,7 +4863,17 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     assert.ok(tracksShortFrames.items.length > 0, 'Keine Tracks für Kurz-Frames');
 
-    // Loop-Anfragen, die nach dem Projekt-Schließen (Unmount) auflaufen.
+    // RightRail-Markieren und Loop-Anfragen laufen nach dem Projekt-Schließen (Unmount) auf.
+    const rrMarkAllUnmount = page.locator('.rr-panel').getByRole('button', {
+      name: 'Alle gefilterten', exact: true,
+    });
+    await waitFor(async () => await rrMarkAllUnmount.isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Alle gefilterten für Unmount-Race bereit',
+    });
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'response', delayMs: 1500, value: {items: [], total: 0},
+    });
+    await rrMarkAllUnmount.click();
     await page.locator('.app-header').getByRole('button', {name: 'Loop', exact: true}).click();
     await page.locator('.lp-dialog').waitFor({state: 'visible', timeout: INTERACTION_MS});
     await ipcFault(app, {
@@ -4773,7 +4889,7 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       name: 'Projekt schließen', exact: true,
     }), 'Projekt schließen während Loop-Anfragen');
     await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(1800);
     recordStep('loop-request-unmounted-success', 'ok');
 
     await app.evaluate((_electron, payload) => {
@@ -4805,8 +4921,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: dirs.project});
     await ipcFault(app, {method: 'tracks.list', kind: 'response', value: tracksShortFrames});
+    await ipcFault(app, {method: 'project.open', kind: 'transform', patch: {name: ''}});
     await page.getByTestId('project-open').click();
     await page.locator('.wave').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await waitFor(async () => (await page.locator('.app-header__sub').innerText()).trim() === '—', {
+      timeoutMs: INTERACTION_MS, label: 'Leerer Projektname im Header als —',
+    });
+    recordStep('appheader-empty-project-name', 'ok');
     await page.locator('.wave').focus();
     await page.keyboard.press('+');
     await page.waitForTimeout(150);
