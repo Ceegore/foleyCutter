@@ -512,6 +512,16 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     // Die Checkboxen sind die einzige Bestaetigung — es wird genau der aktuelle UI-Zustand geprueft.
     const ackBoxes = await page.locator('input[data-testid^="ack-"]').all();
     recordStep('ack-count', String(ackBoxes.length));
+    if (ackBoxes.length > 0) {
+      for (const cb of ackBoxes) {
+        if (await cb.isChecked()) await cb.uncheck();
+      }
+      await invokeReactOnClick(page.getByTestId('accept'), 'Accept-Guard ohne Warnungsbestätigung');
+      await page.waitForTimeout(200);
+      assert.equal(await page.getByTestId('export').isDisabled(), true,
+        'Accept ohne Warnungsbestätigung akzeptierte dennoch');
+      recordStep('accept-guard-unacked', 'ok');
+    }
     for (const cb of ackBoxes) {
       if (!(await cb.isChecked())) await cb.check();
     }
@@ -747,6 +757,18 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
         timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach Entwurf geschlossen',
       });
+      await page.getByTestId('revision-tools-trigger').click();
+      await rv.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await rv.locator('.rv-meta').waitFor({state: 'visible', timeout: INTERACTION_MS});
+      const closeRv3 = rv.getByRole('button', {name: 'Vorschlagsdialog schließen', exact: true});
+      await waitFor(async () => await closeRv3.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach erneutem Öffnen schließbar',
+      });
+      await closeRv3.click();
+      await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
+        timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach erneutem Öffnen geschlossen',
+      });
+      recordStep('draft-reopen-effect-guard', 'ok');
       recordStep('draft-restore-ui', 'ok');
 
       // Loop-Render: neue Variante, erhaltene Quelle und erhaltener Editorbereich.
@@ -2215,6 +2237,40 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: 'E2E_IMPORT_PREVIEW_FAIL',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('importpanel-preview-error', 'ok');
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {method: 'import.preview', kind: 'error', code: 'DIALOG_CANCELED'});
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'Auswahl abgebrochen.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('importpanel-preview-cancel-code', 'ok');
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {
+      method: 'import.preview', kind: 'response',
+      value: {items: [null], errors: []},
+    });
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: /size_bytes|Cannot read propert/,
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('importpanel-preview-malformed-item', 'ok');
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {
+      method: 'import.preview', kind: 'response',
+      value: {items: [{basename: 'neg.wav', size_bytes: -1}], errors: []},
+    });
+    await page.getByTestId('import-files').click();
+    await waitOrError(page, page.locator('.panel--import .import-preview'), {
+      timeoutMs: IMPORT_MS, label: 'Importvorschau mit ungültiger Größe',
+    });
+    if (await page.getByTestId('import-cancel').count()) await page.getByTestId('import-cancel').click();
+    recordStep('importpanel-preview-invalid-size', 'ok');
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: fixture});
