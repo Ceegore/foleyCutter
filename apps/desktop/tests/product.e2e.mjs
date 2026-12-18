@@ -3441,6 +3441,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     await bulkReject.click();
     await railFault.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await patchPlatformThrow(page, 'crypto', 'string');
+    await railFault.getByTestId('rr-bulk-confirm').click();
+    await railFault.locator('.rr-bulk .inline-error').filter({
+      hasText: 'Unbekannter Fehler',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await restorePlatform(page, 'crypto');
+    recordStep('rightrail-bulk-nonerror-fallback', 'ok');
     await ipcFault(app, {
       method: 'review.bulk', kind: 'response',
       value: {
@@ -3510,6 +3517,31 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: 'Rückgängig: 0 übernommen',
     }).last().waitFor({state: 'visible', timeout: HEAVY_MS});
     recordStep('ipc-rightrail-undo-missing-id', 'ok');
+
+    const badIdUndoRow = railFault.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    const badIdUndoMark = badIdUndoRow.locator('.rr-row__mark input[type="checkbox"]');
+    if (!(await badIdUndoMark.isChecked())) await badIdUndoMark.check();
+    await waitFor(async () => await bulkReject.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Sammelablehnung für Undo mit ungültiger ID bereit',
+    });
+    await bulkReject.click();
+    await railFault.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'review.bulk', kind: 'response',
+      value: {
+        action_id: 'E2E-BAD-ID-ACTION',
+        results: [],
+        counts: {applied: 1, skipped: 0, conflict: 0, total: 1},
+        applied_ids: [{candidate_id: 4242}],
+      },
+    });
+    await railFault.getByTestId('rr-bulk-confirm').click();
+    const badIdUndo = railFault.getByTestId('rr-undo');
+    await badIdUndo.waitFor({state: 'visible', timeout: HEAVY_MS});
+    await badIdUndo.click();
+    await railFault.locator('.rr-bulk .inline-error').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-rightrail-undo-bad-candidate-id', 'ok');
 
     await ipcFault(app, {method: 'review.set', kind: 'error', code: 'E2E_RR_ACTION_FAIL'});
     await railFault.locator('.rr-action--bad').first().click();
@@ -4350,15 +4382,26 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'Namenspräfix vorherige Seite',
     });
     await namingBack.click();
+    const namingApplyNonErr = namingFault.getByRole('button', {name: 'Anwenden', exact: true});
+    await waitFor(async () => await namingApplyNonErr.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Namenspräfix Nicht-Error anwendbar',
+    });
+    await patchPlatformThrow(page, 'date-now', 'string');
+    await namingApplyNonErr.click();
+    await rqFault.locator('.inline-error').filter({hasText: 'FEHLER'}).waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await restorePlatform(page, 'date-now');
+    recordStep('requests-naming-apply-nonerror', 'ok');
     await ipcFault(app, {method: 'naming.apply', kind: 'error', code: 'E2E_NAMING_APPLY_FAIL'});
     const namingApplyFault = namingFault.getByRole('button', {name: 'Anwenden', exact: true});
     await waitFor(async () => await namingApplyFault.isEnabled(), {
       timeoutMs: INTERACTION_MS, label: 'Namenspräfix Fault anwendbar',
     });
     await namingApplyFault.click();
-    await rqFault.locator('.inline-error').first().waitFor({
-      state: 'visible', timeout: INTERACTION_MS,
-    });
+    await rqFault.locator('.inline-error').filter({
+      hasText: 'E2E_NAMING_APPLY_FAIL',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('ipc-naming-apply-error', 'ok');
     await ipcFault(app, {
       method: 'naming.apply', kind: 'response', value: {committed: [], count: 1},
@@ -5550,6 +5593,20 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: dirs.project});
+    await patchPlatformThrow(page, 'abort-controller', 'string');
+    await page.getByTestId('project-open').click();
+    await page.locator('.app-header').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.waitForTimeout(300);
+    await restorePlatform(page, 'abort-controller');
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }), 'Projekt schließen nach Store-Fehlerfallback');
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    recordStep('store-refresh-nonerror-fallback', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
     await ipcFault(app, {method: 'tracks.list', kind: 'response', value: tracksShortFrames});
     await ipcFault(app, {method: 'project.open', kind: 'transform', patch: {name: ''}});
     await ipcFault(app, {
@@ -5583,6 +5640,46 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     await page.waitForTimeout(300);
     recordStep('wave-tick-clip-precision-rate', 'ok');
+    await patchPlatformThrow(page, 'crypto', 'string');
+    await page.getByTestId('render').click();
+    await page.locator('.inline-error').filter({hasText: 'Render fehlgeschlagen'}).waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await restorePlatform(page, 'crypto');
+    recordStep('center-render-nonerror-fallback', 'ok');
+    const decisionCandidates = await page.evaluate(async () => {
+      const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
+      const items = Array.isArray(res?.items) ? res.items : [];
+      return {
+        preferred: items.find((c) => c.decision === 'unreviewed')
+          ?? items.find((c) => c.decision !== 'accepted' && c.decision !== 'rejected') ?? null,
+      };
+    });
+    const decisionName = decisionCandidates.preferred?.name ?? null;
+    assert.ok(decisionName, 'Keine passende Variante für Entscheidungs-Fallbacks');
+    await page.locator('.rr-panel .rr-row').filter({hasText: decisionName})
+      .first().locator('.candidate-row__name').click();
+    await waitFor(async () => (await page.locator('.candidate-detail__name').innerText().catch(() => ''))
+      .includes(decisionName), {
+      timeoutMs: INTERACTION_MS, label: 'Variante für Entscheidungs-Fallbacks aktiv',
+    });
+    const decisionAckBoxes = await page.locator('input[data-testid^="ack-"]').all();
+    for (const box of decisionAckBoxes) {
+      if (!(await box.isChecked())) await box.check();
+    }
+    await page.waitForTimeout(150);
+    await patchPlatformThrow(page, 'crypto', 'string');
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.keyboard.press('d');
+    await page.waitForTimeout(250);
+    await page.keyboard.press('s');
+    await page.waitForTimeout(250);
+    await page.getByTestId('accept').click();
+    await page.waitForTimeout(350);
+    await restorePlatform(page, 'crypto');
+    recordStep('center-decision-nonerror-fallback', 'ok');
 
     // Zweites, frisches Projekt: Namenspräfix ohne veröffentlichte Artefakte anwenden.
     await page.locator('.app-header').getByRole('button', {name: 'Projekt schließen', exact: true}).click();
