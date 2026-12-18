@@ -2835,6 +2835,51 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     await page.getByTestId('import-preflight').check();
     recordStep('importpanel-commit-response-errors', 'ok');
+    await page.getByTestId('import-preflight').uncheck();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {
+      method: 'import.commit', kind: 'response',
+      value: {items: null, errors: [{basename: '', message: 'E2E_MSG_FALLBACK'}]},
+    });
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .import-problems--error').filter({
+      hasText: 'E2E_MSG_FALLBACK',
+    }).waitFor({state: 'visible', timeout: IMPORT_MS});
+    recordStep('importpanel-commit-malformed-items', 'ok');
+    await clearIpcFaults(app);
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {
+      method: 'import.commit', kind: 'response', value: {items: null, errors: null},
+    });
+    await page.getByTestId('import-files').click();
+    await page.locator('.toast').filter({hasText: 'Import: 0 Quellen'}).last()
+      .waitFor({state: 'visible', timeout: IMPORT_MS});
+    await waitFor(async () => await page.getByTestId('import-files').isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Import nach malformed Errors-Array bereit',
+    });
+    recordStep('importpanel-commit-malformed-errors', 'ok');
+    await clearIpcFaults(app);
+    await page.getByTestId('import-preflight').check();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {method: 'import.preview', kind: 'response', value: {}});
+    await page.getByTestId('import-files').click();
+    await waitOrError(page, page.locator('.panel--import .import-preview'), {
+      timeoutMs: IMPORT_MS, label: 'Importvorschau mit malformed Antwort',
+    });
+    await waitFor(async () => await page.getByTestId('import-confirm').isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Importbestätigung bei leerer Malformed-Vorschau gesperrt',
+    });
+    await page.getByTestId('import-cancel').click();
+    await waitFor(async () => await page.locator('.panel--import .import-preview').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Malformed-Vorschau geschlossen',
+    });
+    recordStep('importpanel-preview-malformed-response', 'ok');
 
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
