@@ -1814,6 +1814,49 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     await draftLoad.click();
     await page.waitForTimeout(300);
+    const malformedDrafts = [
+      {value: {draft: []}, error: 'Ungültige Entwurfsantwort'},
+      {value: {draft: {
+        draft_id: '', assignment_id: 'a', track_id: 't',
+        start_frame: 0, end_frame_exclusive: 10, state_version: 1,
+      }}, error: 'Ungültige Entwurfsantwort'},
+      {value: {draft: {
+        draft_id: 'd', assignment_id: '', track_id: 't',
+        start_frame: 0, end_frame_exclusive: 10, state_version: 1,
+      }}, error: 'Ungültige Entwurfsantwort'},
+      {value: {draft: {
+        draft_id: 'd', assignment_id: 'a', track_id: '',
+        start_frame: 0, end_frame_exclusive: 10, state_version: 1,
+      }}, error: 'Ungültige Entwurfsantwort'},
+      {value: {draft: {
+        draft_id: 'd', assignment_id: 'a', track_id: 't',
+        start_frame: 5, end_frame_exclusive: 5, state_version: 1,
+      }}, error: 'Ungültiger Entwurfsbereich'},
+      {value: {draft: {
+        draft_id: 'd', assignment_id: 'a', track_id: 't',
+        start_frame: 0, end_frame_exclusive: 10, state_version: 0,
+      }}, error: 'Ungültige Entwurfsversion'},
+    ];
+    for (const entry of malformedDrafts) {
+      await waitFor(async () => await draftLoad.isEnabled(), {
+        timeoutMs: INTERACTION_MS, label: 'Entwurf laden nach Malformed-Fall aktiv',
+      });
+      await ipcFault(app, {
+        method: 'editor.get_draft', kind: 'response', value: entry.value,
+      });
+      await draftLoad.click();
+      await page.waitForTimeout(150);
+      await rv.locator('.inline-error').filter({
+        hasText: entry.error,
+      }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    }
+    recordStep('revision-draft-malformed-shapes', 'ok');
+    await clearIpcFaults(app);
+    await waitFor(async () => await draftLoad.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Entwurf laden nach Malformed-Fällen aktiv',
+    });
+    await draftLoad.click();
+    await page.waitForTimeout(300);
     await rv.getByLabel('Vorschlagziel').selectOption('existing');
     await rv.getByLabel('Vorschlagziel').selectOption('new');
     await rv.getByLabel('Herkunft des Vorschlags').selectOption('manual');
@@ -1883,6 +1926,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await draftSave.isEnabled(), {
       timeoutMs: INTERACTION_MS, label: 'Entwurf speichern für Fehlerfall aktiv',
     });
+    await ipcFault(app, {method: 'editor.save_draft', kind: 'response', value: []});
+    await draftSave.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'Ungültige Entwurfsantwort',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('revision-save-draft-malformed', 'ok');
+    await clearIpcFaults(app);
     await ipcFault(app, {method: 'editor.save_draft', kind: 'error', code: 'E2E_SAVE_DRAFT_FAIL'});
     await draftSave.click();
     await rv.locator('.inline-error').filter({
