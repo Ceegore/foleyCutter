@@ -4867,6 +4867,26 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await rrRaceRefresh.click();
     recordStep('race-rightrail-requests-pending', 'ok');
 
+    const raceSourceOne = page.locator('.source-row:not(.is-active)').first();
+    await waitFor(async () => await raceSourceOne.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Quellenwechsel-Race: erste Quelle vorhanden',
+    });
+    await ipcFault(app, {
+      method: 'media.peaks', kind: 'response', delayMs: 6000,
+      value: {min: [], max: [], frames: 1},
+    });
+    await invokeReactOnClick(raceSourceOne, 'Quellenwechsel für Peaks-Race (Erfolg)');
+    const raceSourceTwo = page.locator('.source-row:not(.is-active)').first();
+    await waitFor(async () => await raceSourceTwo.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Quellenwechsel-Race: zweite Quelle vorhanden',
+    });
+    await ipcFault(app, {
+      method: 'media.peaks', kind: 'error', delayMs: 6000,
+      code: 'E2E_RACE_PEAKS_FAIL',
+    });
+    await invokeReactOnClick(raceSourceTwo, 'Quellenwechsel für Peaks-Race (Fehler)');
+    recordStep('race-peaks-requests-pending', 'ok');
+
     await page.getByTestId('batch-trigger').click();
     const batchExitDialog = page.locator('.bt-dialog');
     await batchExitDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
