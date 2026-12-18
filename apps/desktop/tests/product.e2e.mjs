@@ -2733,6 +2733,16 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     await restorePlatform(page, 'crypto');
     recordStep('importpanel-nonerror-code', 'ok');
+    const importDropZone = page.locator('.panel--import .dropzone');
+    await importDropZone.dispatchEvent('dragover');
+    await waitFor(async () => /dropzone--over/.test(await importDropZone.getAttribute('class') ?? ''), {
+      timeoutMs: INTERACTION_MS, label: 'Dropzone DragOver aktiv',
+    });
+    await importDropZone.dispatchEvent('dragleave');
+    await waitFor(async () => !/dropzone--over/.test(await importDropZone.getAttribute('class') ?? ''), {
+      timeoutMs: INTERACTION_MS, label: 'Dropzone DragOver wieder aus',
+    });
+    recordStep('importpanel-dragover-state', 'ok');
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: fixture});
@@ -3701,6 +3711,58 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await railFault.locator('.rr-row').count() > 0, {
       timeoutMs: HEAVY_MS, label: 'RightRail nach Bulk-Mehrchunk-Test geladen',
     });
+
+    await page.waitForTimeout(600);
+    await ipcFault(app, {method: 'candidates.list', kind: 'response', value: {}});
+    await railFault.locator('button[aria-label="Varianten aktualisieren"]').click();
+    await waitFor(async () => await railFault.locator('.rr-row').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'RightRail nach malformed Listenantwort leer',
+    });
+    recordStep('ipc-rightrail-malformed-list-response', 'ok');
+    await clearIpcFaults(app);
+    await railFault.locator('button[aria-label="Varianten aktualisieren"]').click();
+    await waitFor(async () => await railFault.locator('.rr-row').count() > 0, {
+      timeoutMs: HEAVY_MS, label: 'RightRail nach malformed Listenantwort wiederhergestellt',
+    });
+
+    const bulkShapeReject = railFault.locator('.rr-bulk__buttons')
+      .getByRole('button', {name: /Ablehnen \(\d+\)/});
+    const shapeBulkRow = railFault.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    const shapeBulkMark = shapeBulkRow.locator('.rr-row__mark input[type="checkbox"]');
+    if (!(await shapeBulkMark.isChecked())) await shapeBulkMark.check();
+    await waitFor(async () => await bulkShapeReject.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Bulk für malformed Antwort bereit',
+    });
+    await bulkShapeReject.click();
+    await railFault.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {method: 'review.bulk', kind: 'response', value: {}});
+    await railFault.getByTestId('rr-bulk-confirm').click();
+    await page.locator('.toast').filter({hasText: 'Sammelbewertung: 0 übernommen'}).last()
+      .waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-rightrail-bulk-malformed-response', 'ok');
+    await clearIpcFaults(app);
+    if (!(await shapeBulkMark.isChecked())) await shapeBulkMark.check();
+    await waitFor(async () => await bulkShapeReject.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Bulk für Skip/Konflikt-Zusammenfassung bereit',
+    });
+    await bulkShapeReject.click();
+    await railFault.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'review.bulk', kind: 'response',
+      value: {
+        action_id: 'E2E-SKIP-CONFLICT',
+        results: [],
+        counts: {applied: 1, skipped: 1, conflict: 1, total: 3},
+        applied_ids: [],
+      },
+    });
+    await railFault.getByTestId('rr-bulk-confirm').click();
+    await page.locator('.toast').filter({hasText: '1 übersprungen'})
+      .filter({hasText: '1 Konflikt(e)'}).last()
+      .waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('ipc-rightrail-bulk-skip-conflict-summary', 'ok');
+    await clearIpcFaults(app);
 
     await page.getByTestId('batch-trigger').click();
     const batchFaultDialog = page.locator('.bt-dialog');
@@ -5756,6 +5818,43 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: dirs.project});
+    await ipcFault(app, {method: 'tracks.list', kind: 'response', value: {items: [], total: 0}});
+    await ipcFault(app, {method: 'candidates.list', kind: 'response', value: {}});
+    await page.getByTestId('project-open').click();
+    await page.locator('.app-header').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.waitForTimeout(400);
+    recordStep('store-empty-tracks-malformed-candidates', 'ok');
+    await page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }).click();
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await page.getByTestId('project-open').click();
+    await waitFor(async () => await page.getByTestId('revision-tools-trigger').isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Projekt für Batch-Malformed-Listen geöffnet',
+    });
+    await ipcFault(app, {method: 'tracks.list', kind: 'response', value: {}});
+    await ipcFault(app, {method: 'batch.list', kind: 'response', value: {}});
+    await page.getByTestId('batch-trigger').click();
+    const btMalformedLists = page.locator('.bt-dialog');
+    await btMalformedLists.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.waitForTimeout(400);
+    recordStep('batch-malformed-list-fallbacks', 'ok');
+    await page.keyboard.press('Escape');
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Dialog nach Malformed-Listen geschlossen',
+    });
+    await page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }).click();
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
     const tracksLongWave = {
       items: tracksShortFrames.items.map((track, index) => (
         index === 0 ? {...track, frames: 5760000} : track
@@ -5812,6 +5911,17 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     await page.waitForTimeout(300);
     recordStep('wave-tick-clip-precision-rate', 'ok');
+    await page.locator('.wave-actions').getByRole('button', {
+      name: 'Auswahl aufheben', exact: true,
+    }).click();
+    await waitFor(async () => (await page.getByLabel('Start (Frame)').inputValue()) === '0', {
+      timeoutMs: INTERACTION_MS, label: 'Auswahl-null Startwert 0',
+    });
+    await page.getByLabel('Ende (exklusiv)').fill('20');
+    await waitFor(async () => (await page.getByLabel('Ende (exklusiv)').inputValue()) === '20', {
+      timeoutMs: INTERACTION_MS, label: 'Ende ohne Vorauswahl gesetzt',
+    });
+    recordStep('center-selection-null-edit', 'ok');
     const waveBranchEl = page.locator('.wave');
     await waveBranchEl.focus();
     await page.keyboard.press('ArrowLeft');
