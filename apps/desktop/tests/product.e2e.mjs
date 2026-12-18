@@ -2270,6 +2270,61 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('revision-list-no-rev-no-warnings', 'ok');
     await clearIpcFaults(app);
+    await ipcFault(app, {
+      method: 'proposal.list', kind: 'response',
+      value: {
+        candidate_id: activeRevisionCandidate,
+        current_revision_id: null,
+        state_version: 1,
+        proposals: [
+          {
+            candidate_id: activeRevisionCandidate,
+            revision_id: 'e2e-rv-good-rev',
+            state_version: 1,
+            assignment_id: 'e2e-rv-assignment',
+            track_id: 'e2e-rv-track',
+            start_frame: 0,
+            end_frame_exclusive: 10,
+            frames: 10,
+            rate: 48000,
+            name: 'E2E_RV_GOOD',
+            decision: 'unreviewed',
+            warnings: [],
+            artifact_id: null,
+            proposal_id: 'e2e-rv-good-prop',
+            proposal_state: 'pending',
+            is_current: false,
+            revision_no: 1,
+          },
+          {
+            candidate_id: activeRevisionCandidate,
+            revision_id: 'e2e-rv-malformed-rev',
+            start_frame: 0,
+            end_frame_exclusive: 10,
+            decision: 'unreviewed',
+          },
+        ],
+      },
+    });
+    await rvRefresh.click();
+    await waitFor(async () => await rv.locator('.rv-state--unbekannt').count() === 1
+      && await rv.locator('.rv-warn').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Vorschlag mit Fallback-Feldern sichtbar',
+    });
+    recordStep('revision-proposal-malformed-fallbacks', 'ok');
+    await ipcFault(app, {
+      method: 'proposal.adopt', kind: 'response',
+      value: {
+        candidate_id: activeRevisionCandidate,
+        revision_id: 'e2e-rv-good-rev',
+        state_version: 1,
+      },
+    });
+    await rv.locator('.rv-item').filter({hasText: 'pending'}).first()
+      .getByRole('button', {name: 'Übernehmen & akzeptieren', exact: true}).click();
+    await page.waitForTimeout(400);
+    recordStep('revision-adopt-accepted-no-warnings', 'ok');
+    await clearIpcFaults(app);
     await rvRefresh.click();
     await page.waitForTimeout(300);
     const draftSave = rv.getByTestId('draft-save');
@@ -2577,6 +2632,29 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     if (await page.getByTestId('import-cancel').count()) await page.getByTestId('import-cancel').click();
     recordStep('importpanel-preview-invalid-size', 'ok');
+    await page.getByTestId('import-preflight').check();
+    await page.getByTestId('import-copy-mode').check();
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await page.getByTestId('import-files').click();
+    await waitOrError(page, page.locator('.panel--import .import-preview'), {
+      timeoutMs: IMPORT_MS, label: 'Importvorschau im Referenzmodus',
+    });
+    await waitFor(async () => /^Referenzieren \(\d+\)$/.test(
+      (await page.getByTestId('import-confirm').innerText()).trim()), {
+      timeoutMs: IMPORT_MS, label: 'Referenzmodus Bestätigungstext',
+    });
+    await waitFor(async () => (await page.locator('.panel--import').innerText())
+      .includes('Original bleibt an seinem Ort'), {
+      timeoutMs: INTERACTION_MS, label: 'Referenzmodus Hinweis sichtbar',
+    });
+    await page.getByTestId('import-cancel').click();
+    await page.getByTestId('import-copy-mode').uncheck();
+    await waitFor(async () => await page.locator('.panel--import .import-preview').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Referenzvorschau geschlossen',
+    });
+    recordStep('importpanel-reference-copy-mode', 'ok');
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: fixture});
