@@ -4879,6 +4879,29 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await batchExitDialog.getByTestId('batch-start').isEnabled(), {
       timeoutMs: INTERACTION_MS, label: 'Batch-Start für Projekt-Schließen aktiv',
     });
+    const btTrackReload = batchExitDialog.getByRole('button', {name: 'Neu laden', exact: true});
+    const btHistoryReload = batchExitDialog.getByRole('button', {name: 'Aktualisieren', exact: true});
+    await ipcFault(app, {
+      method: 'tracks.list', kind: 'response', delayMs: 6000,
+      value: {items: [], total: 0},
+    });
+    await btTrackReload.click();
+    await ipcFault(app, {
+      method: 'tracks.list', kind: 'error', delayMs: 6000,
+      code: 'E2E_RACE_TRACKS_FAIL',
+    });
+    await invokeReactOnClick(btTrackReload, 'Batch-Quellen-Reload während laufendem Laden');
+    await ipcFault(app, {
+      method: 'batch.list', kind: 'response', delayMs: 6000,
+      value: {batches: [], total: 0},
+    });
+    await btHistoryReload.click();
+    await ipcFault(app, {
+      method: 'batch.list', kind: 'error', delayMs: 6000,
+      code: 'E2E_RACE_BATCHES_FAIL',
+    });
+    await btHistoryReload.click();
+    recordStep('race-batch-list-requests-pending', 'ok');
     await ipcFault(app, {
       method: 'batch.create', kind: 'response',
       value: {batch_id: 'e2e-exit-batch', state: 'draft'},
