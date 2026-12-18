@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MutableRefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useStudio } from '../state/StudioProvider';
 import { useStudioStore } from '../state/StudioStore';
 import { Wave } from '../components/Wave';
@@ -315,10 +315,13 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
     }
   };
 
+  const keyboardRef = useRef(handleKeyboard);
+  keyboardRef.current = handleKeyboard;
   useEffect(() => {
-    window.addEventListener('keydown', handleKeyboard);
-    return () => window.removeEventListener('keydown', handleKeyboard);
-  });
+    const onKeyDown = (e: KeyboardEvent) => keyboardRef.current(e);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   if (!activeItem) {
     return (

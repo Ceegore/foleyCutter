@@ -5196,6 +5196,8 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.getByTestId('revision-tools-trigger').click();
     const rvProposalRace = page.locator('.rv-dialog');
     await rvProposalRace.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await invokeReactOnClick(rvProposalRace.locator('.rv-headrow button')
+      .filter({hasText: 'Aktualisieren'}), 'Vorschläge aktualisieren ohne aktive Variante');
     await rvProposalRace.getByLabel('Vorschlagziel').selectOption('new');
     await rvProposalRace.getByLabel('Basisname').fill('e2e-unmount-propose');
     await ipcFault(app, {
@@ -5440,8 +5442,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }, {path: dirs.project});
     await ipcFault(app, {method: 'tracks.list', kind: 'response', value: tracksShortFrames});
     await ipcFault(app, {method: 'project.open', kind: 'transform', patch: {name: ''}});
+    await ipcFault(app, {
+      method: 'media.peaks', kind: 'response',
+      value: {min: [0], max: [0.5], frames: 8, rate: 8000.000001},
+    });
     await page.getByTestId('project-open').click();
     await page.locator('.wave').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.waitForTimeout(200);
     await waitFor(async () => (await page.locator('.app-header__sub').innerText()).trim() === '—', {
       timeoutMs: INTERACTION_MS, label: 'Leerer Projektname im Header als —',
     });
@@ -5450,6 +5457,22 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.keyboard.press('+');
     await page.waitForTimeout(150);
     recordStep('wave-short-frames-clamp', 'ok');
+    const currentSourceLabel = async () => {
+      const activeRow = page.locator('.source-row.is-active');
+      if (await activeRow.count() !== 1) return '';
+      return (await activeRow.getAttribute('aria-label')) || (await activeRow.innerText()).trim();
+    };
+    const sourceBeforePrecision = await currentSourceLabel();
+    await ipcFault(app, {
+      method: 'media.peaks', kind: 'response', delayMs: 150,
+      value: {min: [0], max: [0.5], frames: 48000, rate: 48000024},
+    });
+    await page.locator('.source-row').nth(1).click();
+    await waitFor(async () => (await currentSourceLabel()) !== sourceBeforePrecision, {
+      timeoutMs: INTERACTION_MS, label: 'Zweite Quelle für Tick-Clip-Rate aktiv',
+    });
+    await page.waitForTimeout(300);
+    recordStep('wave-tick-clip-precision-rate', 'ok');
 
     // Zweites, frisches Projekt: Namenspräfix ohne veröffentlichte Artefakte anwenden.
     await page.locator('.app-header').getByRole('button', {name: 'Projekt schließen', exact: true}).click();
