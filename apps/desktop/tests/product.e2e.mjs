@@ -440,6 +440,20 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       return probe.hasSurface;
     }, {timeoutMs: HEAVY_MS, intervalMs: 150, label: 'Wellenform-Peaks geladen'});
     recordStep('peaks', 'ok');
+    const resetLastRenderEarly = page.getByRole('button', {name: 'Auf letzte Variante', exact: true});
+    await waitFor(async () => await resetLastRenderEarly.count() === 1, {
+      timeoutMs: INTERACTION_MS, label: 'Auf-letzte-Variante-Schaltfläche vorhanden',
+    });
+    await invokeReactOnClick(resetLastRenderEarly, 'Auf letzte Variante ohne Render');
+    await invokeReactOnClick(
+      page.getByRole('button', {name: 'Variante hören', exact: true}),
+      'Variante hören ohne Kandidat',
+    );
+    await invokeReactOnClick(
+      page.getByRole('button', {name: 'Variante in Schleife hören', exact: true}),
+      'Variante in Schleife hören ohne Kandidat',
+    );
+    recordStep('whitebox-center-disabled-guards', 'ok');
     await shot('02-editor.png');
 
     // Render: Der Editor uebernimmt ohne Auswahl den Track als Vollauswahl; sonst meldet
@@ -516,6 +530,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     assert.equal(await page.getByTestId('export').isEnabled(), true, 'Export blockiert: keine akzeptierte Variante?');
     await page.getByTestId('export').click();
     await waitOrError(page, page.locator('.modal'), {timeoutMs: INTERACTION_MS, label: 'Export-Dialog'});
+    await app.evaluate(() => globalThis.__e2eQueue.unshift({canceled: true}));
+    await page.getByRole('button', {name: 'Ziel wählen', exact: true}).click();
+    await page.waitForTimeout(300);
+    recordStep('export-target-dialog-cancel', 'ok');
     await page.getByRole('button', {name: 'Ziel wählen', exact: true}).click();
     await waitFor(async () => {
       const txt = await page.locator('.modal .field__path').first().innerText();
@@ -1333,6 +1351,16 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       } else {
         recordStep('space-repeat-does-not-toggle-playback', 'skipped-no-audio');
       }
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        window.dispatchEvent(new KeyboardEvent('keydown', {
+          key: ' ', code: 'Space', bubbles: true, cancelable: true, repeat: true,
+        }));
+        window.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'a', code: 'KeyA', bubbles: true, cancelable: true, repeat: true,
+        }));
+      });
+      recordStep('center-repeat-guards-synthetic', 'ok');
       await page.getByRole('button', {name: 'Stopp', exact: true}).click();
 
       // B64: Nach erfolgreichem Uebernehmen im Auftragsdialog darf die alte
@@ -1393,6 +1421,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => (await formatPanel.locator('.format-controls__notices li').count()) >= 1, {
       timeoutMs: INTERACTION_MS, label: 'Format-Hinweis bei ungültiger Framezahl',
     });
+    await fadeIn.fill('9999999');
+    await formatPanel.locator('.format-controls__notices').filter({
+      hasText: 'ganze Framezahl',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     await safePre.fill('0');
     await fadeIn.fill('10');
     await formatPanel.locator('.format-controls__notices').filter({
@@ -1410,6 +1442,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     const peakTarget = formatPanel.getByLabel('Peak-Ziel in dBFS (leer = Gain aus)');
     await peakTarget.fill('-6,5');
     await peakTarget.fill('-70');
+    await peakTarget.fill('x');
+    await formatPanel.locator('.format-controls__notices').filter({
+      hasText: 'Peak-Ziel zwischen -60 und -3 dBFS',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     await peakTarget.fill('');
     await formatHeader.click();
     await formatPanel.locator('.format-controls__panel').waitFor({state: 'hidden', timeout: INTERACTION_MS});
