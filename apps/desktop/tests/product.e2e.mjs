@@ -556,6 +556,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       'Variante in Schleife hören ohne Kandidat',
     );
     recordStep('whitebox-center-disabled-guards', 'ok');
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowUp');
+    await page.waitForTimeout(100);
+    recordStep('center-arrow-empty-candidates', 'ok');
     await shot('02-editor.png');
 
     // Render: Der Editor uebernimmt ohne Auswahl den Track als Vollauswahl; sonst meldet
@@ -5611,14 +5618,34 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await page.getByTestId('revision-tools-trigger').isEnabled(), {
       timeoutMs: IMPORT_MS, label: 'Projekt für Revision-Refresh-Guard geöffnet',
     });
+    await page.evaluate(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    await page.keyboard.press('ArrowDown');
+    await waitFor(async () => await page.locator('.candidate-detail:not(.candidate-detail--empty)').count() === 1, {
+      timeoutMs: INTERACTION_MS, label: 'Pfeil runter ohne Vorauswahl aktiviert Variante',
+    });
+    await page.locator('.candidate-detail__actions').getByRole('button', {name: 'Auswahl aufheben', exact: true}).click();
+    await waitFor(async () => await page.locator('.candidate-detail--empty').count() === 1, {
+      timeoutMs: INTERACTION_MS, label: 'Variante nach Pfeiltasten-Test abgewählt',
+    });
+    await page.keyboard.press('ArrowUp');
+    await waitFor(async () => await page.locator('.candidate-detail:not(.candidate-detail--empty)').count() === 1, {
+      timeoutMs: INTERACTION_MS, label: 'Pfeil hoch ohne Vorauswahl aktiviert Variante',
+    });
+    await page.locator('.candidate-detail__actions').getByRole('button', {name: 'Auswahl aufheben', exact: true}).click();
+    await page.waitForTimeout(100);
+    recordStep('center-arrow-unselected-index', 'ok');
     await page.getByTestId('revision-tools-trigger').click();
     const rvRefreshGuard = page.locator('.rv-dialog');
     await rvRefreshGuard.waitFor({state: 'visible', timeout: INTERACTION_MS});
     await page.waitForTimeout(400);
-    const refreshAssignment = await page.evaluate(async () => {
+    const rvActiveSourceName = (await page.locator('.source-row.is-active .source-row__name').innerText()).trim();
+    const refreshAssignment = await page.evaluate(async (name) => {
       const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
-      return (Array.isArray(res?.items) ? res.items[0]?.assignment_id : null) ?? null;
-    });
+      return (Array.isArray(res?.items) ? res.items : [])
+        .find((it) => it.basename === name)?.assignment_id ?? null;
+    }, rvActiveSourceName);
     assert.ok(refreshAssignment, 'Keine Assignment für Revision-Refresh-Guard');
     await invokeReactOnChange(page.getByTestId('import-preflight'), false,
       'Import-Preflight für Refresh-Guard aus');
@@ -5647,6 +5674,29 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }), 'Projekt schließen nach Revision-Refresh-Guard');
     await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
     recordStep('revision-draft-refresh-guard', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    const tracksLongWave = {
+      items: tracksShortFrames.items.map((track, index) => (
+        index === 0 ? {...track, frames: 5760000} : track
+      )),
+      total: tracksShortFrames.total,
+    };
+    await ipcFault(app, {method: 'tracks.list', kind: 'response', value: tracksLongWave});
+    await ipcFault(app, {
+      method: 'media.peaks', kind: 'response', delayMs: 100,
+      value: {min: [], max: [], frames: 5760000, rate: 48000},
+    });
+    await page.getByTestId('project-open').click();
+    await page.locator('.wave').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.waitForTimeout(400);
+    recordStep('wave-long-empty-peaks', 'ok');
+    await page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }).click();
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
 
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
@@ -5684,6 +5734,29 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     await page.waitForTimeout(300);
     recordStep('wave-tick-clip-precision-rate', 'ok');
+    const waveBranchEl = page.locator('.wave');
+    await waveBranchEl.focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(100);
+    await waveBranchEl.dblclick({position: {x: 300, y: 120}});
+    await page.waitForTimeout(100);
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowRight');
+    await waveBranchEl.dispatchEvent('wheel', {deltaY: -100, ctrlKey: true, clientX: 300});
+    await waveBranchEl.dispatchEvent('wheel', {deltaY: 100, ctrlKey: true, clientX: 300});
+    await waveBranchEl.dispatchEvent('wheel', {deltaY: 0, deltaX: 60, ctrlKey: false, clientX: 300});
+    await waveBranchEl.dispatchEvent('wheel', {deltaY: 40, ctrlKey: false, clientX: 300});
+    await page.keyboard.press('+');
+    await page.keyboard.press('-');
+    await page.keyboard.press('Alt+ArrowRight');
+    await page.keyboard.press('Alt+ArrowLeft');
+    await page.keyboard.press('PageDown');
+    await page.keyboard.press('PageUp');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('End');
+    await page.waitForTimeout(200);
+    recordStep('wave-interaction-branches', 'ok');
     await patchPlatformThrow(page, 'crypto', 'string');
     await page.getByTestId('render').click();
     await page.locator('.inline-error').filter({hasText: 'Render fehlgeschlagen'}).waitFor({
