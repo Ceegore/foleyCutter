@@ -373,6 +373,8 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitOrError(page, importTrigger, {timeoutMs: INTERACTION_MS, label: folderMode ? 'import-folder' : 'import-files'});
     await shot('01-start.png');
     recordStep('01-start', 'ok');
+    await page.keyboard.press('x');
+    recordStep('center-no-active-item-guard', 'ok');
 
     await importTrigger.click();
     // Vorschau ist Standard: entweder import-confirm erscheint oder (Preflight aus) .source-row.
@@ -797,6 +799,11 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await page.waitForTimeout(100);
       assert.equal(await loopDialog.count(), 1, 'Loop-Dialog schloss bei Escape während busy');
       recordStep('escape-disabled-guard', 'ok');
+      await invokeReactOnClick(loopDialog.getByRole('button', {
+        name: 'Loop-Dialog schließen', exact: true,
+      }), 'Loop-Schließen während busy');
+      assert.equal(await loopDialog.count(), 1, 'Loop-Dialog schloss trotz busy');
+      recordStep('loop-close-busy-guard', 'ok');
       await waitOrError(page, loopDialog.locator('.lp-result'), {
         timeoutMs: HEAVY_MS, label: 'Loop-Vorschlag mit Default-Crossfade',
       });
@@ -1704,6 +1711,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
         timeoutMs: INTERACTION_MS, label: 'Sammelannahme abgebrochen',
       });
       await warnRow.locator('.rr-warn-list input').first().check();
+      await warnRow.locator('.rr-warn-list input').first().uncheck();
+      await warnRow.locator('.rr-warn-list input').first().check();
+      recordStep('rightrail-warning-uncheck', 'ok');
       const ackAll = warnRow.locator('.rr-ack-all input');
       if (await ackAll.isChecked()) await ackAll.uncheck();
       await ackAll.check();
