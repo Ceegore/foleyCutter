@@ -1591,6 +1591,11 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await setRange();
     await drag((bandStart + bandEnd) / 2, (bandStart + bandEnd) / 2 + 30);
     await setRange();
+    await drag((bandStart + bandEnd) / 2, box.x - 100);
+    await setRange();
+    await drag((bandStart + bandEnd) / 2, box.x + box.width + 100);
+    recordStep('wave-pointer-move-clamps', 'ok');
+    await setRange();
     await drag(bandStart + 2, bandStart + 40);
     await setRange();
     await drag(bandEnd - 2, bandEnd + 40);
@@ -1620,6 +1625,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowRight');
     await page.keyboard.up('Alt');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowRight');
+    recordStep('wave-keyboard-zoomed-arrows', 'ok');
     await page.keyboard.press('0');
     await page.locator('.wave__zoom button[aria-label="Verkleinern"]').click();
     await page.locator('.wave__zoom').dispatchEvent('dblclick');
@@ -2417,6 +2425,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: 'INTERNAL_ERROR',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('importpanel-pick-folder-throw', 'ok');
+    await app.evaluate(() => globalThis.__e2eQueue.push({canceled: true}));
+    await page.getByTestId('import-folder').click();
+    await page.waitForTimeout(300);
+    recordStep('importpanel-pick-folder-cancel', 'ok');
     await waitFor(async () => await page.locator('.rr-panel .busybar').count() === 0
       && await page.locator('.rr-panel .inline-error').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'RightRail für Kandidatenfehler idle',
