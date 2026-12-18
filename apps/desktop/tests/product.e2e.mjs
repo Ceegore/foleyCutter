@@ -2079,6 +2079,28 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await importSec.getByRole('tab', {name: 'Markdown', exact: true}).click();
     await importSec.getByRole('tab', {name: 'TXT', exact: true}).click();
     const rqText = importSec.locator('.rq-text');
+    await rqText.fill('E2E-PARSE-ROWS');
+    await ipcFault(app, {
+      method: 'request.parse', kind: 'response',
+      value: {
+        rows: [
+          {external_key: 'R1', base_name: 'BASE1', parser_rule: 'manual', expected_count: null, scope: 'file'},
+          {external_key: 'R2', base_name: 'BASE2', parser_rule: 'manual', expected_count: 2, scope: 'file', filename: 'F2.wav'},
+        ],
+        warnings: [],
+        catalog_hash: 'e2e-catalog',
+        source: 'txt',
+      },
+    });
+    await importSec.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await waitFor(async () => await importSec.locator('.rq-table-wrap').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Request-Vorschau mit Fallback-Zeilen',
+    });
+    await waitFor(async () => (await importSec.locator('.rq-table-wrap').innerText()).includes('—'), {
+      timeoutMs: INTERACTION_MS, label: 'Request-Zeile mit expected_count null',
+    });
+    recordStep('requests-parse-row-fallbacks', 'ok');
+    await clearIpcFaults(app);
     await rqText.fill('ID: E2E-TXT-75\nDateiname: `e2e-txt-75.wav`\n');
     await importSec.getByRole('button', {name: 'Vorschau', exact: true}).click();
     await waitFor(async () => await importSec.locator('.rq-table-wrap').count() > 0, {
@@ -4558,6 +4580,14 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       state: 'visible', timeout: INTERACTION_MS,
     });
     await clearIpcFaults(app);
+    await ipcFault(app, {
+      method: 'naming.preview', kind: 'response',
+      value: {prefix: 'IPC', preview_hash: 'e2e-naming-no-offset', items: [], total: 0, limit: 200},
+    });
+    await namingFault.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await namingFault.locator('.rq-empty').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('requests-naming-preview-offset-fallback', 'ok');
+    await clearIpcFaults(app);
     await rqFault.locator('.modal__foot button').filter({hasText: 'Schließen'}).click();
     await waitFor(async () => await page.locator('.rq-modal').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Auftragsdialog nach Fault-Phase geschlossen',
@@ -5847,6 +5877,48 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Batch-Dialog nach Malformed-Listen geschlossen',
     });
+    await ipcFault(app, {
+      method: 'tracks.list', kind: 'response',
+      value: {items: [{...tracksShortFrames.items[0], rate: 0, frames: 0}], total: 1},
+    });
+    await ipcFault(app, {
+      method: 'batch.list', kind: 'response',
+      value: {
+        batches: [{batch_id: 'e2e-history-failed', state: 'completed_with_issues', total: 2, succeeded: 1, failed: 1}],
+        total: 1,
+      },
+    });
+    await page.getByTestId('batch-trigger').click();
+    const btHistoryZero = page.locator('.bt-dialog');
+    await btHistoryZero.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await btHistoryZero.locator('.bt-history-head button').click();
+    await btHistoryZero.locator('.bt-history__row').first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('batch-history-failed-rate-zero', 'ok');
+    await btHistoryZero.locator('.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first().check();
+    await waitFor(async () => await btHistoryZero.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch mit Rate-0-Quelle startbar',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-zero-total', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-zero-total', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true,
+      value: {batch_id: 'e2e-zero-total', state: 'running', total: 0, succeeded: 0, failed: 0, items: []},
+    });
+    await btHistoryZero.getByTestId('batch-start').click();
+    await btHistoryZero.locator('.bt-status .bt-state').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.waitForTimeout(300);
+    recordStep('batch-zero-total-progress', 'ok');
+    await page.keyboard.press('Escape');
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Dialog nach Null-Total-Status geschlossen',
+    });
+    await clearIpcFaults(app);
     await page.locator('.app-header').getByRole('button', {
       name: 'Projekt schließen', exact: true,
     }).click();
