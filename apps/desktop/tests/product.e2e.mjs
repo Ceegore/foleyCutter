@@ -302,6 +302,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
         if (index < 0) return holder.original(event, payload);
         const fault = holder.faults[index];
         if (!fault.persistent) holder.faults.splice(index, 1);
+        if (Number(fault.delayMs) > 0) {
+          await new Promise((resolve) => setTimeout(resolve, Number(fault.delayMs)));
+        }
         if (fault.kind === 'error') return {ok: false, code: fault.code || 'E2E_FAULT'};
         if (fault.kind === 'response') return {ok: true, value: fault.value};
         if (fault.kind === 'transform') {
@@ -4819,6 +4822,51 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: '44,1-kHz-Loopdialog geschlossen',
     });
 
+    // Unmount-Race: zwei verzögerte proposal.list-Antworten (Erfolg/Fehler)
+    // und zwei verzögerte candidates.list-Antworten (Store/RightRail) bleiben
+    // bis nach dem Projekt-Schließen in Flug. Die Komponenten müssen die
+    // Antworten nach dem Unmount verwerfen statt State zu aktualisieren.
+    await ipcFault(app, {
+      method: 'proposal.list', kind: 'response', delayMs: 6000,
+      value: {candidate_id: 'race-candidate', proposals: [], state_version: 1},
+    });
+    await page.getByTestId('revision-tools-trigger').click();
+    const rvRace = page.locator('.rv-dialog');
+    await rvRace.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const rvRaceRefresh = rvRace.locator('.rv-headrow button').filter({hasText: 'Aktualisieren'});
+    await waitFor(async () => await rvRaceRefresh.isDisabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Revision-Race: automatischer Listenabruf läuft',
+    });
+    await ipcFault(app, {
+      method: 'proposal.list', kind: 'error', delayMs: 6000,
+      code: 'E2E_RACE_PROPOSAL_FAIL',
+    });
+    await invokeReactOnClick(rvRaceRefresh, 'Revision-Refresh während laufendem Laden');
+    recordStep('race-revision-requests-pending', 'ok');
+    const rvRaceClose = rvRace.getByRole('button', {name: 'Vorschlagsdialog schließen', exact: true});
+    await waitFor(async () => await rvRaceClose.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Revision-Race-Dialog schließbar',
+    });
+    await rvRaceClose.click();
+    await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Revision-Race-Dialog geschlossen',
+    });
+
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'response', delayMs: 6000,
+      value: {items: [], total: 0, counts: {total: 0, open: 0, accepted: 0, rejected: 0, deferred: 0}},
+    });
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'error', delayMs: 6000,
+      code: 'E2E_RACE_CANDIDATES_FAIL',
+    });
+    const rrRaceRefresh = page.getByRole('button', {name: 'Varianten aktualisieren', exact: true});
+    await waitFor(async () => await rrRaceRefresh.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'RightRail-Race-Refresh bereit',
+    });
+    await rrRaceRefresh.click();
+    recordStep('race-rightrail-requests-pending', 'ok');
+
     await page.getByTestId('batch-trigger').click();
     const batchExitDialog = page.locator('.bt-dialog');
     await batchExitDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
@@ -4850,13 +4898,24 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await batchExitDialog.locator('.bt-status .bt-state').filter({
       hasText: 'Läuft',
     }).first().waitFor({state: 'visible', timeout: HEAVY_MS});
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(1000);
+    await clearIpcFaults(app);
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true, delayMs: 3000,
+      value: {
+        batch_id: 'e2e-exit-batch', state: 'running', total: 1, succeeded: 0, failed: 0,
+        items: [],
+      },
+    });
+    await page.waitForTimeout(1400);
     await invokeReactOnClick(page.getByRole('button', {
       name: 'Projekt schließen', exact: true,
     }), 'Projekt schließen bei aktivem Batch-Poll-Timer');
     await page.locator('.splash').waitFor({state: 'visible', timeout: HEAVY_MS});
     recordStep('batch-unmount-on-project-close', 'ok');
     await clearIpcFaults(app);
+    await page.waitForTimeout(7000);
+    recordStep('race-unmount-responses-settled', 'ok');
 
     const fatal = pageErrors.filter((e) => !/NotAllowedError|play\(\) request|interrupted by a call/i.test(e.message));
     assert.deepEqual(fatal, [], 'Renderer-Fehler: ' + JSON.stringify(fatal));
