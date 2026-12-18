@@ -5607,6 +5607,50 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: dirs.project});
+    await page.getByTestId('project-open').click();
+    await waitFor(async () => await page.getByTestId('revision-tools-trigger').isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Projekt für Revision-Refresh-Guard geöffnet',
+    });
+    await page.getByTestId('revision-tools-trigger').click();
+    const rvRefreshGuard = page.locator('.rv-dialog');
+    await rvRefreshGuard.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.waitForTimeout(400);
+    const refreshAssignment = await page.evaluate(async () => {
+      const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
+      return (Array.isArray(res?.items) ? res.items[0]?.assignment_id : null) ?? null;
+    });
+    assert.ok(refreshAssignment, 'Keine Assignment für Revision-Refresh-Guard');
+    await invokeReactOnChange(page.getByTestId('import-preflight'), false,
+      'Import-Preflight für Refresh-Guard aus');
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await ipcFault(app, {
+      method: 'import.commit', kind: 'response',
+      value: {items: [{assignment_id: refreshAssignment}], errors: []},
+    });
+    await invokeReactOnClick(page.getByTestId('import-files'),
+      'Import-Refresh bei offenem Vorschlagsdialog');
+    await page.locator('.toast').filter({hasText: 'Import: 1 Quelle'}).first().waitFor({
+      state: 'visible', timeout: IMPORT_MS,
+    });
+    await waitFor(async () => await page.getByTestId('import-files').isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Import-Refresh abgeschlossen',
+    });
+    await page.waitForTimeout(300);
+    await rvRefreshGuard.getByRole('button', {
+      name: 'Vorschlagsdialog schließen', exact: true,
+    }).click();
+    await page.waitForTimeout(150);
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }), 'Projekt schließen nach Revision-Refresh-Guard');
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    recordStep('revision-draft-refresh-guard', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
     await ipcFault(app, {method: 'tracks.list', kind: 'response', value: tracksShortFrames});
     await ipcFault(app, {method: 'project.open', kind: 'transform', patch: {name: ''}});
     await ipcFault(app, {
@@ -5680,6 +5724,16 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.waitForTimeout(350);
     await restorePlatform(page, 'crypto');
     recordStep('center-decision-nonerror-fallback', 'ok');
+    await patchPlatformThrow(page, 'abort-controller', 'string');
+    const playFallbackTransport = page.locator('.transport');
+    await playFallbackTransport.locator('button').filter({hasText: 'Quelle hören'}).click();
+    await page.waitForTimeout(150);
+    await playFallbackTransport.locator('button').filter({hasText: 'Variante hören'}).click();
+    await page.waitForTimeout(150);
+    await playFallbackTransport.locator('button').filter({hasText: 'Loop'}).click();
+    await page.waitForTimeout(250);
+    await restorePlatform(page, 'abort-controller');
+    recordStep('center-play-nonerror-fallbacks', 'ok');
 
     // Zweites, frisches Projekt: Namenspräfix ohne veröffentlichte Artefakte anwenden.
     await page.locator('.app-header').getByRole('button', {name: 'Projekt schließen', exact: true}).click();
