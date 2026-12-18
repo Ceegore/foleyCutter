@@ -1634,6 +1634,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.mouse.move(box.x + box.width + 20, box.y + box.height + 20);
     await page.locator('.wave-actions')
       .getByRole('button', {name: 'Auswahl aufheben', exact: true}).click();
+    await invokeReactOnClick(page.getByTestId('render'), 'Render ohne Auswahl');
+    await page.waitForTimeout(100);
+    recordStep('render-no-selection-guard', 'ok');
     await page.locator('.candidate-detail__actions')
       .getByRole('button', {name: 'Auswahl aufheben', exact: true}).click();
     await page.locator('.candidate-detail--empty').waitFor({state: 'visible', timeout: INTERACTION_MS});
@@ -2390,6 +2393,27 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     await page.getByTestId('import-preflight').check();
     recordStep('importpanel-commit-response-errors', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await page.getByTestId('import-files').click();
+    await waitOrError(page, page.getByTestId('import-confirm'), {
+      timeoutMs: IMPORT_MS, label: 'Importvorschau vor Busy-Commit',
+    });
+    const importBusyConfirm = page.getByTestId('import-confirm');
+    await waitFor(async () => await importBusyConfirm.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Importbestätigung für Busy-Commit aktiv',
+    });
+    await ipcFault(app, {
+      method: 'import.commit', kind: 'response', delayMs: 800,
+      value: {items: [], errors: []},
+    });
+    await importBusyConfirm.click();
+    await invokeReactOnClick(importBusyConfirm, 'Import-Bestätigung während Commit');
+    await invokeReactOnClick(page.getByTestId('import-cancel'), 'Import-Abbruch während Commit');
+    await page.waitForTimeout(1200);
+    recordStep('importpanel-busy-commit-guards', 'ok');
 
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});

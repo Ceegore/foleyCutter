@@ -1,0 +1,19 @@
+[e2e 2026-12-18T03:12:11.324Z] run {"root":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-18T03-12-11-179Z-51af5106","fixture":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-18T03-12-11-179Z-51af5106\\input\\Geräusche\\Unterordner\\foley-noise.mkv","folderMode":true,"multiMode":true}
+(node:106656) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[e2e 2026-12-18T03:12:20.954Z] coverage-started
+[e2e 2026-12-18T03:12:33.401Z] export {"count":1,"base":["foley-noise-01_v001.wav"]}
+[e2e 2026-12-18T03:17:18.506Z] screenshots {"dir":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-18T03-12-11-179Z-51af5106\\shots"}
+[e2e 2026-12-18T03:17:18.506Z] pageerrors {"dir":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-18T03-12-11-179Z-51af5106\\logs","list":[]}
+[e2e 2026-12-18T03:17:19.792Z] istanbul-coverage-written {"files":27,"dir":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-18T03-12-11-179Z-51af5106\\logs"}
+[e2e 2026-12-18T03:17:20.454Z] coverage-written {"entries":3,"dir":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-18T03-12-11-179Z-51af5106\\logs"}
+[e2e 2026-12-18T03:17:23.830Z] artefakte {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-18T03-12-11-179Z-51af5106","shots":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-18T03-12-11-179Z-51af5106\\shots","logs":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\e2e-2026-12-18T03-12-11-179Z-51af5106\\logs","failure":null,"failureShot":null,"steps":190,"pageErrorCount":0}
+✔ produkt: UI-Kernpfad mit echter Wiedergabe und Export (312674.0068ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 312880.8248
