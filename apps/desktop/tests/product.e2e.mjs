@@ -3079,12 +3079,14 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
         candidate_ids: [], candidate_count: 0},
       {assignment_id: 'unknown-unknown', state: 'bogus', error_code: null,
         candidate_ids: [], candidate_count: 0},
+      {assignment_id: 'unknown-no-events', state: 'failed', error_code: 'NO_EVENTS',
+        candidate_ids: [], candidate_count: 0},
     ];
     await ipcFault(app, {
       method: 'batch.status', kind: 'response',
       value: {
-        batch_id: 'e2e-mock-status', state: 'completed_with_issues', total: 8,
-        succeeded: 1, failed: 2, items: batchMockItems,
+        batch_id: 'e2e-mock-status', state: 'completed_with_issues', total: 9,
+        succeeded: 1, failed: 3, items: batchMockItems,
       },
     });
     await batchFaultDialog.locator('.bt-history__row').first().click();
@@ -3119,10 +3121,11 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     recordStep('ipc-batch-status-no-failed', 'ok');
     await clearIpcFaults(app);
     await batchFaultDialog.locator('button[aria-label="Abschlussmeldung schließen"]').click();
-    await batchFaultDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await page.locator('.bt-backdrop').click({position: {x: 5, y: 5}});
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
-      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Fault-Phase geschlossen',
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Fault-Phase per Backdrop geschlossen',
     });
+    recordStep('ipc-batch-backdrop-close', 'ok');
     recordStep('ipc-batch-pager', 'ok');
 
     await ipcFault(app, {method: 'tracks.list', kind: 'error', code: 'E2E_BATCH_TRACKS_FAIL'});
