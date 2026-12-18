@@ -1006,6 +1006,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       const arrowNext = bridgeRoute.candidates[pairIndex + 1];
       const basenameOf = (assignmentId) =>
         (bridgeRoute.tracks.find((t) => t.assignment_id === assignmentId) || {}).basename || '';
+      await waitFor(async () => await page.locator('.candidate-row')
+        .filter({hasText: arrowNext.name}).count() > 0, {
+        timeoutMs: INTERACTION_MS, label: 'Kandidatenliste nach Batch aktualisiert',
+      });
       await page.locator('.candidate-row').filter({hasText: arrowStart.name}).first().click();
       await waitFor(async () => (await activeSourceLabel()).includes(basenameOf(arrowStart.assignment_id)), {
         timeoutMs: INTERACTION_MS, intervalMs: 100, label: 'Quelle der Ausgangsvariante aktiv',
@@ -2892,6 +2896,30 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.getByLabel('Stopp').click();
     await page.waitForTimeout(900);
     recordStep('media-loop-next-round-stale-success', 'ok');
+    await playCandidate.click();
+    await page.waitForTimeout(400);
+    await page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      if (el) el.dispatchEvent(new Event('error'));
+      const stop = document.querySelector('.transport button[aria-label="Stopp"]');
+      if (stop) stop.click();
+    });
+    await page.waitForTimeout(400);
+    recordStep('media-clip-error-after-stop-guard', 'ok');
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').check();
+    await page.locator('.rr-seqbtn').filter({hasText: 'Endlos'}).click();
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      if (el) el.dispatchEvent(new Event('ended'));
+      setTimeout(() => {
+        const stop = document.querySelector('.transport button[aria-label="Stopp"]');
+        if (stop) stop.click();
+      }, 0);
+    });
+    await page.waitForTimeout(600);
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').uncheck();
+    recordStep('media-loop-timer-stop-guard', 'ok');
 
     await seqRow.locator('.rr-row__mark input[type="checkbox"]').check();
     await page.locator('.rr-seqbtn').filter({hasText: 'Endlos'}).click();
