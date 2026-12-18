@@ -380,6 +380,11 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     await page.keyboard.press(' ');
     recordStep('center-space-no-active-source', 'ok');
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Loop', exact: true,
+    }), 'Loop ohne aktive Quelle');
+    assert.equal(await page.locator('.lp-dialog').count(), 0, 'Loop-Dialog öffnete ohne aktive Quelle');
+    recordStep('loop-open-no-active-item', 'ok');
 
     await importTrigger.click();
     // Vorschau ist Standard: entweder import-confirm erscheint oder (Preflight aus) .source-row.
@@ -460,6 +465,17 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.keyboard.press('x');
     await page.evaluate(() => document.getElementById('e2e-focus-svg')?.remove());
     recordStep('center-keyboard-svg-focus', 'ok');
+    await page.evaluate(() => {
+      const editable = document.createElement('div');
+      editable.id = 'e2e-focus-editable';
+      editable.setAttribute('contenteditable', 'true');
+      editable.textContent = 'e2e';
+      document.body.appendChild(editable);
+      editable.focus();
+    });
+    await page.keyboard.press('x');
+    await page.evaluate(() => document.getElementById('e2e-focus-editable')?.remove());
+    recordStep('center-keyboard-contenteditable-focus', 'ok');
     const resetLastRenderEarly = page.getByRole('button', {name: 'Auf letzte Variante', exact: true});
     await waitFor(async () => await resetLastRenderEarly.count() === 1, {
       timeoutMs: INTERACTION_MS, label: 'Auf-letzte-Variante-Schaltfläche vorhanden',
@@ -1628,6 +1644,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await page.mouse.move(x2, box.y + box.height / 2, {steps: 5});
       await page.mouse.up();
     };
+    await startInput.fill('');
+    await page.waitForTimeout(100);
+    recordStep('field-number-empty-input-guard', 'ok');
     await setRange();
     await drag((bandStart + bandEnd) / 2, (bandStart + bandEnd) / 2 + 30);
     await setRange();
@@ -3183,6 +3202,32 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }).waitFor({state: 'visible', timeout: HEAVY_MS});
     recordStep('ipc-rightrail-undo-unknown', 'ok');
 
+    const noIdUndoRow = railFault.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    const noIdUndoMark = noIdUndoRow.locator('.rr-row__mark input[type="checkbox"]');
+    if (!(await noIdUndoMark.isChecked())) await noIdUndoMark.check();
+    await waitFor(async () => await bulkReject.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Sammelablehnung für Undo ohne Kandidaten-ID bereit',
+    });
+    await bulkReject.click();
+    await railFault.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'review.bulk', kind: 'response',
+      value: {
+        action_id: 'E2E-NO-ID-ACTION',
+        results: [],
+        counts: {applied: 1, skipped: 0, conflict: 0, total: 1},
+        applied_ids: [{}],
+      },
+    });
+    await railFault.getByTestId('rr-bulk-confirm').click();
+    await railUndo.waitFor({state: 'visible', timeout: HEAVY_MS});
+    await railUndo.click();
+    await page.locator('.toast').filter({
+      hasText: 'Rückgängig: 0 übernommen',
+    }).last().waitFor({state: 'visible', timeout: HEAVY_MS});
+    recordStep('ipc-rightrail-undo-missing-id', 'ok');
+
     await ipcFault(app, {method: 'review.set', kind: 'error', code: 'E2E_RR_ACTION_FAIL'});
     await railFault.locator('.rr-action--bad').first().click();
     await page.locator('.toast--error').filter({
@@ -4508,6 +4553,18 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: '—',
     }).waitFor({state: 'visible', timeout: IMPORT_MS});
     recordStep('format-rate-zero-badge', 'ok');
+    await page.locator('.app-header').getByRole('button', {name: 'Loop', exact: true}).click();
+    await page.locator('.lp-dialog').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.locator('.lp-dialog .lp-note').filter({hasText: '—'}).waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    await page.locator('.lp-dialog').getByRole('button', {
+      name: 'Loop-Dialog schließen', exact: true,
+    }).click();
+    await waitFor(async () => await page.locator('.lp-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Loop-Dialog nach Rate-0-Format geschlossen',
+    });
+    recordStep('loop-fmtsec-zero-rate', 'ok');
 
     const tracksFractionRate = await page.evaluate(async () => {
       const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
@@ -4653,6 +4710,21 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.getByRole('button', {name: 'Aufträge', exact: true}).click();
     const rqWhite = page.locator('.rq-modal');
     await rqWhite.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const rqNamingEmpty = rqWhite.locator('.rq-section').filter({
+      hasText: 'Namenspräfix',
+    }).first();
+    await ipcFault(app, {
+      method: 'naming.preview', kind: 'response',
+      value: {prefix: '', preview_hash: '', items: [], total: 0, limit: 200, offset: 0},
+    });
+    await rqNamingEmpty.getByRole('button', {name: 'Vorschau', exact: true}).click();
+    await waitFor(async () => await rqNamingEmpty.locator('.rq-empty').count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Leere Namensvorschau für Anwenden-Guard',
+    });
+    await invokeReactOnClick(rqNamingEmpty.getByRole('button', {
+      name: 'Anwenden', exact: true,
+    }), 'Namenspräfix anwenden ohne Vorschau-Einträge');
+    recordStep('whitebox-requests-naming-apply-without-preview', 'ok');
     const rqImportWhite = rqWhite.locator('.rq-section').first();
     const rqTextWhite = rqImportWhite.locator('.rq-text');
     await rqTextWhite.fill('');
