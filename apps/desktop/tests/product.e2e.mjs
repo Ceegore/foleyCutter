@@ -4951,6 +4951,35 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       },
     });
     await page.waitForTimeout(1400);
+    await ipcFault(app, {
+      method: 'editor.get_draft', kind: 'response', delayMs: 6000,
+      value: {draft: null},
+    });
+    await invokeReactOnClick(page.getByTestId('revision-tools-trigger'), 'Revision-Race öffnen');
+    const rvUnmountRace = page.locator('.rv-dialog');
+    await rvUnmountRace.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await invokeReactOnClick(rvUnmountRace.getByTestId('draft-reset'), 'Revision-Race: Reset ohne geladenen Draft');
+    await ipcFault(app, {
+      method: 'editor.get_draft', kind: 'error', delayMs: 6000,
+      code: 'E2E_RACE_DRAFT_FAIL',
+    });
+    await invokeReactOnClick(rvUnmountRace.getByTestId('draft-load'), 'Revision-Race: zweiter Draft-Load');
+    await invokeReactOnClick(rvUnmountRace.getByTestId('draft-load'), 'Revision-Race: dritter Draft-Load');
+    await ipcFault(app, {
+      method: 'editor.save_draft', kind: 'response', delayMs: 6000,
+      value: {
+        draft_id: 'e2e-race-draft', assignment_id: 'e2e-race-assignment',
+        track_id: 'e2e-race-track', start_frame: 0, end_frame_exclusive: 10,
+        state_version: 1, candidate_id: null, base_revision_id: null, loop: null,
+      },
+    });
+    await invokeReactOnClick(rvUnmountRace.getByTestId('draft-save'), 'Revision-Race: erster Save');
+    await ipcFault(app, {
+      method: 'editor.save_draft', kind: 'error', delayMs: 6000,
+      code: 'E2E_RACE_SAVE_FAIL',
+    });
+    await invokeReactOnClick(rvUnmountRace.getByTestId('draft-save'), 'Revision-Race: zweiter Save');
+    recordStep('race-revision-draft-requests-pending', 'ok');
     await invokeReactOnClick(page.getByRole('button', {
       name: 'Projekt schließen', exact: true,
     }), 'Projekt schließen bei aktivem Batch-Poll-Timer');
