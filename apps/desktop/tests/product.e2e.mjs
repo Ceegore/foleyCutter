@@ -4697,6 +4697,45 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: '44,1-kHz-Loopdialog geschlossen',
     });
 
+    await page.getByTestId('batch-trigger').click();
+    const batchExitDialog = page.locator('.bt-dialog');
+    await batchExitDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchExitTrack = batchExitDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchExitTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Quelle für Projekt-Schließen geladen',
+    });
+    await batchExitTrack.check();
+    await waitFor(async () => await batchExitDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Start für Projekt-Schließen aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-exit-batch', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-exit-batch', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true,
+      value: {
+        batch_id: 'e2e-exit-batch', state: 'running', total: 1, succeeded: 0, failed: 0,
+        items: [],
+      },
+    });
+    await batchExitDialog.getByTestId('batch-start').click();
+    await batchExitDialog.locator('.bt-status .bt-state').filter({
+      hasText: 'Läuft',
+    }).first().waitFor({state: 'visible', timeout: HEAVY_MS});
+    await page.waitForTimeout(200);
+    await invokeReactOnClick(page.getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }), 'Projekt schließen bei aktivem Batch-Poll-Timer');
+    await page.locator('.splash').waitFor({state: 'visible', timeout: HEAVY_MS});
+    recordStep('batch-unmount-on-project-close', 'ok');
+    await clearIpcFaults(app);
+
     const fatal = pageErrors.filter((e) => !/NotAllowedError|play\(\) request|interrupted by a call/i.test(e.message));
     assert.deepEqual(fatal, [], 'Renderer-Fehler: ' + JSON.stringify(fatal));
     log('screenshots', {dir: dirs.shots});
