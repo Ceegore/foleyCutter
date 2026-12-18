@@ -3408,6 +3408,46 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
 
     await page.getByTestId('batch-trigger').click();
+    const batchMismatchDialog = page.locator('.bt-dialog');
+    await batchMismatchDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchMismatchTrack = batchMismatchDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchMismatchTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Mismatch Quelle geladen',
+    });
+    await batchMismatchTrack.check();
+    const batchMismatchStart = batchMismatchDialog.getByTestId('batch-start');
+    await waitFor(async () => await batchMismatchStart.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Mismatch Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-mismatch-batch', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-mismatch-batch', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true,
+      value: {
+        batch_id: 'e2e-other-batch', state: 'running', total: 1, succeeded: 0, failed: 0,
+        items: [],
+      },
+    });
+    await batchMismatchStart.click();
+    await batchMismatchDialog.locator('.bt-status .bt-state').filter({
+      hasText: 'Läuft',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.waitForTimeout(300);
+    recordStep('ipc-batch-status-id-mismatch', 'ok');
+    await clearIpcFaults(app);
+    await batchMismatchDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach ID-Mismatch geschlossen',
+    });
+
+    await page.getByTestId('batch-trigger').click();
     const batchUnmountDialog = page.locator('.bt-dialog');
     await batchUnmountDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
     const batchUnmountTrack = batchUnmountDialog.locator(
@@ -4481,6 +4521,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     const rqImportWhite = rqWhite.locator('.rq-section').first();
     const rqTextWhite = rqImportWhite.locator('.rq-text');
     await rqTextWhite.fill('');
+    await invokeReactOnClick(rqImportWhite.getByRole('button', {
+      name: 'Übernehmen', exact: true,
+    }), 'Übernehmen ohne Vorschau');
+    recordStep('whitebox-requests-commit-without-preview', 'ok');
     const rqParseWhite = rqImportWhite.getByRole('button', {name: 'Vorschau', exact: true});
     await waitFor(async () => await rqParseWhite.isDisabled(), {
       timeoutMs: INTERACTION_MS, label: 'Request-Vorschau bei leerer Eingabe deaktiviert',
