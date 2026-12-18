@@ -140,6 +140,32 @@ async function invokeReactOnClick(locator, label = 'React-onClick') {
   }
 }
 
+// Whitebox fuer onChange-Handler (z. B. Checkboxen), die ueber die UI wegen
+// disabled nicht ausloesbar sind.
+async function invokeReactOnChange(locator, checked, label = 'React-onChange') {
+  const handle = await locator.elementHandle();
+  if (!handle) throw new Error(`Kein Element fuer ${label}`);
+  try {
+    await handle.evaluate((el, nextChecked) => {
+      const key = Object.keys(el).find((k) => k.startsWith('__reactProps$'));
+      const props = key ? el[key] : null;
+      if (!props || typeof props.onChange !== 'function') {
+        throw new Error(`Kein React-onChange an ${el.tagName}`);
+      }
+      props.onChange({
+        target: {checked: nextChecked},
+        currentTarget: el,
+        preventDefault() {},
+        stopPropagation() {},
+        nativeEvent: {},
+        type: 'change',
+      });
+    }, checked);
+  } finally {
+    await handle.dispose();
+  }
+}
+
 async function setNativeInputValue(locator, value) {
   await locator.evaluate((el, next) => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -797,9 +823,9 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await waitFor(async () => await closeRv3.isEnabled(), {
         timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach erneutem Öffnen schließbar',
       });
-      await closeRv3.click();
+      await page.locator('.rv-backdrop').click({position: {x: 5, y: 5}});
       await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
-        timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach erneutem Öffnen geschlossen',
+        timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog per Backdrop geschlossen',
       });
       recordStep('draft-reopen-effect-guard', 'ok');
       recordStep('draft-restore-ui', 'ok');
@@ -1687,6 +1713,22 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowRight');
     recordStep('wave-keyboard-zoomed-arrows', 'ok');
+    await page.evaluate(() => {
+      const proto = HTMLCanvasElement.prototype;
+      window.__e2eOriginalGetContext = proto.getContext;
+      proto.getContext = function () { return null; };
+    });
+    await wave.focus();
+    await page.keyboard.press('+');
+    await page.waitForTimeout(150);
+    recordStep('wave-canvas-context-null', 'ok');
+    await page.evaluate(() => {
+      const proto = HTMLCanvasElement.prototype;
+      if (window.__e2eOriginalGetContext) proto.getContext = window.__e2eOriginalGetContext;
+      delete window.__e2eOriginalGetContext;
+    });
+    await wave.focus();
+    await page.keyboard.press('0');
     await page.keyboard.press('0');
     await page.locator('.wave__zoom button[aria-label="Verkleinern"]').click();
     await page.locator('.wave__zoom').dispatchEvent('dblclick');
@@ -3696,6 +3738,30 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await selectAllMax.click();
     await page.waitForTimeout(100);
     recordStep('ipc-batch-max-create-limit', 'ok');
+    const overMaxTracks = [
+      {...manyTracks[0], assignment_id: 'e2e-over-max-500',
+        artifact_id: 'e2e-over-max-500-artifact', basename: 'e2e-over-max-500.wav'},
+      ...maxTracks,
+    ];
+    await ipcFault(app, {
+      method: 'tracks.list', kind: 'response',
+      value: {items: overMaxTracks, total: overMaxTracks.length},
+    });
+    await batchMaxDialog.locator('.bt-tracks__nav button').filter({hasText: 'Neu laden'}).click();
+    await waitFor(async () => await batchMaxDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head)').first().locator('.bt-row__name')
+      .filter({hasText: 'e2e-over-max-500.wav'}).count() === 1, {
+      timeoutMs: HEAVY_MS, label: 'Zusätzliche Quelle nach Batch-Neuladen',
+    });
+    const overLimitCheckbox = batchMaxDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head)').first().locator('input[type="checkbox"]');
+    assert.equal(await overLimitCheckbox.isDisabled(), true,
+      'Zusätzliche Quelle muss bei 500 Markierungen gesperrt sein');
+    await invokeReactOnChange(overLimitCheckbox, true, 'Quelle 501 trotz Limit auswählen');
+    await page.waitForTimeout(100);
+    assert.equal((await batchMaxDialog.locator('.bt-tracks__head strong').innerText()).trim(), '500',
+      'Auswahl darf über 500 nicht wachsen');
+    recordStep('ipc-batch-toggle-over-limit', 'ok');
     await batchMaxDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
     await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Max-500 geschlossen',
@@ -4451,6 +4517,22 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       state: 'visible', timeout: INTERACTION_MS,
     });
     recordStep('ipc-export-preview-blocked', 'ok');
+    await ipcFault(app, {method: 'export.preview', kind: 'transform', delayMs: 700});
+    await exportMock.locator('button').filter({hasText: /^Vorschau$/}).click();
+    await exportMock.locator('.seg__btn').filter({hasText: /^Delta$/}).click();
+    await page.waitForTimeout(1000);
+    assert.equal(await exportMock.locator('.preview-list').count(), 0,
+      'Veraltete Vorschau muss nach Moduswechsel verworfen sein');
+    recordStep('ipc-export-preview-stale-success', 'ok');
+    await ipcFault(app, {
+      method: 'export.preview', kind: 'error', delayMs: 700, code: 'E2E_EXPORT_STALE_FAIL',
+    });
+    await exportMock.locator('button').filter({hasText: /^Vorschau$/}).click();
+    await exportMock.locator('.seg__btn').filter({hasText: /^Voll$/}).click();
+    await page.waitForTimeout(1000);
+    assert.equal(await exportMock.locator('.inline-error').count(), 0,
+      'Veralteter Vorschau-Fehler muss verworfen sein');
+    recordStep('ipc-export-preview-stale-error', 'ok');
     await exportMock.locator('button[aria-label="Export schließen"]').click();
     await waitFor(async () => await page.locator('.modal').count() === 0, {
       timeoutMs: INTERACTION_MS, label: 'Mock-Exportdialog geschlossen',
@@ -4665,6 +4747,70 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: '48000.50 Hz',
     }).waitFor({state: 'visible', timeout: IMPORT_MS});
     recordStep('format-rate-fraction-badge', 'ok');
+
+    const tracksShortFrames = await page.evaluate(async () => {
+      const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
+      const items = (Array.isArray(res?.items) ? res.items : []).map((track, index) => (
+        index === 0 ? {...track, frames: 8} : track
+      ));
+      return {items, total: items.length};
+    });
+    assert.ok(tracksShortFrames.items.length > 0, 'Keine Tracks für Kurz-Frames');
+
+    // Loop-Anfragen, die nach dem Projekt-Schließen (Unmount) auflaufen.
+    await page.locator('.app-header').getByRole('button', {name: 'Loop', exact: true}).click();
+    await page.locator('.lp-dialog').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'loop.propose', kind: 'response', delayMs: 600, value: {},
+    });
+    await ipcFault(app, {
+      method: 'loop.render', kind: 'response', delayMs: 600, value: {},
+    });
+    await page.locator('.lp-dialog').getByTestId('loop-propose').click();
+    await invokeReactOnClick(page.locator('.lp-dialog').getByTestId('loop-render'),
+      'Loop-Render während Vorschlag busy');
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }), 'Projekt schließen während Loop-Anfragen');
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.waitForTimeout(1000);
+    recordStep('loop-request-unmounted-success', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await page.getByTestId('project-open').click();
+    await waitFor(async () => await page.getByTestId('revision-tools-trigger').isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Projekt für Loop-Fehler-Unmount geöffnet',
+    });
+    await page.locator('.app-header').getByRole('button', {name: 'Loop', exact: true}).click();
+    await page.locator('.lp-dialog').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'loop.propose', kind: 'error', delayMs: 600, code: 'E2E_LOOP_UNMOUNT_PROPOSE',
+    });
+    await ipcFault(app, {
+      method: 'loop.render', kind: 'error', delayMs: 600, code: 'E2E_LOOP_UNMOUNT_RENDER',
+    });
+    await page.locator('.lp-dialog').getByTestId('loop-propose').click();
+    await invokeReactOnClick(page.locator('.lp-dialog').getByTestId('loop-render'),
+      'Loop-Render während Vorschlag busy (Fehlerfall)');
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }), 'Projekt schließen während Loop-Fehleranfragen');
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.waitForTimeout(1000);
+    recordStep('loop-request-unmounted-error', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await ipcFault(app, {method: 'tracks.list', kind: 'response', value: tracksShortFrames});
+    await page.getByTestId('project-open').click();
+    await page.locator('.wave').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.locator('.wave').focus();
+    await page.keyboard.press('+');
+    await page.waitForTimeout(150);
+    recordStep('wave-short-frames-clamp', 'ok');
 
     // Zweites, frisches Projekt: Namenspräfix ohne veröffentlichte Artefakte anwenden.
     await page.locator('.app-header').getByRole('button', {name: 'Projekt schließen', exact: true}).click();
