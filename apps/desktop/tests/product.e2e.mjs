@@ -4996,6 +4996,18 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await page.getByTestId('revision-tools-trigger').isEnabled(), {
       timeoutMs: IMPORT_MS, label: 'Projekt für Fehler-Unmount-Races geöffnet',
     });
+    await page.locator('.rr-panel .rr-row .candidate-row:not(.is-rejected)')
+      .first().locator('.candidate-row__name').click();
+    await waitFor(async () => await page.locator('.candidate-row.is-active').count() >= 1, {
+      timeoutMs: INTERACTION_MS, label: 'Aktive Variante für Adopt/Dismiss-Race',
+    });
+    const rvRaceCandidateName = (await page.locator('.candidate-detail__name strong').innerText()).trim();
+    const rvRaceCandidateId = await page.evaluate(async ({name}) => {
+      const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
+      const found = (Array.isArray(res?.items) ? res.items : []).find((c) => c.name === name);
+      return found ? found.candidate_id : null;
+    }, {name: rvRaceCandidateName});
+    assert.ok(rvRaceCandidateId, 'Aktive Variante für Adopt/Dismiss-Race nicht gefunden');
     await page.getByTestId('batch-trigger').click();
     const batchErrorRaceDialog = page.locator('.bt-dialog');
     await batchErrorRaceDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
@@ -5045,6 +5057,63 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       'Loop-Vorschlag für Fehler-Race');
     await invokeReactOnClick(page.locator('.lp-dialog').getByTestId('loop-render'),
       'Loop-Render für Fehler-Race');
+    await ipcFault(app, {
+      method: 'proposal.list', kind: 'response',
+      value: {
+        candidate_id: rvRaceCandidateId, current_revision_id: null, state_version: 1,
+        proposals: [
+          {
+            candidate_id: rvRaceCandidateId, revision_id: 'e2e-race-rev-1', state_version: 1,
+            assignment_id: 'e2e-race-assignment', track_id: 'e2e-race-track',
+            start_frame: 0, end_frame_exclusive: 10, frames: 10, rate: 48000,
+            name: 'E2E_RACE_PROP_1', decision: 'unreviewed', warnings: [], artifact_id: null,
+            proposal_id: 'e2e-race-prop-1', proposal_state: 'pending', is_current: false, revision_no: 1,
+          },
+          {
+            candidate_id: rvRaceCandidateId, revision_id: 'e2e-race-rev-2', state_version: 1,
+            assignment_id: 'e2e-race-assignment', track_id: 'e2e-race-track',
+            start_frame: 0, end_frame_exclusive: 10, frames: 10, rate: 48000,
+            name: 'E2E_RACE_PROP_2', decision: 'unreviewed', warnings: [], artifact_id: null,
+            proposal_id: 'e2e-race-prop-2', proposal_state: 'pending', is_current: false, revision_no: 2,
+          },
+        ],
+      },
+    });
+    await invokeReactOnClick(page.getByTestId('revision-tools-trigger'),
+      'Vorschlagsdialog für Adopt/Dismiss-Race öffnen');
+    const rvAdoptRace = page.locator('.rv-dialog');
+    await rvAdoptRace.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await waitFor(async () => await rvAdoptRace.locator('.rv-item').count() >= 2, {
+      timeoutMs: INTERACTION_MS, label: 'Vorschläge für Adopt/Dismiss-Race geladen',
+    });
+    await ipcFault(app, {
+      method: 'proposal.adopt', kind: 'response', delayMs: 1500,
+      value: {candidate_id: rvRaceCandidateId, revision_id: 'e2e-race-rev-1', state_version: 1},
+    });
+    await ipcFault(app, {
+      method: 'proposal.adopt', kind: 'error', delayMs: 1500, code: 'E2E_UNMOUNT_ADOPT_FAIL',
+    });
+    await ipcFault(app, {
+      method: 'proposal.dismiss', kind: 'response', delayMs: 1500,
+      value: {candidate_id: rvRaceCandidateId, revision_id: 'e2e-race-rev-2', state_version: 1},
+    });
+    await ipcFault(app, {
+      method: 'proposal.dismiss', kind: 'error', delayMs: 1500, code: 'E2E_UNMOUNT_DISMISS_FAIL',
+    });
+    const adoptRaceButtons = rvAdoptRace.locator('.rv-item__actions')
+      .getByRole('button', {name: 'Nur übernehmen', exact: true});
+    await waitFor(async () => await adoptRaceButtons.count() >= 2, {
+      timeoutMs: INTERACTION_MS, label: 'Adopt-Buttons für Race vorhanden',
+    });
+    await invokeReactOnClick(adoptRaceButtons.nth(0), 'Adopt-Erfolg für Unmount-Race');
+    await invokeReactOnClick(adoptRaceButtons.nth(1), 'Adopt-Fehler für Unmount-Race');
+    const dismissRaceButtons = rvAdoptRace.locator('.rv-item__actions')
+      .getByRole('button', {name: 'Verwerfen', exact: true});
+    await waitFor(async () => await dismissRaceButtons.count() >= 2, {
+      timeoutMs: INTERACTION_MS, label: 'Dismiss-Buttons für Race vorhanden',
+    });
+    await invokeReactOnClick(dismissRaceButtons.nth(0), 'Dismiss-Erfolg für Unmount-Race');
+    await invokeReactOnClick(dismissRaceButtons.nth(1), 'Dismiss-Fehler für Unmount-Race');
     await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
       name: 'Projekt schließen', exact: true,
     }), 'Projekt schließen während Fehler-Races');
@@ -5120,6 +5189,85 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
     await page.waitForTimeout(1900);
     recordStep('proposal-poll-unmounted-error', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await page.getByTestId('project-open').click();
+    await waitFor(async () => await page.getByTestId('revision-tools-trigger').isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Projekt für SelectBatch-Unmount-Race geöffnet',
+    });
+    await page.getByTestId('batch-trigger').click();
+    const batchSelectRaceDialog = page.locator('.bt-dialog');
+    await batchSelectRaceDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchSelectRaceTrack = batchSelectRaceDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchSelectRaceTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'SelectBatch-Race Quelle geladen',
+    });
+    await batchSelectRaceTrack.check();
+    await waitFor(async () => await batchSelectRaceDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'SelectBatch-Race Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-select-race', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-select-race', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', delayMs: 1500,
+      value: {batch_id: 'e2e-select-race', state: 'running', total: 1, succeeded: 0, failed: 0, items: []},
+    });
+    await batchSelectRaceDialog.getByTestId('batch-start').click();
+    await page.waitForTimeout(400);
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }), 'Projekt schließen während SelectBatch-Erfolg');
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.waitForTimeout(1700);
+    recordStep('batch-select-unmounted-success', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await page.getByTestId('project-open').click();
+    await waitFor(async () => await page.getByTestId('revision-tools-trigger').isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Projekt für SelectBatch-Fehler-Unmount geöffnet',
+    });
+    await page.getByTestId('batch-trigger').click();
+    const batchSelectErrDialog = page.locator('.bt-dialog');
+    await batchSelectErrDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchSelectErrTrack = batchSelectErrDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchSelectErrTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'SelectBatch-Fehler-Race Quelle geladen',
+    });
+    await batchSelectErrTrack.check();
+    await waitFor(async () => await batchSelectErrDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'SelectBatch-Fehler-Race Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-select-err', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-select-err', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'error', delayMs: 1500, code: 'E2E_SELECT_RACE_FAIL',
+    });
+    await batchSelectErrDialog.getByTestId('batch-start').click();
+    await page.waitForTimeout(400);
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }), 'Projekt schließen während SelectBatch-Fehler');
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.waitForTimeout(1700);
+    recordStep('batch-select-unmounted-error', 'ok');
 
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
