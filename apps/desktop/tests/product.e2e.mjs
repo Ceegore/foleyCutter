@@ -2855,6 +2855,43 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.getByLabel('Stopp').click();
     await seqRow.locator('.rr-row__mark input[type="checkbox"]').uncheck();
     recordStep('media-loop-next-round', 'ok');
+    const nextRoundStaleCandidate = await page.evaluate(async () => {
+      const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
+      const item = (Array.isArray(res?.items) ? res.items : []).find((c) => c.decision !== 'rejected');
+      return item ?? null;
+    });
+    assert.ok(nextRoundStaleCandidate, 'Kein Kandidat für Next-Round-Stale-Tests');
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').check();
+    await page.locator('.rr-seqbtn').filter({hasText: 'Endlos'}).click();
+    await page.waitForTimeout(500);
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').uncheck();
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'error', delayMs: 800, code: 'E2E_NEXT_ROUND_STALE',
+    });
+    await page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      if (el) el.dispatchEvent(new Event('ended'));
+    });
+    await page.waitForTimeout(200);
+    await page.getByLabel('Stopp').click();
+    await page.waitForTimeout(900);
+    recordStep('media-loop-next-round-stale-error', 'ok');
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').check();
+    await page.locator('.rr-seqbtn').filter({hasText: 'Endlos'}).click();
+    await page.waitForTimeout(500);
+    await seqRow.locator('.rr-row__mark input[type="checkbox"]').uncheck();
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'response', delayMs: 800,
+      value: {items: [nextRoundStaleCandidate], total: 1},
+    });
+    await page.evaluate(() => {
+      const el = globalThis.__e2eAudio;
+      if (el) el.dispatchEvent(new Event('ended'));
+    });
+    await page.waitForTimeout(200);
+    await page.getByLabel('Stopp').click();
+    await page.waitForTimeout(900);
+    recordStep('media-loop-next-round-stale-success', 'ok');
 
     await seqRow.locator('.rr-row__mark input[type="checkbox"]').check();
     await page.locator('.rr-seqbtn').filter({hasText: 'Endlos'}).click();
@@ -5268,6 +5305,107 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
     await page.waitForTimeout(1700);
     recordStep('batch-select-unmounted-error', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await page.getByTestId('project-open').click();
+    await waitFor(async () => await page.getByTestId('revision-tools-trigger').isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Projekt für Batch-Steuerungs-Unmount geöffnet',
+    });
+    await page.getByTestId('batch-trigger').click();
+    const batchCtrlRaceDialog = page.locator('.bt-dialog');
+    await batchCtrlRaceDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchCtrlRaceTrack = batchCtrlRaceDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchCtrlRaceTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Steuerungs-Race Quelle geladen',
+    });
+    await batchCtrlRaceTrack.check();
+    await waitFor(async () => await batchCtrlRaceDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Steuerungs-Race Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-ctrl-race', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-ctrl-race', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true,
+      value: {batch_id: 'e2e-ctrl-race', state: 'running', total: 1, succeeded: 0, failed: 0, items: []},
+    });
+    await batchCtrlRaceDialog.getByTestId('batch-start').click();
+    const pauseCtrlRace = batchCtrlRaceDialog.locator('.bt-controls')
+      .getByRole('button', {name: 'Pausieren', exact: true});
+    await waitFor(async () => await pauseCtrlRace.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Pausieren für Batch-Steuerungs-Race aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.pause', kind: 'response', delayMs: 1500,
+      value: {batch_id: 'e2e-ctrl-race', state: 'paused'},
+    });
+    await pauseCtrlRace.click();
+    await page.waitForTimeout(150);
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }), 'Projekt schließen während Batch-Pause-Erfolg');
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.waitForTimeout(1700);
+    await clearIpcFaults(app);
+    recordStep('batch-control-unmounted-success', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await page.getByTestId('project-open').click();
+    await waitFor(async () => await page.getByTestId('revision-tools-trigger').isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Projekt für Batch-Steuerungs-Fehler-Unmount geöffnet',
+    });
+    await page.getByTestId('batch-trigger').click();
+    const batchCtrlErrDialog = page.locator('.bt-dialog');
+    await batchCtrlErrDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchCtrlErrTrack = batchCtrlErrDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchCtrlErrTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Steuerungs-Fehler-Race Quelle geladen',
+    });
+    await batchCtrlErrTrack.check();
+    await waitFor(async () => await batchCtrlErrDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Steuerungs-Fehler-Race Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-ctrl-err', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-ctrl-err', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response', persistent: true,
+      value: {batch_id: 'e2e-ctrl-err', state: 'running', total: 1, succeeded: 0, failed: 0, items: []},
+    });
+    await batchCtrlErrDialog.getByTestId('batch-start').click();
+    const pauseCtrlErr = batchCtrlErrDialog.locator('.bt-controls')
+      .getByRole('button', {name: 'Pausieren', exact: true});
+    await waitFor(async () => await pauseCtrlErr.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Pausieren für Batch-Steuerungs-Fehler-Race aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.pause', kind: 'error', delayMs: 1500, code: 'E2E_CTRL_RACE_FAIL',
+    });
+    await pauseCtrlErr.click();
+    await page.waitForTimeout(150);
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }), 'Projekt schließen während Batch-Pause-Fehler');
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.waitForTimeout(1700);
+    await clearIpcFaults(app);
+    recordStep('batch-control-unmounted-error', 'ok');
 
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
