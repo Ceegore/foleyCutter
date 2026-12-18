@@ -2052,6 +2052,17 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await rv.locator('.inline-error').filter({
       hasText: 'Basisname für eine neue Variante erforderlich.',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await rv.getByLabel('Namenspräfix').fill('e2e-rvp');
+    await rv.getByLabel('Basisname').fill('e2e-rvp-base');
+    await ipcFault(app, {method: 'editor.commit', kind: 'error', code: 'E2E_PROPOSAL_PREFIX_FAIL'});
+    await emptyCreate.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'E2E_PROPOSAL_PREFIX_FAIL',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('revision-proposal-prefix-param', 'ok');
+    await clearIpcFaults(app);
+    await rv.getByLabel('Namenspräfix').fill('');
+    await rv.getByLabel('Basisname').fill('');
     await ipcFault(app, {
       method: 'proposal.list', kind: 'response',
       value: {candidate_id: 'wrong-candidate', proposals: [], state_version: -1},
@@ -2465,6 +2476,23 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.locator('.wavehost .inline-error').filter({
       hasText: 'Ungültige Länge der Quelle',
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const invalidWave = page.locator('.wave');
+    await invalidWave.focus();
+    await page.keyboard.press('+');
+    const invalidWaveBox = await invalidWave.boundingBox();
+    assert.ok(invalidWaveBox, 'Wellenform bei Frames 0 nicht messbar');
+    await page.mouse.move(
+      invalidWaveBox.x + invalidWaveBox.width / 2,
+      invalidWaveBox.y + invalidWaveBox.height / 2,
+    );
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -200);
+    await page.keyboard.up('Control');
+    await invokeReactOnClick(page.locator('.wave__zoom button[aria-label="Vergrößern"]'),
+      'Vergrößern bei Frames 0');
+    await invokeReactOnClick(page.locator('.wave__zoom button[aria-label="Gesamtansicht anzeigen"]'),
+      'Gesamtansicht bei Frames 0');
+    recordStep('wave-frames-zero-guards', 'ok');
     await clearIpcFaults(app);
     await page.getByTestId('import-preflight').check();
     recordStep('importpanel-partial-invalid-frames', 'ok');
@@ -3646,6 +3674,33 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'Batchdialog nach >500 Quellen geschlossen',
     });
 
+    const maxTracks = manyTracks.slice(0, 500);
+    await ipcFault(app, {
+      method: 'tracks.list', kind: 'response',
+      value: {items: maxTracks, total: 500},
+    });
+    await page.getByTestId('batch-trigger').click();
+    const batchMaxDialog = page.locator('.bt-dialog');
+    await batchMaxDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const selectAllMax = batchMaxDialog.getByRole('button', {
+      name: 'Alle auswählen', exact: true,
+    });
+    await waitFor(async () => await selectAllMax.isEnabled(), {
+      timeoutMs: HEAVY_MS, label: 'Alle auswählen bei genau 500 Quellen aktiv',
+    });
+    await selectAllMax.click();
+    await waitFor(async () => (await batchMaxDialog.locator('.bt-tracks__head strong')
+      .innerText()).trim() === '500', {
+      timeoutMs: HEAVY_MS, label: '500 Quellen ausgewählt',
+    });
+    await selectAllMax.click();
+    await page.waitForTimeout(100);
+    recordStep('ipc-batch-max-create-limit', 'ok');
+    await batchMaxDialog.locator('.bt-foot button').filter({hasText: 'Schließen'}).click();
+    await waitFor(async () => await page.locator('.bt-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batchdialog nach Max-500 geschlossen',
+    });
+
     const overLimitBase = await page.evaluate(async () => {
       const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
       return (Array.isArray(res?.items) ? res.items : [])
@@ -4565,6 +4620,31 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       timeoutMs: INTERACTION_MS, label: 'Loop-Dialog nach Rate-0-Format geschlossen',
     });
     recordStep('loop-fmtsec-zero-rate', 'ok');
+    const rateZeroDraft = await page.evaluate(async () => {
+      const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
+      const item = (Array.isArray(res?.items) ? res.items : [])[0] ?? null;
+      if (!item) return null;
+      return {
+        draft: {
+          draft_id: 'e2e-rate0-draft', assignment_id: item.assignment_id,
+          track_id: item.track_id, start_frame: 0, end_frame_exclusive: 10, state_version: 1,
+        },
+      };
+    });
+    assert.ok(rateZeroDraft, 'Kein Track für Entwurfs-Mock bei Rate 0');
+    await ipcFault(app, {method: 'editor.get_draft', kind: 'response', value: rateZeroDraft});
+    await page.getByTestId('revision-tools-trigger').click();
+    await page.locator('.rv-dialog').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await page.locator('.rv-dialog .rv-meta').filter({hasText: '0–10 f'}).waitFor({
+      state: 'visible', timeout: INTERACTION_MS,
+    });
+    recordStep('revision-fmtframes-zero-rate', 'ok');
+    await page.locator('.rv-dialog').getByRole('button', {
+      name: 'Vorschlagsdialog schließen', exact: true,
+    }).click();
+    await waitFor(async () => await page.locator('.rv-dialog').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Vorschlagsdialog nach Rate-0-Format geschlossen',
+    });
 
     const tracksFractionRate = await page.evaluate(async () => {
       const res = await window.studio.call('tracks.list', {limit: 200, offset: 0});
@@ -4680,6 +4760,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await invokeReactOnClick(page.getByTestId('export'), 'Export-Trigger ohne Annahme');
       const exportNoAccept = page.locator('.modal');
       await exportNoAccept.waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await invokeReactOnClick(exportNoAccept.locator('button').filter({hasText: /^Vorschau$/}),
+        'Export-Vorschau ohne Ziel');
+      await invokeReactOnClick(exportNoAccept.getByTestId('inspect-recovery'),
+        'Export-Recovery-Status ohne Ziel');
+      await invokeReactOnClick(exportNoAccept.getByTestId('confirm-export'),
+        'Export bestätigen ohne Vorschau');
+      recordStep('whitebox-export-run-guards', 'ok');
       await app.evaluate(() => globalThis.__e2eQueue.push({throw: 'E2E_EXPORT_TARGET_THROW'}));
       await exportNoAccept.locator('button', {hasText: 'Ziel wählen'}).click();
       await exportNoAccept.locator('.inline-error').filter({

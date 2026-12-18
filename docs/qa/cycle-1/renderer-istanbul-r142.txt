@@ -1,0 +1,35 @@
+Static Istanbul renderer coverage (Babel instrumentation)
+
+inputs: 5
+statements: 94.74 % (3059/3229)
+lines: 98.03 % (2734/2789)
+branches: 86.49 % (2272/2627)
+functions: 100.00 % (605/605)
+
+apps/desktop/renderer/components/Busy.tsx | L 3/3 | B 3/4 | F 2/2
+apps/desktop/renderer/components/Field.tsx | L 6/6 | B 4/5 | F 4/4
+apps/desktop/renderer/components/Format.ts | L 16/16 | B 15/15 | F 3/3
+apps/desktop/renderer/components/Icon.tsx | L 2/2 | B 1/1 | F 1/1
+apps/desktop/renderer/components/Logo.tsx | L 14/14 | B 2/3 | F 4/4
+apps/desktop/renderer/components/Toasts.tsx | L 5/5 | B 4/4 | F 3/3
+apps/desktop/renderer/components/Wave.tsx | L 313/314 | B 209/259 | F 30/30
+apps/desktop/renderer/player/useMediaPlayer.ts | L 157/159 | B 70/88 | F 33/33
+apps/desktop/renderer/src.tsx | L 21/24 | B 8/12 | F 5/5
+apps/desktop/renderer/state/StudioProvider.tsx | L 41/44 | B 13/20 | F 15/15
+apps/desktop/renderer/state/StudioState.ts | L 1/1 | B 0/0 | F 0/0
+apps/desktop/renderer/state/StudioStore.tsx | L 153/158 | B 103/124 | F 31/31
+apps/desktop/renderer/state/studio-api.ts | L 2/2 | B 1/2 | F 1/1
+apps/desktop/renderer/state/useEscapeClose.ts | L 14/14 | B 14/14 | F 4/4
+apps/desktop/renderer/views/ActionRail.tsx | L 10/10 | B 8/8 | F 7/7
+apps/desktop/renderer/views/AppHeader.tsx | L 15/15 | B 3/6 | F 4/4
+apps/desktop/renderer/views/AppView.tsx | L 12/12 | B 8/8 | F 4/4
+apps/desktop/renderer/views/BatchPanel.tsx | L 299/303 | B 231/269 | F 73/73
+apps/desktop/renderer/views/CenterView.tsx | L 191/194 | B 204/227 | F 53/53
+apps/desktop/renderer/views/ExportDialog.tsx | L 213/217 | B 237/272 | F 38/38
+apps/desktop/renderer/views/FormatControls.tsx | L 92/94 | B 74/81 | F 31/31
+apps/desktop/renderer/views/ImportPanel.tsx | L 182/193 | B 162/189 | F 36/36
+apps/desktop/renderer/views/LoopPanel.tsx | L 128/129 | B 103/123 | F 27/27
+apps/desktop/renderer/views/RequestsPanel.tsx | L 177/184 | B 157/167 | F 43/43
+apps/desktop/renderer/views/RevisionTools.tsx | L 286/288 | B 316/351 | F 55/55
+apps/desktop/renderer/views/RightRail.tsx | L 353/358 | B 291/338 | F 94/94
+apps/desktop/renderer/views/SplashView.tsx | L 28/30 | B 31/37 | F 4/4
