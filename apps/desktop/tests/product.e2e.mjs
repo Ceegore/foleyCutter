@@ -1653,6 +1653,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await exportDialog.locator('button', {hasText: 'Arbeitsverzeichnis wählen'}).click();
     await waitFor(async () => (await exportDialog.locator('.field__path').nth(1).innerText())
       .includes(basename(workTarget)), {timeoutMs: INTERACTION_MS, label: 'Arbeitsverzeichnis gewählt'});
+    await ipcFault(app, {method: 'export.status', kind: 'response', value: {pending: false}});
+    await invokeReactOnClick(exportDialog.getByTestId('inspect-recovery'),
+      'Recovery-Status für verwaltetes Ziel');
+    await page.locator('.toast').filter({
+      hasText: 'Kein unterbrochener Export für dieses Ziel gefunden.',
+    }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('export-inspect-managed-work-token', 'ok');
     await exportDialog.locator('button').filter({hasText: /^Vorschau$/}).click();
     await exportDialog.locator('.preview-list').waitFor({state: 'visible', timeout: HEAVY_MS});
     await exportDialog.locator('label.check input').check();
@@ -1937,7 +1944,10 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => await pauseBatch.isEnabled(), {
       timeoutMs: INTERACTION_MS, label: 'Pausieren nach Fehler bereit',
     });
+    await ipcFault(app, {method: 'batch.pause', kind: 'transform', delayMs: 700});
     await pauseBatch.click();
+    await page.waitForTimeout(100);
+    await invokeReactOnClick(pauseBatch, 'Pausieren während laufender Steuerung');
     const resumeBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Fortsetzen', exact: true});
     const retryBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Wiederholen', exact: true});
     const cancelBatch = batchDialog.locator('.bt-controls').getByRole('button', {name: 'Abbrechen', exact: true});
@@ -4464,8 +4474,12 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       name: 'Unterbrochenen Export abschließen', exact: true,
     });
     await managedFinish.waitFor({state: 'visible', timeout: INTERACTION_MS});
-    await ipcFault(app, {method: 'export.recover', kind: 'error', code: 'AUTHORIZATION_STALE'});
+    await ipcFault(app, {
+      method: 'export.recover', kind: 'error', code: 'AUTHORIZATION_STALE', delayMs: 700,
+    });
     await managedFinish.click();
+    await page.waitForTimeout(120);
+    await invokeReactOnClick(managedFinish, 'Abschließen während laufender Wiederherstellung');
     const managedRollback = exportFaultManaged.getByRole('button', {
       name: 'Unterbrochenen Export zurückrollen', exact: true,
     });
@@ -4985,6 +4999,8 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.getByTestId('batch-trigger').click();
     const batchErrorRaceDialog = page.locator('.bt-dialog');
     await batchErrorRaceDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await invokeReactOnClick(batchErrorRaceDialog.getByTestId('batch-start'),
+      'Batch-Start ohne Auswahl');
     const batchErrorTrack = batchErrorRaceDialog.locator(
       '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
     await waitFor(async () => await batchErrorTrack.count() > 0, {
@@ -5049,9 +5065,14 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await rvProposalRace.getByLabel('Vorschlagziel').selectOption('new');
     await rvProposalRace.getByLabel('Basisname').fill('e2e-unmount-propose');
     await ipcFault(app, {
-      method: 'editor.commit', kind: 'error', delayMs: 1600, code: 'E2E_UNMOUNT_PROPOSAL_FAIL',
+      method: 'editor.commit', kind: 'error', delayMs: 1400, code: 'E2E_UNMOUNT_PROPOSAL_FAIL',
+    });
+    await ipcFault(app, {
+      method: 'editor.commit', kind: 'response', delayMs: 1500, value: {candidate_id: null},
     });
     await rvProposalRace.getByTestId('proposal-create').click();
+    await invokeReactOnClick(rvProposalRace.getByTestId('proposal-create'),
+      'Zweiter Proposal-Create für Erfolgs-Unmount-Race');
     await invokeReactOnClick(page.locator('.app-header').getByTestId('batch-trigger'),
       'Batch öffnen während Proposal-Unmount-Race');
     const pollUnmountDialog = page.locator('.bt-dialog');
@@ -5086,6 +5107,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       hasText: 'Läuft',
     }).count() > 0, {timeoutMs: INTERACTION_MS, label: 'Poll-Unmount Läuft sichtbar'});
     await page.waitForTimeout(150);
+    const rrSeqUnmount = page.locator('.rr-panel').locator('.rr-seqbtn')
+      .filter({hasText: 'Sequenz'});
+    await rrSeqUnmount.waitFor({state: 'attached', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'response', delayMs: 1200, value: {items: [], total: 0},
+    });
+    await invokeReactOnClick(rrSeqUnmount, 'Sequenz für Unmount-Race');
     await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
       name: 'Projekt schließen', exact: true,
     }), 'Projekt schließen während Proposal-/Poll-Unmount-Races');
