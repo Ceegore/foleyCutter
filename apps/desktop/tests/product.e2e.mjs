@@ -1226,10 +1226,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await page.waitForTimeout(250);
       await page.getByLabel('Stopp').click();
       recordStep('wave-follow-playhead-outside-zoom', 'ok');
-      await zoomWave.getByRole('button', {name: 'Gesamtansicht anzeigen'}).click();
+      const fullViewButton = zoomWave.getByRole('button', {name: 'Gesamtansicht anzeigen'});
+      await fullViewButton.focus();
+      await page.keyboard.press('Enter');
       await waitFor(async () => (await zoomWave.getAttribute('aria-label') || '').includes('Gesamtansicht'), {
-        timeoutMs: INTERACTION_MS, label: 'Wellenform Gesamtansicht',
+        timeoutMs: INTERACTION_MS, label: 'Wellenform Gesamtansicht per Tastatur',
       });
+      recordStep('center-button-enter-guard', 'ok');
       assert.equal(await page.getByLabel('Start (Frame)').inputValue(), zoomStart, 'Gesamtansicht aenderte Start');
       assert.equal(await page.getByLabel('Ende (exklusiv)').inputValue(), zoomEnd, 'Gesamtansicht aenderte Ende');
       recordStep('wave-zoom-preserves-selection', 'ok');
@@ -1488,10 +1491,11 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     recordStep('export-dialog-managed', 'ok');
     await exportDialog.locator('.seg__btn').filter({hasText: /^Ordner$/}).click();
-    await exportDialog.locator('button[aria-label="Export schließen"]').click();
+    await page.locator('.modal-backdrop').click({position: {x: 5, y: 5}});
     await waitFor(async () => await page.locator('.modal').count() === 0, {
-      timeoutMs: INTERACTION_MS, label: 'Exportdialog nach Zusatzexport geschlossen',
+      timeoutMs: INTERACTION_MS, label: 'Exportdialog nach Zusatzexport per Backdrop geschlossen',
     });
+    recordStep('export-backdrop-close', 'ok');
     await shot('08-export-dialog-extra.png');
 
     // Transport, Review-Aktionen, Auswahl-Reset und Wellenform-Gesten.
@@ -3677,10 +3681,11 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('ipc-requests-assign-preview-hash', 'ok');
     await clearIpcFaults(app);
-    await rqMappingFault.locator('.modal__foot button').filter({hasText: 'Schließen'}).click();
+    await page.locator('.modal-backdrop').click({position: {x: 5, y: 5}});
     await waitFor(async () => await page.locator('.rq-modal').count() === 0, {
-      timeoutMs: INTERACTION_MS, label: 'Auftragsdialog nach Assign-Guards geschlossen',
+      timeoutMs: INTERACTION_MS, label: 'Auftragsdialog nach Assign-Guards per Backdrop geschlossen',
     });
+    recordStep('requests-backdrop-close', 'ok');
 
     // CenterView: Render- und Entscheidungsfehler.
     await page.getByLabel('Start (Frame)').fill('1000');
@@ -4762,6 +4767,8 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await waitFor(async () => (await crossfade44.inputValue()) === '1103', {
       timeoutMs: INTERACTION_MS, label: 'Default-Crossfade bei 44,1 kHz',
     });
+    await loop44.getByLabel('Namenspräfix', {exact: true}).fill('e2e44');
+    recordStep('loop-44100-prefix', 'ok');
     const loop44Render = loop44.getByTestId('loop-render');
     await waitFor(async () => await loop44Render.isEnabled(), {
       timeoutMs: INTERACTION_MS, label: 'Loop-Render 44,1 kHz aktiv',
