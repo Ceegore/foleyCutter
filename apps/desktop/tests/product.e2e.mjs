@@ -4993,6 +4993,8 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     await invokeReactOnClick(rvUnmountRace.getByTestId('draft-reset'), 'Revision-Race: zweiter Reset');
     recordStep('race-revision-draft-requests-pending', 'ok');
+    const rvRaceCloseBusy = rvUnmountRace.getByRole('button', {name: 'Vorschlagsdialog schließen', exact: true});
+    await invokeReactOnClick(rvRaceCloseBusy, 'Revision-Race: Schließen während busy');
     await invokeReactOnClick(page.getByRole('button', {
       name: 'Projekt schließen', exact: true,
     }), 'Projekt schließen bei aktivem Batch-Poll-Timer');
