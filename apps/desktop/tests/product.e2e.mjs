@@ -4863,33 +4863,116 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     });
     assert.ok(tracksShortFrames.items.length > 0, 'Keine Tracks für Kurz-Frames');
 
-    // RightRail-Markieren und Loop-Anfragen laufen nach dem Projekt-Schließen (Unmount) auf.
-    const rrMarkAllUnmount = page.locator('.rr-panel').getByRole('button', {
-      name: 'Alle gefilterten', exact: true,
+    // Unmount-Races: RightRail-Bulk/Undo/Markieren, Batch-Create und Loop-Anfragen
+    // laufen nach dem Projekt-Schließen (Unmount) auf.
+    const unmountBulkTarget = await page.evaluate(async () => {
+      const res = await window.studio.call('candidates.list', {limit: 200, offset: 0});
+      const items = Array.isArray(res?.items) ? res.items : [];
+      const candidate = items.find((c) => c.decision !== 'rejected') ?? items[0] ?? null;
+      return candidate ? {candidate_id: candidate.candidate_id} : null;
     });
-    await waitFor(async () => await rrMarkAllUnmount.isEnabled(), {
-      timeoutMs: IMPORT_MS, label: 'Alle gefilterten für Unmount-Race bereit',
+    assert.ok(unmountBulkTarget, 'Kein Kandidat für Bulk-Unmount');
+    const rrUnmountPanel = page.locator('.rr-panel');
+    const rrUnmountRow = rrUnmountPanel.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    const rrUnmountMark = rrUnmountRow.locator('.rr-row__mark input[type="checkbox"]');
+    if (!(await rrUnmountMark.isChecked())) await rrUnmountMark.check();
+    await rrUnmountPanel.getByRole('button', {name: /^Zurückstellen \(\d+\)$/}).click();
+    await rrUnmountPanel.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'review.bulk', kind: 'response',
+      value: {
+        action_id: 'e2e-unmount-bulk-a', results: [],
+        counts: {applied: 1, skipped: 0, conflict: 0, total: 1},
+        applied_ids: [{candidate_id: unmountBulkTarget.candidate_id}],
+      },
+    });
+    await rrUnmountPanel.getByTestId('rr-bulk-confirm').click();
+    const rrUndoUnmount = rrUnmountPanel.getByTestId('rr-undo');
+    await rrUndoUnmount.waitFor({state: 'visible', timeout: HEAVY_MS});
+    await page.waitForTimeout(500);
+    await page.getByTestId('batch-trigger').click();
+    const batchUnmountRaceDialog = page.locator('.bt-dialog');
+    await batchUnmountRaceDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchRaceTrack = batchUnmountRaceDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchRaceTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Race Quelle geladen',
+    });
+    await batchRaceTrack.check();
+    const batchRaceStart = batchUnmountRaceDialog.getByTestId('batch-start');
+    await waitFor(async () => await batchRaceStart.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Race Start aktiv',
     });
     await ipcFault(app, {
-      method: 'candidates.list', kind: 'response', delayMs: 1500, value: {items: [], total: 0},
+      method: 'batch.create', kind: 'response', delayMs: 1800,
+      value: {batch_id: 'e2e-unmount-create', state: 'draft'},
     });
-    await rrMarkAllUnmount.click();
-    await page.locator('.app-header').getByRole('button', {name: 'Loop', exact: true}).click();
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response', delayMs: 1800,
+      value: {batch_id: 'e2e-unmount-create', state: 'running'},
+    });
+    await batchRaceStart.click();
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Loop', exact: true,
+    }), 'Loop öffnen während Batch-Dialog');
     await page.locator('.lp-dialog').waitFor({state: 'visible', timeout: INTERACTION_MS});
     await ipcFault(app, {
-      method: 'loop.propose', kind: 'response', delayMs: 600, value: {},
+      method: 'loop.propose', kind: 'response', delayMs: 1800,
+      value: {
+        candidate: {start_frame: 0, end_frame_exclusive: 1},
+        rate: 48000,
+        crossfade: {input_frames: 1, output_frames: 1, crossfade_frames: 0},
+        seam: {wrap_jump_peak: 0, wrap_slope_change_peak: 0, internal_step_peak: 0},
+        final: {peak: 0, rms: 0},
+        warnings: [],
+      },
     });
     await ipcFault(app, {
-      method: 'loop.render', kind: 'response', delayMs: 600, value: {},
+      method: 'loop.render', kind: 'response', delayMs: 1800,
+      value: {
+        name: 'e2e-unmount-render', candidate_id: 'e2e-unmount-render-candidate',
+        start_frame: 0, end_frame_exclusive: 1, decision: 'unreviewed',
+      },
     });
-    await page.locator('.lp-dialog').getByTestId('loop-propose').click();
+    await invokeReactOnClick(page.locator('.lp-dialog').getByTestId('loop-propose'),
+      'Loop-Vorschlag für Unmount-Race');
     await invokeReactOnClick(page.locator('.lp-dialog').getByTestId('loop-render'),
-      'Loop-Render während Vorschlag busy');
+      'Loop-Render für Unmount-Race');
+    await ipcFault(app, {
+      method: 'candidates.detail', kind: 'response', delayMs: 2000, value: {},
+    });
+    await invokeReactOnClick(rrUndoUnmount, 'Undo für Unmount-Race');
+    if (!(await rrUnmountMark.isChecked())) {
+      await invokeReactOnChange(rrUnmountMark, true, 'RR-Mark für Bulk-Unmount-Race');
+    }
+    await waitFor(async () => await rrUnmountPanel.getByRole('button', {
+      name: /^Zurückstellen \(\d+\)$/,
+    }).isEnabled(), {timeoutMs: INTERACTION_MS, label: 'Bulk-Unmount-Race aktiv'});
+    await invokeReactOnClick(rrUnmountPanel.getByRole('button', {name: /^Zurückstellen \(\d+\)$/}),
+      'Bulk-Unmount-Race öffnen');
+    await rrUnmountPanel.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'review.bulk', kind: 'response', delayMs: 2000,
+      value: {
+        action_id: 'e2e-unmount-bulk-b', results: [],
+        counts: {applied: 1, skipped: 0, conflict: 0, total: 1},
+        applied_ids: [{candidate_id: unmountBulkTarget.candidate_id}],
+      },
+    });
+    await invokeReactOnClick(rrUnmountPanel.getByTestId('rr-bulk-confirm'),
+      'Bulk-Unmount-Race bestätigen');
+    await ipcFault(app, {
+      method: 'candidates.list', kind: 'response', delayMs: 2000, value: {items: [], total: 0},
+    });
+    await invokeReactOnClick(rrUnmountPanel.getByRole('button', {
+      name: 'Alle gefilterten', exact: true,
+    }), 'Alle gefilterten für Unmount-Race');
     await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
       name: 'Projekt schließen', exact: true,
     }), 'Projekt schließen während Loop-Anfragen');
     await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
-    await page.waitForTimeout(1800);
+    await page.waitForTimeout(4200);
     recordStep('loop-request-unmounted-success', 'ok');
 
     await app.evaluate((_electron, payload) => {
@@ -4897,25 +4980,118 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }, {path: dirs.project});
     await page.getByTestId('project-open').click();
     await waitFor(async () => await page.getByTestId('revision-tools-trigger').isEnabled(), {
-      timeoutMs: IMPORT_MS, label: 'Projekt für Loop-Fehler-Unmount geöffnet',
+      timeoutMs: IMPORT_MS, label: 'Projekt für Fehler-Unmount-Races geöffnet',
     });
-    await page.locator('.app-header').getByRole('button', {name: 'Loop', exact: true}).click();
+    await page.getByTestId('batch-trigger').click();
+    const batchErrorRaceDialog = page.locator('.bt-dialog');
+    await batchErrorRaceDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const batchErrorTrack = batchErrorRaceDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await batchErrorTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Fehler-Race Quelle geladen',
+    });
+    await batchErrorTrack.check();
+    await waitFor(async () => await batchErrorRaceDialog.getByTestId('batch-start').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Batch-Fehler-Race Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'error', delayMs: 1500, code: 'E2E_UNMOUNT_CREATE_FAIL',
+    });
+    await batchErrorRaceDialog.getByTestId('batch-start').click();
+    const rrErrorPanel = page.locator('.rr-panel');
+    const rrErrorRow = rrErrorPanel.locator('.rr-row')
+      .filter({has: page.locator('.candidate-row:not(.is-rejected)')}).first();
+    const rrErrorMark = rrErrorRow.locator('.rr-row__mark input[type="checkbox"]');
+    if (!(await rrErrorMark.isChecked())) {
+      await invokeReactOnChange(rrErrorMark, true, 'RR-Mark für Bulk-Fehler-Race');
+    }
+    await waitFor(async () => await rrErrorPanel.getByRole('button', {
+      name: /^Zurückstellen \(\d+\)$/,
+    }).isEnabled(), {timeoutMs: INTERACTION_MS, label: 'Bulk-Fehler-Race aktiv'});
+    await invokeReactOnClick(rrErrorPanel.getByRole('button', {name: /^Zurückstellen \(\d+\)$/}),
+      'Bulk-Fehler-Race öffnen');
+    await rrErrorPanel.locator('.rr-confirm').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await ipcFault(app, {
+      method: 'review.bulk', kind: 'error', delayMs: 1500, code: 'E2E_UNMOUNT_BULK_FAIL',
+    });
+    await invokeReactOnClick(rrErrorPanel.getByTestId('rr-bulk-confirm'), 'Bulk-Fehler-Race bestätigen');
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Loop', exact: true,
+    }), 'Loop öffnen während Fehler-Races');
     await page.locator('.lp-dialog').waitFor({state: 'visible', timeout: INTERACTION_MS});
     await ipcFault(app, {
-      method: 'loop.propose', kind: 'error', delayMs: 600, code: 'E2E_LOOP_UNMOUNT_PROPOSE',
+      method: 'loop.propose', kind: 'error', delayMs: 1500, code: 'E2E_LOOP_UNMOUNT_PROPOSE',
     });
     await ipcFault(app, {
-      method: 'loop.render', kind: 'error', delayMs: 600, code: 'E2E_LOOP_UNMOUNT_RENDER',
+      method: 'loop.render', kind: 'error', delayMs: 1500, code: 'E2E_LOOP_UNMOUNT_RENDER',
     });
-    await page.locator('.lp-dialog').getByTestId('loop-propose').click();
+    await invokeReactOnClick(page.locator('.lp-dialog').getByTestId('loop-propose'),
+      'Loop-Vorschlag für Fehler-Race');
     await invokeReactOnClick(page.locator('.lp-dialog').getByTestId('loop-render'),
-      'Loop-Render während Vorschlag busy (Fehlerfall)');
+      'Loop-Render für Fehler-Race');
     await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
       name: 'Projekt schließen', exact: true,
-    }), 'Projekt schließen während Loop-Fehleranfragen');
+    }), 'Projekt schließen während Fehler-Races');
     await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
-    await page.waitForTimeout(1000);
+    await page.waitForTimeout(2200);
     recordStep('loop-request-unmounted-error', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: dirs.project});
+    await page.getByTestId('project-open').click();
+    await waitFor(async () => await page.getByTestId('revision-tools-trigger').isEnabled(), {
+      timeoutMs: IMPORT_MS, label: 'Projekt für Proposal-/Poll-Unmount-Races geöffnet',
+    });
+    await page.getByTestId('revision-tools-trigger').click();
+    const rvProposalRace = page.locator('.rv-dialog');
+    await rvProposalRace.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await rvProposalRace.getByLabel('Vorschlagziel').selectOption('new');
+    await rvProposalRace.getByLabel('Basisname').fill('e2e-unmount-propose');
+    await ipcFault(app, {
+      method: 'editor.commit', kind: 'error', delayMs: 1600, code: 'E2E_UNMOUNT_PROPOSAL_FAIL',
+    });
+    await rvProposalRace.getByTestId('proposal-create').click();
+    await invokeReactOnClick(page.locator('.app-header').getByTestId('batch-trigger'),
+      'Batch öffnen während Proposal-Unmount-Race');
+    const pollUnmountDialog = page.locator('.bt-dialog');
+    await pollUnmountDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
+    const pollUnmountTrack = pollUnmountDialog.locator(
+      '.bt-list .bt-row:not(.bt-row--head) input[type="checkbox"]').first();
+    await waitFor(async () => await pollUnmountTrack.count() > 0, {
+      timeoutMs: INTERACTION_MS, label: 'Poll-Unmount Quelle geladen',
+    });
+    await invokeReactOnChange(pollUnmountTrack, true, 'Batch-Quelle für Poll-Unmount-Race');
+    const pollUnmountStart = pollUnmountDialog.getByTestId('batch-start');
+    await waitFor(async () => await pollUnmountStart.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Poll-Unmount Start aktiv',
+    });
+    await ipcFault(app, {
+      method: 'batch.create', kind: 'response',
+      value: {batch_id: 'e2e-poll-unmount', state: 'draft'},
+    });
+    await ipcFault(app, {
+      method: 'batch.start', kind: 'response',
+      value: {batch_id: 'e2e-poll-unmount', state: 'running'},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'response',
+      value: {batch_id: 'e2e-poll-unmount', state: 'running', total: 1, succeeded: 0, failed: 0, items: []},
+    });
+    await ipcFault(app, {
+      method: 'batch.status', kind: 'error', delayMs: 1600, code: 'E2E_POLL_UNMOUNT_FAIL',
+    });
+    await invokeReactOnClick(pollUnmountStart, 'Batch-Start für Poll-Unmount-Race');
+    await waitFor(async () => await pollUnmountDialog.locator('.bt-status .bt-state').filter({
+      hasText: 'Läuft',
+    }).count() > 0, {timeoutMs: INTERACTION_MS, label: 'Poll-Unmount Läuft sichtbar'});
+    await page.waitForTimeout(150);
+    await invokeReactOnClick(page.locator('.app-header').getByRole('button', {
+      name: 'Projekt schließen', exact: true,
+    }), 'Projekt schließen während Proposal-/Poll-Unmount-Races');
+    await page.locator('.splash').waitFor({state: 'visible', timeout: IMPORT_MS});
+    await page.waitForTimeout(1900);
+    recordStep('proposal-poll-unmounted-error', 'ok');
 
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
