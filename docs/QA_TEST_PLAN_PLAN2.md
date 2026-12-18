@@ -49,4 +49,8 @@ Synthetische Media-Events (ended, error, abort, loadedmetadata/timeupdate, ungue
 
 ## Status
 
-Runde 159: Plan 2 erstellt; Ausfuehrung beginnt in der naechsten Runde.
+**Runde 160: ausgefuehrt und abgenommen.** Implementierung: `apps/desktop/tests/blackspots.e2e.mjs`; Evidenz und Laufhistorie: [qa/plan2/README.md](qa/plan2/README.md).
+
+- Lauf 1 rot (Harness: fehlender Render im Referenzprojekt vor B10), behoben; Laeufe 2/3 gruen.
+- Suite gehaertet (lange Unicode-Projekt-/Dateinamen, beschaedigte Kopie eines echten Projekts, Fokuspruefung, Doppelaktivierung); Lauf 4 rot durch Node-25-`cpSync`-Absturz bei langem Unicode-Pfad (0xC0000409), durch eigene rekursive Kopie ersetzt.
+- **Laeufe 5 und 6: zwei aufeinanderfolgende vollstaendig gruene Laeufe** der finalen Suite (12 Schritte, 0 PageErrors, keine Produktdefekte). Abnahmekriterium erfuellt; [blackspots-run5.txt](qa/plan2/blackspots-run5.txt), [blackspots-run6.txt](qa/plan2/blackspots-run6.txt).

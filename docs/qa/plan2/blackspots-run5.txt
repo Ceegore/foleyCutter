@@ -1,0 +1,25 @@
+[plan2 2026-12-18T10:25:51.517Z] run {"root":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\plan2-2026-12-18T10-25-51-395Z-20345b22"}
+(node:16616) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+[plan2 2026-12-18T10:26:00.600Z] step-ok {"name":"B1BridgeMissing"}
+[plan2 2026-12-18T10:26:00.617Z] step-ok {"name":"B2IpcBoundary"}
+[plan2 2026-12-18T10:26:04.802Z] step-ok {"name":"B3PersistenzAnlegen"}
+[plan2 2026-12-18T10:26:16.348Z] step-ok {"name":"B7SplashA11y"}
+[plan2 2026-12-18T10:26:16.741Z] step-ok {"name":"B3NeustartPersistenz"}
+[plan2 2026-12-18T10:26:21.618Z] step-ok {"name":"B4ReferenzImport"}
+[plan2 2026-12-18T10:26:21.753Z] step-ok {"name":"B8SecurityCsp"}
+[plan2 2026-12-18T10:26:27.264Z] step-ok {"name":"B6ExtremeEingaben"}
+[plan2 2026-12-18T10:26:28.195Z] step-ok {"name":"B10MediaOhneAudio"}
+[plan2 2026-12-18T10:26:40.593Z] step-ok {"name":"B9DialogStress"}
+[plan2 2026-12-18T10:26:41.326Z] step-ok {"name":"B5FehlerhafteProjektquelle"}
+[plan2 2026-12-18T10:26:41.330Z] step-ok {"name":"Abschluss"}
+[plan2 2026-12-18T10:26:44.583Z] artefakte {"runRoot":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\plan2-2026-12-18T10-25-51-395Z-20345b22","steps":[{"name":"B1BridgeMissing","outcome":"ok","at":"2026-12-18T10:26:00.600Z"},{"name":"B2IpcBoundary","outcome":"ok","at":"2026-12-18T10:26:00.617Z"},{"name":"B3PersistenzAnlegen","outcome":"ok","at":"2026-12-18T10:26:04.802Z"},{"name":"B7SplashA11y","outcome":"ok","at":"2026-12-18T10:26:16.347Z"},{"name":"B3NeustartPersistenz","outcome":"ok","at":"2026-12-18T10:26:16.741Z"},{"name":"B4ReferenzImport","outcome":"ok","at":"2026-12-18T10:26:21.618Z"},{"name":"B8SecurityCsp","outcome":"ok","at":"2026-12-18T10:26:21.753Z"},{"name":"B6ExtremeEingaben","outcome":"ok","at":"2026-12-18T10:26:27.264Z"},{"name":"B10MediaOhneAudio","outcome":"ok","at":"2026-12-18T10:26:28.195Z"},{"name":"B9DialogStress","outcome":"ok","at":"2026-12-18T10:26:40.593Z"},{"name":"B5FehlerhafteProjektquelle","outcome":"ok","at":"2026-12-18T10:26:41.326Z"},{"name":"Abschluss","outcome":"ok","at":"2026-12-18T10:26:41.330Z"}],"failure":null,"failureShot":null,"pageErrors":[],"shots":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\plan2-2026-12-18T10-25-51-395Z-20345b22\\shots","logs":"D:\\Projects\\FoleyCutter\\foley-sound-studio\\.local\\plan2-2026-12-18T10-25-51-395Z-20345b22"}
+✔ plan2: Blackspot-Systempruefung (B1-B10) (53189.7867ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 53352.8311
