@@ -140,6 +140,45 @@ async function invokeReactOnClick(locator, label = 'React-onClick') {
   }
 }
 
+// Testharness: gezielte Nicht-Error-Plattformfehler (z. B. crypto/Date/AbortController)
+// zur Pruefung der defensiven Fehler-Mapping-Zweige. Wird immer sofort restauriert.
+async function patchPlatformThrow(page, target, mode) {
+  await page.evaluate(({target, mode}) => {
+    const orig = window.__e2ePlatformOrig = window.__e2ePlatformOrig || {};
+    const makeThrow = () => {
+      if (mode === 'string') return 'E2E_NON_ERROR_STRING';
+      if (mode === 'code') return {code: 'E2E_NON_ERROR_CODE', message: 'E2E_NON_ERROR_CODE_MSG'};
+      return {unexpected: true};
+    };
+    const patch = (obj, name) => {
+      const key = `${target}:${name}`;
+      if (!orig[key]) orig[key] = Object.getOwnPropertyDescriptor(obj, name);
+      Object.defineProperty(obj, name, {
+        configurable: true, writable: true,
+        value: function e2ePlatformThrow() { throw makeThrow(); },
+      });
+    };
+    if (target === 'crypto') patch(Crypto.prototype, 'getRandomValues');
+    else if (target === 'date-now') patch(Date, 'now');
+    else if (target === 'abort-controller') patch(window, 'AbortController');
+  }, {target, mode});
+}
+async function restorePlatform(page, target) {
+  await page.evaluate((target) => {
+    const orig = window.__e2ePlatformOrig || {};
+    const restore = (obj, name) => {
+      const key = `${target}:${name}`;
+      if (orig[key]) {
+        Object.defineProperty(obj, name, orig[key]);
+        delete orig[key];
+      }
+    };
+    if (target === 'crypto') restore(Crypto.prototype, 'getRandomValues');
+    else if (target === 'date-now') restore(Date, 'now');
+    else if (target === 'abort-controller') restore(window, 'AbortController');
+  }, target);
+}
+
 // Whitebox fuer onChange-Handler (z. B. Checkboxen), die ueber die UI wegen
 // disabled nicht ausloesbar sind.
 async function invokeReactOnChange(locator, checked, label = 'React-onChange') {
@@ -908,6 +947,13 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await waitFor(async () => await loopRender.isEnabled(), {
         timeoutMs: INTERACTION_MS, label: 'Loop-Render aktiv',
       });
+      await patchPlatformThrow(page, 'crypto', 'string');
+      await loopRender.click();
+      await loopDialog.locator('.inline-error').filter({
+        hasText: 'Unbekannter Fehler',
+      }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+      await restorePlatform(page, 'crypto');
+      recordStep('looppanel-errtext-fallback', 'ok');
       await loopRender.click();
       await waitOrError(page, loopDialog.locator('.lp-success'), {
         timeoutMs: HEAVY_MS, label: 'Loop-Erfolg',
@@ -947,6 +993,19 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await waitFor(async () => await bt.getByTestId('batch-start').isEnabled(), {
         timeoutMs: INTERACTION_MS, label: 'Batch-Start aktiv',
       });
+      await patchPlatformThrow(page, 'crypto', 'string');
+      await bt.getByTestId('batch-start').click();
+      await bt.locator('.inline-error').filter({hasText: 'E2E_NON_ERROR_STRING'}).waitFor({
+        state: 'visible', timeout: INTERACTION_MS,
+      });
+      await restorePlatform(page, 'crypto');
+      await patchPlatformThrow(page, 'crypto', 'object');
+      await bt.getByTestId('batch-start').click();
+      await bt.locator('.inline-error').filter({hasText: 'Unbekannter Fehler'}).waitFor({
+        state: 'visible', timeout: INTERACTION_MS,
+      });
+      await restorePlatform(page, 'crypto');
+      recordStep('batch-create-nonerror-fallback', 'ok');
       const sourceBeforeBatch = await activeSourceLabel();
       await bt.getByTestId('batch-start').click();
       await bt.locator('.bt-status').waitFor({state: 'visible', timeout: IMPORT_MS});
@@ -1644,6 +1703,16 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await exportDialog.locator('.preview-list').waitFor({state: 'visible', timeout: HEAVY_MS});
     await exportDialog.getByTestId('inspect-recovery').click();
     await page.waitForTimeout(500);
+    await patchPlatformThrow(page, 'crypto', 'code');
+    await exportDialog.getByTestId('confirm-export').click();
+    await exportDialog.locator('.inline-error').filter({
+      hasText: 'Export fehlgeschlagen',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await restorePlatform(page, 'crypto');
+    await waitFor(async () => await exportDialog.getByTestId('confirm-export').isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Export nach Nicht-Error-Fehler bereit',
+    });
+    recordStep('export-dialog-nonerror-code', 'ok');
     await exportDialog.getByTestId('confirm-export').click();
     await waitFor(async () => await exportDialog.locator('.inline-success').count() >= 1, {
       timeoutMs: HEAVY_MS, intervalMs: 150, label: 'ZIP-Export im Exportdialog',
@@ -2207,6 +2276,27 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }).waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('revision-save-draft-malformed', 'ok');
     await clearIpcFaults(app);
+    await ipcFault(app, {method: 'editor.save_draft', kind: 'response', value: {}});
+    await draftSave.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'Ungültige Entwurfsantwort',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    recordStep('revision-save-draft-invalid-record', 'ok');
+    await clearIpcFaults(app);
+    await patchPlatformThrow(page, 'crypto', 'string');
+    await draftSave.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'E2E_NON_ERROR_STRING',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await restorePlatform(page, 'crypto');
+    await patchPlatformThrow(page, 'crypto', 'code');
+    await draftSave.click();
+    await rv.locator('.inline-error').filter({
+      hasText: 'Unbekannter Fehler',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await restorePlatform(page, 'crypto');
+    recordStep('revision-save-draft-nonerror', 'ok');
+    await clearIpcFaults(app);
     await ipcFault(app, {method: 'editor.save_draft', kind: 'error', code: 'E2E_SAVE_DRAFT_FAIL'});
     await draftSave.click();
     await rv.locator('.inline-error').filter({
@@ -2538,6 +2628,26 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await page.getByTestId('import-preflight').check();
     recordStep('importpanel-direct-commit-error', 'ok');
     await page.getByTestId('import-preflight').uncheck();
+    await patchPlatformThrow(page, 'crypto', 'string');
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'Unbekannter Fehler.',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await restorePlatform(page, 'crypto');
+    recordStep('importpanel-nonerror-string', 'ok');
+    await patchPlatformThrow(page, 'crypto', 'code');
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .inline-error').filter({
+      hasText: 'Fehler (E2E_NON_ERROR_CODE)',
+    }).waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await restorePlatform(page, 'crypto');
+    recordStep('importpanel-nonerror-code', 'ok');
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
     }, {path: fixture});
