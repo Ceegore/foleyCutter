@@ -1202,6 +1202,27 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       });
       assert.equal(await page.getByLabel('Start (Frame)').inputValue(), zoomStart, 'Zoom aenderte Start');
       assert.equal(await page.getByLabel('Ende (exklusiv)').inputValue(), zoomEnd, 'Zoom aenderte Ende');
+      const waveAudioExists = await page.evaluate(() => !!globalThis.__e2eAudio);
+      if (!waveAudioExists) {
+        await page.locator('.transport button').filter({hasText: 'Variante hören'}).click();
+        await page.waitForTimeout(200);
+      }
+      await page.evaluate(() => {
+        const el = globalThis.__e2eAudio;
+        if (!el) throw new Error('Audio-Element für Follow-Playhead fehlt');
+        el.currentTime = 0;
+        el.dispatchEvent(new Event('timeupdate'));
+      });
+      await page.waitForTimeout(250);
+      await page.evaluate(() => {
+        const el = globalThis.__e2eAudio;
+        if (!el) throw new Error('Audio-Element für Follow-Playhead fehlt');
+        el.currentTime = Number(el.duration) || 1;
+        el.dispatchEvent(new Event('timeupdate'));
+      });
+      await page.waitForTimeout(250);
+      await page.getByLabel('Stopp').click();
+      recordStep('wave-follow-playhead-outside-zoom', 'ok');
       await zoomWave.getByRole('button', {name: 'Gesamtansicht anzeigen'}).click();
       await waitFor(async () => (await zoomWave.getAttribute('aria-label') || '').includes('Gesamtansicht'), {
         timeoutMs: INTERACTION_MS, label: 'Wellenform Gesamtansicht',
