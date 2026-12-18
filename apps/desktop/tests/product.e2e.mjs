@@ -2584,6 +2584,32 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     }).first().waitFor({state: 'visible', timeout: INTERACTION_MS});
     recordStep('importpanel-drop-error', 'ok');
 
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push({paths: [payload.path]});
+    }, {path: fixture});
+    await page.getByTestId('import-files').click();
+    await waitOrError(page, page.getByTestId('import-confirm'), {
+      timeoutMs: IMPORT_MS, label: 'Importvorschau vor unbekanntem Assignment',
+    });
+    const unknownAssignmentConfirm = page.getByTestId('import-confirm');
+    await waitFor(async () => await unknownAssignmentConfirm.isEnabled(), {
+      timeoutMs: INTERACTION_MS, label: 'Importbestätigung für unbekanntes Assignment aktiv',
+    });
+    await ipcFault(app, {
+      method: 'import.commit', kind: 'response',
+      value: {items: [{assignment_id: 'e2e-unknown-assignment'}], errors: []},
+    });
+    await unknownAssignmentConfirm.click();
+    await page.waitForTimeout(500);
+    recordStep('store-refresh-unknown-assignment', 'ok');
+    await page.locator('.source-row').first().click();
+    await waitFor(async () => await page.locator('.source-row.is-active').count() === 1, {
+      timeoutMs: INTERACTION_MS, label: 'Aktive Quelle nach unbekanntem Assignment wiederhergestellt',
+    });
+    await waitFor(async () => await page.locator('.candidate-row').count() > 0, {
+      timeoutMs: HEAVY_MS, label: 'Varianten nach unbekanntem Assignment wiederhergestellt',
+    });
+
     // Letzte CenterView-/Media-Handler: Reset auf letzten Render, Media-Events, Ablehnen.
     await page.getByLabel('Präfix', {exact: true}).fill('e2e');
     await page.getByLabel('Präfix', {exact: true}).fill('');
@@ -4003,6 +4029,18 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
 
     const sourceForPeaks = page.locator('.source-row:not(.is-active)').first();
     if (await sourceForPeaks.count()) {
+      const invalidPeakName = (await sourceForPeaks.locator('.source-row__name').innerText()).trim();
+      await ipcFault(app, {
+        method: 'media.peaks', kind: 'response', value: {min: [1], max: [-1], frames: 1},
+      });
+      await sourceForPeaks.click();
+      await waitFor(async () => {
+        const active = await page.locator('.source-row.is-active .source-row__name').allInnerTexts();
+        return active.some((n) => n.trim() === invalidPeakName);
+      }, {timeoutMs: INTERACTION_MS, label: 'Quelle mit ungültigen Peaks aktiv'});
+      await page.waitForTimeout(300);
+      recordStep('ipc-store-peaks-invalid-minmax', 'ok');
+      await clearIpcFaults(app);
       await ipcFault(app, {method: 'media.peaks', kind: 'error', code: 'E2E_PEAKS_FAIL'});
       await sourceForPeaks.click();
       await page.locator('.wavehost .inline-error').filter({
