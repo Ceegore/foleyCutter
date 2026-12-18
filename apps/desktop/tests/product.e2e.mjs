@@ -778,7 +778,25 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
       await loopDialog.waitFor({state: 'visible', timeout: INTERACTION_MS});
       // B62: Der Vorschlag muss mit dem UI-Default-Crossfade (25 ms, bei
       // 48 kHz 1200 Frames) ein gueltiges Fenster N > 2*L liefern.
+      await page.evaluate(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'Escape', ctrlKey: true, bubbles: true, cancelable: true,
+        }));
+      });
+      await page.waitForTimeout(50);
+      assert.equal(await loopDialog.count(), 1, 'Loop-Dialog schloss bei Modifier-Escape');
+      recordStep('escape-modifier-guard', 'ok');
+      await ipcFault(app, {method: 'loop.propose', kind: 'transform', delayMs: 800});
       await loopDialog.getByTestId('loop-propose').click();
+      await page.waitForTimeout(150);
+      await page.evaluate(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'Escape', bubbles: true, cancelable: true,
+        }));
+      });
+      await page.waitForTimeout(100);
+      assert.equal(await loopDialog.count(), 1, 'Loop-Dialog schloss bei Escape während busy');
+      recordStep('escape-disabled-guard', 'ok');
       await waitOrError(page, loopDialog.locator('.lp-result'), {
         timeoutMs: HEAVY_MS, label: 'Loop-Vorschlag mit Default-Crossfade',
       });
@@ -2414,6 +2432,29 @@ const runRoot = join(RUN_BASE, `e2e-${stamp}`);
     await invokeReactOnClick(page.getByTestId('import-cancel'), 'Import-Abbruch während Commit');
     await page.waitForTimeout(1200);
     recordStep('importpanel-busy-commit-guards', 'ok');
+
+    await app.evaluate((_electron, payload) => {
+      globalThis.__e2eQueue.push(
+        {paths: [payload.path]},
+        {paths: [payload.path]},
+      );
+    }, {path: fixture});
+    await ipcFault(app, {method: 'import.preview', kind: 'transform', delayMs: 800});
+    await page.getByTestId('import-files').click();
+    await page.locator('.panel--import .import-preview').waitFor({
+      state: 'visible', timeout: IMPORT_MS,
+    });
+    await invokeReactOnClick(page.getByTestId('import-files'), 'Import-Dateien während laufender Vorschau');
+    await page.locator('.panel--import .import-preview__stats').waitFor({
+      state: 'visible', timeout: IMPORT_MS,
+    });
+    if (await page.getByTestId('import-cancel').count()) {
+      await page.getByTestId('import-cancel').click();
+    }
+    await waitFor(async () => await page.locator('.panel--import .import-preview').count() === 0, {
+      timeoutMs: INTERACTION_MS, label: 'Importvorschau nach Start-Busy-Guard geschlossen',
+    });
+    recordStep('importpanel-start-busy-guard', 'ok');
 
     await app.evaluate((_electron, payload) => {
       globalThis.__e2eQueue.push({paths: [payload.path]});
