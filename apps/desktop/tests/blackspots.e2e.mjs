@@ -208,7 +208,7 @@ async function assertA11y(page, label) {
   return a;
 }
 
-test('plan2: Blackspot-Systempruefung (B1-B10)', {timeout: 600000}, async () => {
+test('plan2: Blackspot-Systempruefung (B1-B11)', {timeout: 600000}, async () => {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8);
   const runRoot = join(REPO, '.local', `plan2-${stamp}`);
   const dirs = {
@@ -221,6 +221,7 @@ test('plan2: Blackspot-Systempruefung (B1-B10)', {timeout: 600000}, async () => 
     referenz: join(runRoot, 'Projekt Prüfung 音 — Referenz und Blackspot mit sehr langem Projektnamen 2026'),
     missing: join(runRoot, 'nicht-vorhandenes-projekt'),
     corrupt: join(runRoot, 'Projekt Defekt'),
+    lockUserData: join(runRoot, 'userdata-lock'),
   };
   for (const p of Object.values(dirs)) {
     if (p === dirs.corrupt) continue;
@@ -562,6 +563,28 @@ test('plan2: Blackspot-Systempruefung (B1-B10)', {timeout: 600000}, async () => 
       await waitFor(async () => await page.locator('.rq-modal').count() === 0, {
         timeoutMs: INTERACTION_MS, label: 'Auftragsdialog nach Doppelaktivierung geschlossen',
       });
+    });
+
+    await step('B11ProjektLockKonkurrenz', async () => {
+      const lockLaunch = await launchApp({userData: dirs.lockUserData, tmpDir: dirs.tmp, pageErrors});
+      try {
+        await pushQueue(lockLaunch.app, {paths: [dirs.referenz]});
+        await lockLaunch.page.getByTestId('project-open').click();
+        await lockLaunch.page.locator('.splash .inline-error').waitFor({state: 'visible', timeout: IMPORT_MS});
+        const lockErr = (await lockLaunch.page.locator('.splash .inline-error').innerText()).trim();
+        log('lock-error-text', {text: lockErr});
+        assert.ok(lockErr.length > 0, 'Lock-Konflikt liefert eine Fehlermeldung');
+        assert.equal(await lockLaunch.page.locator('.splash').isVisible(), true,
+          'Zweite Instanz bleibt bei Lock-Konflikt auf dem Splash');
+        assert.equal(await lockLaunch.page.getByTestId('project-open').isEnabled(), true,
+          'Zweite Instanz bleibt nach Lock-Konflikt bedienbar');
+      } finally {
+        try { await lockLaunch.app.close(); } catch { /* ignore */ }
+      }
+      assert.equal(await page.locator('.app-header').isVisible(), true,
+        'Erste Instanz bleibt nach Lock-Konflikt weiter geoeffnet');
+      await page.locator('.source-row').filter({hasText: basename(refFixture)}).first()
+        .waitFor({state: 'visible', timeout: INTERACTION_MS});
     });
 
     await closeProject(page);

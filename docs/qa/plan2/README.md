@@ -4,7 +4,7 @@ Stand: 18.12.2026, Runde 160. Plan: [QA_TEST_PLAN_PLAN2.md](../../QA_TEST_PLAN_P
 
 ## Suite
 
-`apps/desktop/tests/blackspots.e2e.mjs` startet die echte Electron-App mit eigenem User-Data-Verzeichnis unter `.local/plan2-<stamp>`, erzeugt deterministisches Noise-Testmedium (ffmpeg) und fuehrt B1-B10 aus:
+`apps/desktop/tests/blackspots.e2e.mjs` startet die echte Electron-App mit eigenem User-Data-Verzeichnis unter `.local/plan2-<stamp>`, erzeugt deterministisches Noise-Testmedium (ffmpeg) und fuehrt B1-B11 aus:
 
 - B1 zusaetzliches BrowserWindow ohne Preload -> `.boot-error` „Desktop-Brücke ist nicht verfügbar“, keine PageErrors.
 - B2 IPC-Grenze: unbekannte Methode, ungueltige Parameter, `project.open` ohne Token, `media.peaks` ungueltig; frozen `window.studio`; kein `require`/`process`.
@@ -16,6 +16,7 @@ Stand: 18.12.2026, Runde 160. Plan: [QA_TEST_PLAN_PLAN2.md](../../QA_TEST_PLAN_P
 - B8 Sicherheit/CSP: Produktionsindex mit strikter CSP, kein Inline-Script, keine Remote-URL; Inline-Script-Injektion wird blockiert; `window.studio` frozen; kein Node-`require`/`process`.
 - B9 Dialog-/Wiederholungsstress: je 3 Oeffnen/Schliessen-Zyklen fuer Batch, Loop, Auftraege, Revisionen, Export; Doppelaktivierung des Auftraege-Triggers erzeugt genau einen Dialog; Akzeptanz einer Variante.
 - B10 Media ohne Audiohardware: `Quelle hoeren`/`Variante hoeren` mit synthetischen `error`/`ended`-Events, Stopp, keine haengenden Fehler.
+- B11 Projekt-Lock-Konkurrenz: zweite App-Instanz mit anderem User-Data oeffnet dasselbe Projekt -> `PROJECT_LOCKED`, Splash bleibt, erste Instanz und Projekt bleiben unveraendert bedienbar.
 
 ## Laeufe
 
@@ -27,7 +28,11 @@ Stand: 18.12.2026, Runde 160. Plan: [QA_TEST_PLAN_PLAN2.md](../../QA_TEST_PLAN_P
 | 4 | rot | Harness-Absturz: Node-25-`cpSync` beendet den Prozess bei langem Unicode-Pfad mit 0xC0000409. Durch eigene rekursive Kopie ersetzt; kein Produktdefekt. |
 | 5 | gruen | Gehaertete Suite, 12 Schritte, 0 PageErrors. |
 | 6 | gruen | Gehaertete Suite, 12 Schritte, 0 PageErrors. |
+| 7 | gruen | B11 ergaenzt, 13 Schritte, 0 PageErrors. |
+| 8 | gruen | B11 ergaenzt, 13 Schritte, 0 PageErrors. |
+| 9 | gruen | Finale Suite B1-B11, 13 Schritte, 0 PageErrors. |
+| 10 | gruen | Finale Suite B1-B11, 13 Schritte, 0 PageErrors. |
 
-**Abnahme erfuellt:** zwei aufeinanderfolgende vollstaendig gruene Laeufe der finalen Suite (5 und 6), keine Produktdefekte, keine PageErrors. Belege: [blackspots-run5.txt](blackspots-run5.txt), [blackspots-run6.txt](blackspots-run6.txt). Harness-Fehler 1 und 4 traten nur im Testskript auf und wurden im Skript behoben; der Produktquellstand wurde in Runde 160 nicht veraendert.
+**Abnahme erfuellt:** zwei aufeinanderfolgende vollstaendig gruene Laeufe der finalen Suite B1-B11 (**9 und 10**), keine Produktdefekte, keine PageErrors. Vorher waren die Laeufe 5/6 (ohne B11) und 7/8 (mit B11, alter Testtitel) ebenfalls gruen. Belege: [blackspots-run9.txt](blackspots-run9.txt), [blackspots-run10.txt](blackspots-run10.txt). Harness-Fehler 1 und 4 traten nur im Testskript auf und wurden im Skript behoben; der Produktquellstand wurde in Runde 160 nicht veraendert.
 
 **Abschlussverifikation R160:** Node-Regressionstests **163/163 gruen** (Exit 0) und Python-Regressionstestlauf **Exit 0** (895 Tests im bisherigen Umfang); Belege: [final-node-tests.txt](final-node-tests.txt), [final-python-tests.txt](final-python-tests.txt). Der Haupt-E2E-Lauf R158 (278 Schritte, 0 PageErrors) bleibt fuer den unveraenderten Produktquellstand gueltig.

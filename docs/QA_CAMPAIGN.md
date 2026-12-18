@@ -4,7 +4,7 @@
 **Planspezifikation:** [QA_TEST_PLAN_100.md](QA_TEST_PLAN_100.md)
 **Plan-2-Spezifikation:** [QA_TEST_PLAN_PLAN2.md](QA_TEST_PLAN_PLAN2.md)
 **Plan-1-Ausschluss-Audit:** [QA_COVERAGE_EXCLUSIONS.md](QA_COVERAGE_EXCLUSIONS.md)
-**Status:** **Plan 1 (Coverage) abgeschlossen und eingefroren** (R158: 105 verbleibende Statements/223 Branches vollständig als nicht erreichbare Defensiv-Guards auditiert). **Plan 2 (Black Spots) ausgeführt und abgenommen** (R160: zwei aufeinanderfolgende grüne Läufe 5/6, je 12 Schritte, 0 PageErrors, keine Produktdefekte). Audit: [QA_COVERAGE_EXCLUSIONS.md](QA_COVERAGE_EXCLUSIONS.md); Plan 2: [QA_TEST_PLAN_PLAN2.md](QA_TEST_PLAN_PLAN2.md); Evidenz: [qa/plan2/README.md](qa/plan2/README.md).
+**Status:** **Plan 1 (Coverage) abgeschlossen und eingefroren** (R158: 105 verbleibende Statements/223 Branches vollständig als nicht erreichbare Defensiv-Guards auditiert). **Plan 2 (Black Spots) ausgeführt und abgenommen** (R160, erweitert um B11 Projekt-Lock-Konkurrenz: finale Suite B1–B11 mit zwei aufeinanderfolgenden grünen Läufen 9/10, je 13 Schritte, 0 PageErrors, keine Produktdefekte; `PROJECT_LOCKED` im Konfliktfall). Audit: [QA_COVERAGE_EXCLUSIONS.md](QA_COVERAGE_EXCLUSIONS.md); Plan 2: [QA_TEST_PLAN_PLAN2.md](QA_TEST_PLAN_PLAN2.md); Evidenz: [qa/plan2/README.md](qa/plan2/README.md).
 **Ausgangs-Produktstand:** Laufzeit-Commit `6309dade2a0d28b9af1ea4a1ea75af8c08c5a83a`, Paket `out/Studio-Windows-x64-20261216-214157` (SHA-256 `8466b4ad…`). r2 und frühere Builds bleiben unverändert; kein Push. **Produktcode in dieser QA-Phase:** B81-Bridge-Fix in `af8de03…`, **B82-Request-Parser-Fix** und **B83-Editor-Commit-Replay-Fix** im Quellstand. Aktueller sauberer QA-Build: `D:\Projects\FoleyCutter\foley-sound-studio\out\Studio-Windows-x64-20261217-063231` (SHA-256 `91415816…`, B83), installiert unter `D:\Projects\FoleyCutter\Studio-Test-20261217-063231` und mit Replay-, E2E-, Doctor- und Verify-Nachweis belegt. Der frühere B82-Build `20261217-050111` ist ebenfalls noch auf D: vorhanden. Der frühere B81-QA-Build und alle C:-QA-Bestände wurden am 17.12.2026 auf Nutzeranweisung entfernt; der B81-Fix ist im B82-Paket enthalten. Die Standard-Produktdokumente stehen weiterhin auf B80/`214157`.
 
 ## 1. Werkzeuge und Messarchitektur
@@ -82,3 +82,7 @@ Die vollständige Matrix, Ausnahmepolitik, Fehlerschweregrade und das Plan-2-Vor
 
 - Neue Blackspot-Suite `apps/desktop/tests/blackspots.e2e.mjs` (B1-B10) mit echter Electron-App, Neustart, Referenzimport, Bridge-missing-Fenster, IPC-Grenze, CSP, Accessibility-Audit, Dialogstress und synthetischen Media-Events.
 - Lauf 1 rot (Harness: fehlender Render vor B10), behoben; Laeufe 2/3 gruen. Suite gehaertet; Lauf 4 rot durch Node-25-`cpSync`-Absturz bei langem Unicode-Pfad, durch eigene rekursive Kopie ersetzt; **Laeufe 5 und 6 gruen** (je 12 Schritte, 0 PageErrors, keine Produktdefekte). Abnahme erfuellt. Evidenz: [qa/plan2/README.md](qa/plan2/README.md).
+
+## Plan 2 Erweiterung B11 (R160)
+
+- B11 Projekt-Lock-Konkurrenz: zweite App-Instanz mit anderem User-Data oeffnet dasselbe Projekt; sie erhaelt `PROJECT_LOCKED`, bleibt auf dem Splash und bedienbar; die erste Instanz bleibt unveraendert offen. Laeufe 7/8 gruen, Testtitel auf B1-B11 angepasst, finale Laeufe 9/10 gruen (13 Schritte, 0 PageErrors).

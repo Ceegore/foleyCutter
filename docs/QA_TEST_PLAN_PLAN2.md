@@ -38,6 +38,9 @@ Produktionsdist: strikte CSP-Meta wie vorgesehen (`default-src 'none'`, `script-
 ### B9 — Robustheit unter Wiederholung und schnellen Aktionen
 Wiederholtes Oeffnen/Schliessen der Dialoge (Batch, Loop, Auftraege, Export, Vorschlaege) und schnelle Doppelklicks auf Aktionen waehrend laufender Arbeit; danach keine haengenden Overlays, keine PageErrors, Kernfunktionen weiter nutzbar.
 
+### B11 — Projekt-Lock-Konkurrenz zwischen zwei App-Instanzen
+Zwei gleichzeitig laufende App-Instanzen mit unterschiedlichem User-Data oeffnen dasselbe Projekt. Die zweite Instanz muss mit `PROJECT_LOCKED` scheitern, auf dem Splash bleiben und bedienbar sein; die erste Instanz und ihr Projekt muessen unveraendert weiterlaufen. Nach Schliessen der ersten Instanz muss das Projekt wieder oeffenbar sein (B5-Recovery).
+
 ### B10 — Medien-/Player-Verhalten ohne Audiohardware
 Synthetische Media-Events (ended, error, abort, loadedmetadata/timeupdate, ungueltige duration) in einem echten Projekt: Player-Zustand bleibt konsistent, Stop/Pause beendet Versuche, keine haengenden Busy-Zustaende, keine PageErrors; Verhalten ohne Audiogeraet dokumentiert.
 
@@ -53,4 +56,4 @@ Synthetische Media-Events (ended, error, abort, loadedmetadata/timeupdate, ungue
 
 - Lauf 1 rot (Harness: fehlender Render im Referenzprojekt vor B10), behoben; Laeufe 2/3 gruen.
 - Suite gehaertet (lange Unicode-Projekt-/Dateinamen, beschaedigte Kopie eines echten Projekts, Fokuspruefung, Doppelaktivierung); Lauf 4 rot durch Node-25-`cpSync`-Absturz bei langem Unicode-Pfad (0xC0000409), durch eigene rekursive Kopie ersetzt.
-- **Laeufe 5 und 6: zwei aufeinanderfolgende vollstaendig gruene Laeufe** der finalen Suite (12 Schritte, 0 PageErrors, keine Produktdefekte). Abnahmekriterium erfuellt; [blackspots-run5.txt](qa/plan2/blackspots-run5.txt), [blackspots-run6.txt](qa/plan2/blackspots-run6.txt).
+- **Laeufe 5 und 6: zwei aufeinanderfolgende vollstaendig gruene Laeufe** der Suite ohne B11 (12 Schritte, 0 PageErrors). B11 (Projekt-Lock-Konkurrenz) ergaenzt; Laeufe 7/8 gruen. Finale Suite B1-B11: **Laeufe 9 und 10 gruen** (13 Schritte, 0 PageErrors, `PROJECT_LOCKED` im Konfliktfall). Abnahmekriterium erfuellt; [blackspots-run9.txt](qa/plan2/blackspots-run9.txt), [blackspots-run10.txt](qa/plan2/blackspots-run10.txt).
