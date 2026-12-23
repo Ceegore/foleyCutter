@@ -142,10 +142,11 @@ def test_start_ledger_and_stage_paths(monkeypatch, tmp_path):
 def test_start_pending_publish_and_conflict_paths(monkeypatch, tmp_path):
     p, target = _start_env(monkeypatch, tmp_path,
                            pending_mut={"run_id": "old"})
-    with pytest.raises(delivery.ledger.LedgerError) as caught:
+    with pytest.raises(delivery.ExportError) as caught:
         delivery.start(p, {}, {"mutation_token": "t",
                                "preview_hash": "a" * 64})
-    assert caught.value.code.startswith("DELIVERY_PENDING")
+    assert caught.value.code == "DELIVERY_PENDING"
+    assert caught.value.details == {"run_id": "old"}
 
     p, target = _start_env(monkeypatch, tmp_path,
                            publish_exc=OSError("publish"))

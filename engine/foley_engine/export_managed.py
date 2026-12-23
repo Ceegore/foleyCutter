@@ -11,11 +11,18 @@ Sicherheitsregeln:
 * alte Bytes no-replace in Retired verschieben, neue Bytes ueber
   verifizierte temporaere Kopie no-replace veroeffentlichen;
 * unveraenderte Audiohaelften nicht bewegen;
-* Manifest als letzte sichtbare Datei; Ledger-Commit erst nach vollstaendiger
-  Zielpruefung;
-* fremde/veraenderte Bytes blockieren (inkl. extern angereicherte Provenance);
+* Manifest als letzte sichtbare Datei; es beschreibt immer den gesamten
+  aktuellen Bestand, nicht nur den letzten Lauf. Ledger-Commit erst nach
+  Pruefung der veroeffentlichten Dateien;
+* fremde/veraenderte Bytes blockieren nur den betroffenen Clip (inkl. extern
+  angereicherte Provenance), nie die uebrigen;
+* nicht mehr freigegebene Clips werden als ``withdrawn`` in den Work-Root
+  zurueckgezogen;
 * Pending-Intent blockiert neue Ausgabe; ``finish``/``rollback`` setzen nach
-  tatsaechlicher Pruefung fort; fremde Bytes blockieren beide Aktionen.
+  tatsaechlicher Pruefung fort. ``finish`` stoppt an fremden Bytes, ``rollback``
+  laesst sie liegen und meldet sie, damit ein Ziel nie dauerhaft blockiert;
+* ein Ziel wird nur am Zielordner erkannt. Der Work-Root gehoert zum Lauf und
+  wird fuer das Ziel gemerkt.
 
 Dieses Modul nutzt ausschliesslich das autoritative Journal/Target-Schema
 (``ledger``) und die gemeinsame Manifest-/Preview-Logik aus ``delivery``.
@@ -30,19 +37,22 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import uuid
 from pathlib import Path
 from typing import Any
 
 from . import ledger, manifest as mf
-from .delivery import ExportError, preview as _folder_preview
-from .store import Project, StoreError
+from .delivery import (
+    ExportError, _artifact_error, _io_error, _latest_review, _current_revision_row, _path_problem,
+    _raise_problems, _retry_locked, _verify_artifact_pair, preview as _folder_preview,
+)
+from .lib.i18n import Messages, tr
+from .store import Project
 
 MANAGED_KIND = "managed"
 _HEX64 = re.compile(r"^[a-f0-9]{64}$")
 _RECOVER_ACTIONS = ("finish", "rollback")
-_RETIRED_LIMIT = 50_000
-_PENDING_STATES = ("preparing", "prepared", "publishing", "rolling_back")
 
 
 # ---------------------------------------------------------------------------
@@ -51,19 +61,22 @@ _PENDING_STATES = ("preparing", "prepared", "publishing", "rolling_back")
 
 def _real_local_abs(raw: Any, code: str) -> Path:
     if not isinstance(raw, (str, os.PathLike)):
-        raise ExportError(code, "Pfad fehlt")
+        raise ExportError(code, tr("Pfad fehlt", "Path is missing"))
     text = os.fspath(raw)
     if not text or "\x00" in text:
-        raise ExportError(code, "Pfad leer")
+        raise ExportError(code, tr("Pfad leer", "Path is empty"))
     if not os.path.isabs(text):
-        raise ExportError(code, "Pfad muss absolut sein")
+        raise ExportError(code, tr("Pfad muss absolut sein", "Path must be absolute"))
     if text.startswith("\\\\") or text.startswith("//"):
-        raise ExportError("UNC_NOT_SUPPORTED", "UNC-Pfade nicht unterstuetzt")
+        raise ExportError("UNC_NOT_SUPPORTED", tr("UNC-Pfade nicht unterstuetzt",
+                                                  "Network (UNC) paths are not supported"))
     stripped = text[2:] if len(text) >= 2 and text[1] == ":" else text
     if ":" in stripped:
-        raise ExportError("ADS_NOT_SUPPORTED", "Alternate Data Streams nicht unterstuetzt")
+        raise ExportError("ADS_NOT_SUPPORTED", tr("Alternate Data Streams nicht unterstuetzt",
+                                                  "Alternate data streams are not supported"))
     if _is_reparse_chain(Path(text)):
-        raise ExportError("REPARSE_NOT_SUPPORTED", "Reparse Point im Pfad")
+        raise ExportError("REPARSE_NOT_SUPPORTED", tr("Reparse Point im Pfad",
+                                                      "The path contains a link or junction"))
     resolved = Path(os.path.realpath(text))
     return resolved
 
@@ -92,11 +105,13 @@ def _ensure_existing_dir(path: Path, code: str) -> None:
     try:
         st = path.lstat()
     except FileNotFoundError as exc:
-        raise ExportError(code, f"Verzeichnis fehlt: {path}") from exc
+        raise ExportError(code, tr(f"Verzeichnis fehlt: {path}",
+                                   f"Folder missing: {path}")) from exc
     if not stat.S_ISDIR(st.st_mode):
-        raise ExportError(code, "Kein Verzeichnis")
+        raise ExportError(code, tr("Kein Verzeichnis", "Not a folder"))
     if _is_reparse(path):
-        raise ExportError("REPARSE_NOT_SUPPORTED", "Reparse Point")
+        raise ExportError("REPARSE_NOT_SUPPORTED", tr("Reparse Point",
+                                                      "Link or junction not allowed"))
 
 
 def _is_reparse(path: Path) -> bool:
@@ -115,11 +130,13 @@ def _ensure_regular(path: Path, code: str = "NOT_REGULAR") -> None:
     try:
         st = path.lstat()
     except FileNotFoundError as exc:
-        raise ExportError("FILE_MISSING", f"Datei fehlt: {path.name}") from exc
+        raise ExportError("FILE_MISSING", tr(f"Datei fehlt: {path.name}",
+                                             f"File missing: {path.name}")) from exc
     if not stat.S_ISREG(st.st_mode):
-        raise ExportError(code, "Keine regulaere Datei")
+        raise ExportError(code, tr("Keine regulaere Datei", "Not a regular file"))
     if os.name == "nt" and getattr(st, "st_file_attributes", 0) & 0x400:
-        raise ExportError("REPARSE_NOT_SUPPORTED", "Reparse Point in Datei")
+        raise ExportError("REPARSE_NOT_SUPPORTED", tr("Reparse Point in Datei",
+                                                      "The file is a link"))
 
 
 def _sha256_file(path: Path) -> str:
@@ -134,7 +151,8 @@ def _mkdir_private(path: Path, work_root: Path) -> None:
     try:
         rel = path.relative_to(work_root)
     except ValueError as exc:
-        raise ExportError("WORK_ROOT_INVALID", "Pfad ausserhalb des Work-Roots") from exc
+        raise ExportError("WORK_ROOT_INVALID", tr("Pfad ausserhalb des Work-Roots",
+                                                  "Path is outside the work folder")) from exc
     current = work_root
     _ensure_existing_dir(current, "WORK_ROOT_MISSING")
     for part in rel.parts:
@@ -144,10 +162,14 @@ def _mkdir_private(path: Path, work_root: Path) -> None:
         except FileNotFoundError:
             current.mkdir()
             if _is_reparse(current) or not current.is_dir():
-                raise ExportError("WORK_ROOT_INVALID", "Unterverzeichnis beschaedigt")
+                raise ExportError("WORK_ROOT_INVALID", tr("Unterverzeichnis beschaedigt",
+                                                          "A subfolder of the work folder is "
+                                                          "damaged"))
             continue
         if _is_reparse(current) or not stat.S_ISDIR(st.st_mode):
-            raise ExportError("WORK_ROOT_INVALID", "Unterverzeichnis beschaedigt")
+            raise ExportError("WORK_ROOT_INVALID", tr("Unterverzeichnis beschaedigt",
+                                                      "A subfolder of the work folder is "
+                                                      "damaged"))
 
 
 def _same_volume(a: Path, b: Path) -> bool:
@@ -171,10 +193,11 @@ def _validate_args(p: Project, q: dict, *, need_work_root: bool) -> dict:
     target = _real_local_abs(q.get("target"), "BAD_TARGET")
     _ensure_existing_dir(target, "DIR_MISSING")
     if _within(p.root, target):
-        raise ExportError("PATH_INSIDE_PROJECT", "Verwaltetes Ziel liegt im Projekt")
+        raise ExportError("PATH_INSIDE_PROJECT", tr("Verwaltetes Ziel liegt im Projekt",
+                                                    "The managed target is inside the project"))
     work_root_raw = q.get("work_root")
     if need_work_root and work_root_raw is None:
-        raise ExportError("BAD_WORK_ROOT", "work_root fehlt")
+        raise ExportError("BAD_WORK_ROOT", tr("work_root fehlt", "The work folder is missing"))
     work_root: Path | None = None
     if work_root_raw is not None:
         work_root = _real_local_abs(work_root_raw, "BAD_WORK_ROOT")
@@ -182,14 +205,20 @@ def _validate_args(p: Project, q: dict, *, need_work_root: bool) -> dict:
         if os.path.normcase(str(work_root)) == os.path.normcase(str(target)):
             raise ExportError("TARGET_EQUALS_WORK")
         if not _same_volume(target, work_root):
-            raise ExportError("VOLUME_MISMATCH", "Ziel und Work-Root auf unterschiedlichen Volumes")
+            raise ExportError("VOLUME_MISMATCH", tr("Ziel und Work-Root auf unterschiedlichen Volumes",
+                                                    "The target and the work folder are on "
+                                                    "different drives"))
         if _within(p.root, work_root) or _within(work_root, p.root):
-            raise ExportError("PATH_INSIDE_PROJECT", "Work-Root liegt im Projekt")
+            raise ExportError("PATH_INSIDE_PROJECT", tr("Work-Root liegt im Projekt",
+                                                        "The work folder is inside the project"))
         if _within(target, work_root) or _within(work_root, target):
-            raise ExportError("NESTED_ROOTS", "Ziel und Work-Root duerfen nicht verschachtelt sein")
+            raise ExportError("NESTED_ROOTS", tr("Ziel und Work-Root duerfen nicht verschachtelt sein",
+                                                 "The target and the work folder must not be "
+                                                 "inside each other"))
     mode = user_q.get("mode", "full")
     if mode not in ("full", "delta"):
-        raise ExportError("BAD_MODE", "Nur full oder delta fuer verwaltetes Ziel")
+        raise ExportError("BAD_MODE", tr("Nur full oder delta fuer verwaltetes Ziel",
+                                         "A managed target only allows full or delta"))
     sidecar_q = dict(user_q, kind="folder", mode=mode, target=str(target))
     if work_root is not None:
         sidecar_q["work_root"] = str(work_root)
@@ -250,12 +279,86 @@ def _target_row(p: Project, token: str) -> str | None:
 
 
 def _target_token(target: Path, work_root: Path | None = None) -> str:
+    """Identity of a managed target: the target folder alone.
+
+    Earlier versions mixed the work root in, so choosing another one made the
+    engine's own files look foreign. ``work_root`` only rebuilds that old form.
+    """
     canonical = os.path.normcase(os.path.realpath(str(target)))
     doc = {"schema": "managed-target-v2", "target": canonical}
     if work_root is not None:
         doc["work_root"] = os.path.normcase(os.path.realpath(str(work_root)))
     raw = json.dumps(doc, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def _resolve_target(p: Project, target: Path) -> tuple[str | None, str]:
+    """``(target_id, token)``; also finds rows stored under the old identity."""
+    token = _target_token(target)
+    target_id = _target_row(p, token)
+    if target_id is None:
+        target_id = _legacy_target_row(p, target)
+    return target_id, token
+
+
+def _legacy_target_row(p: Project, target: Path) -> str | None:
+    if not ledger.schema_ready(p):
+        return None
+    wanted = os.path.normcase(os.path.realpath(str(target)))
+    best: tuple[bool, int, str] | None = None
+    for row in p.db.execute(
+            "SELECT id FROM delivery_target WHERE project_id=? AND kind=? ORDER BY created_at",
+            (p.id, MANAGED_KIND)).fetchall():
+        run = _latest_run(p, row["id"])
+        root = run.get("target_root_absolute") if run else None
+        if not isinstance(root, str) or os.path.normcase(os.path.realpath(root)) != wanted:
+            continue
+        size = p.db.execute("SELECT COUNT(*) AS n FROM delivery_baseline WHERE target_id=?",
+                            (row["id"],)).fetchone()["n"]
+        rank = (_existing_unfinished_intent(p, row["id"]) is not None, int(size), row["id"])
+        if best is None or rank[:2] > best[:2]:
+            best = rank
+    return best[2] if best is not None else None
+
+
+def _latest_run(p: Project, target_id: str) -> dict | None:
+    row = p.db.execute(
+        "SELECT id FROM delivery_run WHERE target_id=? ORDER BY created_at DESC LIMIT 1",
+        (target_id,)).fetchone()
+    if row is None:
+        return None
+    try:
+        return ledger.load_intent(p, row["id"])
+    except ledger.LedgerError:
+        return None
+
+
+def _remembered_work_root(p: Project, target_id: str | None) -> str | None:
+    """Work root of the target's last run, when that folder still exists."""
+    run = _latest_run(p, target_id) if target_id is not None else None
+    raw = run.get("work_root_absolute") if run else None
+    return raw if isinstance(raw, str) and os.path.isdir(raw) else None
+
+
+def _with_work_root(p: Project, q: dict, args: dict, target_id: str | None) -> dict:
+    if args["work_root"] is not None:
+        return args
+    remembered = _remembered_work_root(p, target_id)
+    if remembered is None:
+        return args
+    return _validate_args(p, {**q, "work_root": remembered}, need_work_root=True)
+
+
+def _register(p: Project, target_id: str | None, token: str, logical_id: str) -> str:
+    """Target row for a new run; a row under the old identity is taken over."""
+    if target_id is not None:
+        p.db.execute(
+            "UPDATE delivery_target SET canonical_root_ref=?, logical_target_id=? "
+            "WHERE id=? AND canonical_root_ref<>?", (token, logical_id, target_id, token))
+        return target_id
+    return ledger.register_target(
+        p, project_id=p.id, canonical_root_ref=token, logical_target_id=logical_id,
+        kind=MANAGED_KIND, now=_now())
 
 
 def _logical_id(token: str) -> str:
@@ -266,144 +369,275 @@ def _logical_id(token: str) -> str:
 # Baseline actual-state resolution
 # ---------------------------------------------------------------------------
 
+def _pair(name: str) -> tuple[str, str]:
+    return name, mf.audio_sidecar_name(name)
+
+
 def _actual_pair_state(target: Path, baseline: dict[str, dict]) -> dict[str, str]:
+    """``valid`` | ``missing`` (both gone) | ``partial`` (one gone) | ``conflict``.
+
+    A deleted half is repaired by the next export; only bytes that differ from
+    what was delivered are somebody's work and block the clip.
+    """
     states: dict[str, str] = {}
     for cid, base in baseline.items():
-        audio = target / base["logical_path"]
-        sidecar = target / mf.audio_sidecar_name(base["logical_path"])
-        a_exists = audio.exists()
-        s_exists = sidecar.exists()
-        if not a_exists and not s_exists:
-            states[cid] = "missing"
-            continue
-        if a_exists != s_exists:
-            states[cid] = "conflict"
-            continue
-        try:
-            _ensure_regular(audio)
-            _ensure_regular(sidecar)
-        except ExportError:
-            states[cid] = "conflict"
-            continue
-        if _sha256_file(audio) != base["audio_sha256"]:
-            states[cid] = "conflict"
-            continue
-        if _sha256_file(sidecar) != base["sidecar_sha256"]:
-            states[cid] = "conflict"
-            continue
-        states[cid] = "valid"
+        audio_name, sidecar_name = _pair(base["logical_path"])
+        found = 0
+        state = "valid"
+        for name, want in ((audio_name, base["audio_sha256"]),
+                           (sidecar_name, base["sidecar_sha256"])):
+            path = target / name
+            if not os.path.lexists(path):
+                continue
+            found += 1
+            try:
+                _ensure_regular(path)
+                if _sha256_file(path) != want:
+                    state = "conflict"
+            except ExportError:
+                state = "conflict"
+        if state == "valid" and found < 2:
+            state = "partial" if found else "missing"
+        states[cid] = state
     return states
 
 
-def _is_own_managed(name: str, baseline: dict[str, dict]) -> bool:
-    for base in baseline.values():
-        if base["logical_path"] == name or \
-                mf.audio_sidecar_name(base["logical_path"]) == name:
-            return True
-    return False
+def _before(base: dict, state: str) -> dict:
+    return {
+        "audio_path": base["logical_path"],
+        "audio_path_key": base["path_key"],
+        "audio_sha256": base["audio_sha256"],
+        "sidecar_sha256": base["sidecar_sha256"],
+        "state": state,
+    }
+
+
+def _withdrawal_reason(p: Project, candidate_id: str) -> str | None:
+    """Why a delivered clip no longer belongs into the target, else ``None``.
+
+    Only the user's decision counts. A clip that merely fails a technical check
+    right now keeps its delivered files.
+    """
+    row = _current_revision_row(p, candidate_id)
+    if row is None or row["revision_id"] is None:
+        return "no_current_revision"
+    if row["lifecycle"] not in (None, "active"):
+        return "retired"
+    review = _latest_review(p, candidate_id, row["revision_id"])
+    if review is None or review["decision"] != "accepted":
+        return "not_accepted"
+    return None
+
+
+def _manifest_state(p: Project, target: Path, baseline: dict[str, dict]) -> str:
+    """``none`` | ``current`` | ``missing`` | ``outdated`` | ``foreign`` |
+    ``other_project``. Another tool's ``manifest.json`` is never moved away."""
+    path = target / mf.MANIFEST_NAME
+    if not os.path.lexists(path):
+        return "missing" if baseline else "none"
+    try:
+        _ensure_regular(path)
+        doc = mf.parse(path.read_bytes())
+        mf.validate(doc)
+    except (ExportError, mf.ManifestError, OSError):
+        return "foreign"
+    if doc["project_id"] != p.id:
+        return "other_project"
+    if not doc["logical_target_id"].endswith("-" + MANAGED_KIND):
+        return "foreign"
+    listed = {e["candidate_id"]: (e["name"], e["audio_sha256"], e["sidecar_sha256"])
+              for e in doc["entries"]}
+    wanted = {cid: (b["logical_path"], b["audio_sha256"], b["sidecar_sha256"])
+              for cid, b in baseline.items()}
+    return "current" if listed == wanted else "outdated"
+
+
+_MANIFEST_PROBLEMS = {
+    "foreign": "MANIFEST_FOREIGN",
+    "other_project": "TARGET_USED_BY_OTHER_PROJECT",
+}
+MESSAGES = Messages({
+    "MANIFEST_FOREIGN": (
+        "Im Ziel liegt eine manifest.json, die nicht von Foley Sound Studio stammt "
+        "oder veraendert wurde. Bitte verschieben oder einen anderen Zielordner waehlen.",
+        "The target contains a manifest.json that was not created by Foley Sound Studio "
+        "or has been changed. Please move it or choose another target folder."),
+    "TARGET_USED_BY_OTHER_PROJECT": (
+        "Dieser Zielordner wird bereits von einem anderen Projekt verwaltet. "
+        "Bitte einen eigenen Zielordner waehlen.",
+        "This target folder is already managed by another project. "
+        "Please choose a separate target folder."),
+})
+
+
+def _retained_entries(p: Project, baseline: dict[str, dict],
+                      moved: set[str]) -> list[dict]:
+    """Manifest entries of delivered clips this run does not touch."""
+    runs: dict[str, dict[str, dict]] = {}
+    out: list[dict] = []
+    for cid, base in baseline.items():
+        if cid in moved:
+            continue
+        run_id = base["run_id"]
+        if run_id not in runs:
+            try:
+                payload = ledger.load_intent(p, run_id)
+            except ledger.LedgerError as exc:
+                raise ExportError("LEDGER_CORRUPT", str(exc)) from exc
+            runs[run_id] = {e["candidate_id"]: e for e in payload.get("entries_new") or []}
+        entry = runs[run_id].get(cid)
+        if entry is None:
+            raise ExportError("LEDGER_CORRUPT", tr("Bestandseintrag ohne Lieferung",
+                                                   "An existing entry has no matching delivery"))
+        out.append({**entry, "action": "unchanged"})
+    return out
 
 
 # ---------------------------------------------------------------------------
 # Preview
 # ---------------------------------------------------------------------------
 
+def _authorization(p: Project, tools: dict, candidate_ids: Any, target: Path) -> dict:
+    """Target-independent approval snapshot of the selection.
+
+    An empty selection is valid here: when the last approved clip is rejected,
+    the export only withdraws files.
+    """
+    if candidate_ids == []:
+        return {"items": [], "blocked": [], "preview_hash": hashlib.sha256(
+            b"managed-empty-selection").hexdigest()}
+    return _folder_preview(p, tools, {
+        "candidate_ids": candidate_ids,
+        "target": str(target),
+        "kind": "folder",
+        "mode": "full",
+    })
+
+
+def _block(blocked: list[dict], candidate_id: str, code: str, **details: Any) -> None:
+    blocked.append({"candidate_id": candidate_id, "reasons": [{"code": code, **details}]})
+
+
+def _block_names(items: list[dict], blocked: list[dict], baseline: dict[str, dict],
+                 target: Path) -> None:
+    """Block every item whose target name is not free. Others stay eligible."""
+    writing = [i for i in items if i["action"] in ("new", "changed", "renamed")]
+    seen: dict[str, str] = {}
+    own = {name.casefold() for base in baseline.values() for name in _pair(base["logical_path"])}
+    for item in writing:
+        key = item["name"].casefold()
+        if key in seen:
+            _block(blocked, item["candidate_id"], "name_collision",
+                   name=item["name"], other=seen[key])
+            continue
+        seen[key] = item["candidate_id"]
+        for name in _pair(item["name"]):
+            if name.casefold() not in own and os.path.lexists(target / name):
+                _block(blocked, item["candidate_id"], "foreign_target_file", name=name)
+                break
+    # A delivered name becomes free only if its owner really moves in this run;
+    # blocking one item can therefore take a name away from the next.
+    owner = {base["path_key"]: cid for cid, base in baseline.items()}
+    while True:
+        blocked_ids = {b.get("candidate_id") for b in blocked}
+        freed = {i["before"]["audio_path_key"] for i in items
+                 if i["action"] in ("renamed", "withdrawn") and i["before"]
+                 and i["candidate_id"] not in blocked_ids}
+        stuck = [i for i in writing if i["candidate_id"] not in blocked_ids
+                 and owner.get(i["name"].casefold(), i["candidate_id"]) != i["candidate_id"]
+                 and i["name"].casefold() not in freed]
+        if not stuck:
+            return
+        for item in stuck:
+            _block(blocked, item["candidate_id"], "name_collision_retained",
+                   name=item["name"], other=owner[item["name"].casefold()])
+
+
+def _eligible(items: list[dict], blocked: list[dict]) -> list[dict]:
+    blocked_ids = {b.get("candidate_id") for b in blocked}
+    return [i for i in items if i["action"] not in ("unchanged", "conflict")
+            and i["candidate_id"] not in blocked_ids]
+
+
 def preview(p: Project, tools: dict, q: dict) -> dict:
     args = _validate_args(p, q, need_work_root=False)
+    target_id, token = _resolve_target(p, args["target"])
+    chosen = args["work_root"]
+    args = _with_work_root(p, q, args, target_id)
     requested_mode = args["preview_args"]["mode"]
     # Der Folder-Vollpreview liefert zustandsunabhaengig die Kandidaten-
     # Autorisierung. Dieselbe Auflösung wird fuer den Managed-Preview
     # wiederverwendet, statt sie fuer einen zweiten Snapshot zu wiederholen.
-    folder_args = dict(args["preview_args"])
-    folder_args["mode"] = "full"
-    folder = _folder_preview(p, tools, folder_args)
-    token = _target_token(args["target"], args["work_root"])
-    target_id = _target_row(p, token)
+    folder = _authorization(p, tools, args["preview_args"].get("candidate_ids"), args["target"])
     baseline = ledger.baseline_map(p, target_id) if target_id else {}
     actual = _actual_pair_state(args["target"], baseline) if baseline else {}
 
     items: list[dict] = []
     blocked = list(folder["blocked"])
-    selected_ids = {i["candidate_id"] for i in folder["items"] if i["action"] != "conflict"}
-
     for rule in folder["items"]:
-        cid = rule["candidate_id"]
-        if cid not in selected_ids:
+        if rule["action"] == "conflict":
             continue
+        cid = rule["candidate_id"]
         base = baseline.get(cid)
         before: dict | None = None
         action = "new"
         if base is not None:
             state = actual.get(cid, "missing")
             if state == "conflict":
-                blocked.append({"candidate_id": cid, "reasons": [{"code": "foreign_or_changed"}]})
+                _block(blocked, cid, "foreign_or_changed", name=base["logical_path"])
                 continue
-            before = {
-                "audio_path": base["logical_path"],
-                "audio_path_key": base["path_key"],
-                "audio_sha256": base["audio_sha256"],
-                "sidecar_sha256": base["sidecar_sha256"],
-                "state": state,
-            }
+            before = _before(base, state)
             if base["logical_path"] != rule["name"]:
                 action = "renamed"
-            elif state == "missing":
-                action = "changed"
             elif state == "valid" and base["stable_fingerprint"] == rule["stable_fingerprint"]:
                 action = "unchanged"
             else:
                 action = "changed"
-        item = dict(rule)
-        item["action"] = action
-        item["before"] = before
-        item["managed_kind"] = MANAGED_KIND
-        items.append(item)
+        items.append({**rule, "action": action, "before": before, "managed_kind": MANAGED_KIND})
+    selected_count = len(items)
 
-    # Name collisions target-wide (case-insensitive), also blocking names in
-    # target that are foreign (not owned in any baseline path).
-    seen: dict[str, str] = {}
-    for item in items:
-        if item["action"] == "unchanged":
-            continue
-        for nm in (item["name"], mf.audio_sidecar_name(item["name"])):
-            key = nm.casefold()
-            if key in seen:
-                blocked.append({"candidate_id": item["candidate_id"],
-                                "reasons": [{"code": "name_collision", "name": nm}]})
-                break
-            seen[key] = item["candidate_id"]
-    retention: dict[str, str] = {}
-    selected_now = {i["candidate_id"] for i in items}
+    # Delivered clips that are no longer approved leave the target, whether or
+    # not they are part of the selection.
+    selected = {i["candidate_id"] for i in items}
     for cid, base in baseline.items():
-        if cid in selected_now:
+        if cid in selected:
             continue
-        retention[base["path_key"]] = cid
-        retention[mf.audio_sidecar_name(base["logical_path"]).casefold()] = cid
-    for item in items:
-        if item["action"] == "unchanged":
+        reason = _withdrawal_reason(p, cid)
+        if reason is None:
             continue
-        if item["name"].casefold() in retention or \
-                mf.audio_sidecar_name(item["name"]).casefold() in retention:
-            blocked.append({"candidate_id": item["candidate_id"],
-                            "reasons": [{"code": "name_collision_retained"}]})
-    # Foreign collisions in target must not be adopted or overwritten.
-    for item in items:
-        if item["action"] == "unchanged":
+        blocked = [b for b in blocked if b.get("candidate_id") != cid]
+        state = actual.get(cid, "missing")
+        if state == "conflict":
+            _block(blocked, cid, "foreign_or_changed", name=base["logical_path"])
             continue
-        for nm in (item["name"], mf.audio_sidecar_name(item["name"])):
-            if _is_own_managed(nm, baseline):
-                continue
-            path = args["target"] / nm
-            if path.exists():
-                blocked.append({"candidate_id": item["candidate_id"],
-                                "reasons": [{"code": "foreign_target_file", "name": nm}]})
-                break
+        items.append({
+            "candidate_id": cid, "revision_id": None, "artifact_id": None,
+            "name": base["logical_path"], "path": base["logical_path"],
+            "audio_sha256": base["audio_sha256"], "sidecar_sha256": base["sidecar_sha256"],
+            "stable_fingerprint": base["stable_fingerprint"],
+            "action": "withdrawn", "reason": reason,
+            "before": _before(base, state), "managed_kind": MANAGED_KIND,
+        })
 
-    eligible = [i for i in items
-                if i["action"] not in ("unchanged", "conflict") and
-                i["candidate_id"] not in {b.get("candidate_id") for b in blocked}]
-    fingerprint = _preview_hash(items, blocked, token, args["work_root"])
+    _block_names(items, blocked, baseline, args["target"])
+    eligible = _eligible(items, blocked)
+
+    manifest_state = _manifest_state(p, args["target"], baseline)
+    problems: list[dict] = []
+    if manifest_state in _MANIFEST_PROBLEMS:
+        code = _MANIFEST_PROBLEMS[manifest_state]
+        problems.append({"code": code, "message": MESSAGES[code], "name": mf.MANIFEST_NAME})
+    paths = [args["target"] / mf.audio_sidecar_name(i["name"]) for i in eligible]
+    if args["work_root"] is not None and eligible:
+        layout = _work_layout(args["work_root"], "0" * 36)
+        paths += [layout["retired"] / ("old-00000000-" + mf.audio_sidecar_name(i["name"]))
+                  for i in eligible]
+    too_long = _path_problem(paths)
+    if too_long is not None:
+        problems.append(too_long)
+
     return {
-        "preview_hash": fingerprint,
+        "preview_hash": _preview_hash(items, blocked, token, args["work_root"]),
         "count": len(eligible),
         "items": items,
         "blocked": blocked,
@@ -415,7 +649,11 @@ def preview(p: Project, tools: dict, q: dict) -> dict:
         "would_create": None,
         "unchanged_count": sum(1 for i in items if i["action"] == "unchanged"),
         "eligible_count": len(eligible),
-        "selected_count": len(items),
+        "selected_count": selected_count,
+        "withdrawn_count": sum(1 for i in eligible if i["action"] == "withdrawn"),
+        "manifest_state": manifest_state,
+        "work_root_remembered": chosen is None and args["work_root"] is not None,
+        "problems": problems,
     }
 
 
@@ -459,14 +697,16 @@ def _preview_hash(items: list[dict], blocked: list[dict], token: str,
 def start(p: Project, tools: dict, q: dict) -> dict:
     if not isinstance(q.get("mutation_token"), str) or not q["mutation_token"]:
         raise ExportError("BAD_TOKEN")
-    args = _validate_args(p, q, need_work_root=True)
-    work_root = args["work_root"]
-    assert work_root is not None
-    token = _target_token(args["target"], work_root)
+    args = _validate_args(p, q, need_work_root=False)
     fingerprint = q.get("preview_hash")
     mode = args["preview_args"]["mode"]
     if not isinstance(fingerprint, str) or not _HEX64.match(fingerprint):
         raise ExportError("BAD_PREVIEW_HASH")
+    target_id, token = _resolve_target(p, args["target"])
+    args = _with_work_root(p, q, args, target_id)
+    work_root = args["work_root"]
+    if work_root is None:
+        raise ExportError("BAD_WORK_ROOT", tr("work_root fehlt", "The work folder is missing"))
     current = preview(p, tools, {
         "candidate_ids": q.get("candidate_ids"),
         "target": str(args["target"]),
@@ -476,25 +716,34 @@ def start(p: Project, tools: dict, q: dict) -> dict:
     })
     if current["preview_hash"] != fingerprint:
         raise ExportError("STALE_PREVIEW")
-    if current["count"] == 0:
-        if current["unchanged_count"] > 0 and not current["blocked"]:
+    # Without file changes the manifest may still have to be brought up to date
+    # (deleted by hand, or written by a version that listed only the last run).
+    refresh = not current["blocked"] and \
+        current.get("manifest_state") in ("missing", "outdated")
+    if current["count"] == 0 and not refresh:
+        _raise_problems(current)
+        if not current["blocked"] and (current["unchanged_count"] > 0
+                                       or current.get("manifest_state") == "current"):
             return {"run_id": None, "count": 0, "verified": True,
-                    "name": None, "status": "no_changes"}
+                    "name": None, "status": "no_changes", "withdrawn": 0}
         raise ExportError("NOTHING_TO_EXPORT", blocked=current["blocked"])
 
     # Pending intent blocks a new delivery to the same target.
-    if ledger.schema_ready(p):
-        existing_target_id = _target_row(p, token)
-        if existing_target_id is not None:
-            pending = _existing_unfinished_intent(p, existing_target_id)
-            if pending is not None:
-                raise ExportError("DELIVERY_PENDING", run_id=pending["run_id"])
+    if target_id is not None:
+        pending = _existing_unfinished_intent(p, target_id)
+        if pending is not None:
+            raise ExportError("DELIVERY_PENDING", run_id=pending["run_id"])
+    _raise_problems(current)
 
     # Zustandsunabhaengige Kandidaten-Autorisierung aus dem Managed-Preview;
     # sie ignoriert Baselines/Zielbestand und bindet Auswahl, Revision, Review,
     # QC und Namen. So bleibt die Freigabe im Recovery pruefbar, auch wenn der
     # Managed-Lauf das Ziel bereits (teilweise) veraendert hat.
+    # Blockierte Clips gehoeren nicht zum Lauf; sie halten die uebrigen nicht auf.
     candidate_ids = list(args["preview_args"]["candidate_ids"])
+    run_items = _eligible(current["items"], current["blocked"])
+    withdrawn = [{"candidate_id": i["candidate_id"], "name": i["name"], "action": "withdrawn"}
+                 for i in run_items if i["action"] == "withdrawn"]
     authorization_hash = current["authorization_hash"]
 
     run_id = str(uuid.uuid4())
@@ -503,75 +752,88 @@ def start(p: Project, tools: dict, q: dict) -> dict:
         _mkdir_private(layout[key], work_root)
     _mkdir_private(layout["retired"], work_root)
     if not _same_volume(layout["staged"], args["target"]):
-        raise ExportError("VOLUME_MISMATCH", "Staging und Ziel auf unterschiedlichen Volumes")
+        raise ExportError("VOLUME_MISMATCH", tr("Staging und Ziel auf unterschiedlichen Volumes",
+                                                "The staging folder and the target are on "
+                                                "different drives"))
 
-    entries = _materialize(p, tools, current["items"], layout, mode)
-    manifest_doc = mf.build(
-        {
-            "run_id": run_id,
-            "project_id": p.id,
-            "target_id": run_id,
-            "logical_target_id": current["logical_target_id"],
-            "delivery_kind": "folder",
-            "mode": mode,
-            "created_at": _now(),
-        },
-        entries,
-    )
-    mf.validate(manifest_doc)
-    manifest_bytes = mf.dumps(manifest_doc)
-    with open(layout["staged_manifest"], "xb") as fh:
-        fh.write(manifest_bytes)
-        fh.flush()
-        os.fsync(fh.fileno())
-
-    _verify_stage(manifest_doc, layout["staged"])
-    old_manifest_sha = _backup_old(entries, current["items"], args["target"], layout)
-
-    intent = {
-        "run_id": run_id,
-        "target_id": None,
-        "project_id": p.id,
-        "logical_target_id": current["logical_target_id"],
-        "kind": MANAGED_KIND,
-        "mode": mode,
-        "state": "prepared",
-        "preview_hash": fingerprint,
-        "candidate_ids": candidate_ids,
-        "authorization_hash": authorization_hash,
-        "target_root_absolute": str(args["target"]),
-        "work_root_absolute": str(work_root),
-        "published_physical_ref": None,
-        "entries_before": [
-            {"candidate_id": it["candidate_id"], "before": it["before"]}
-            for it in current["items"]
-        ],
-        "entries_new": entries,
-        "manifest_sha256": mf.sha256_bytes(manifest_bytes),
-        # None means the managed target had no manifest before this run.
-        "old_manifest_sha256": old_manifest_sha,
-        "members": mf.expected_members(manifest_doc),
-        "created_at": _now(),
-    }
-
-    def _mut() -> dict:
-        ledger.ensure_schema(p)
-        target_id = ledger.register_target(
-            p, project_id=p.id, canonical_root_ref=token,
-            logical_target_id=current["logical_target_id"],
-            kind=MANAGED_KIND, now=_now(),
+    try:
+        entries = _materialize(p, tools, run_items, layout, mode)
+        moves = entries + withdrawn
+        published = _published_names(entries)
+        baseline = ledger.baseline_map(p, target_id) if target_id is not None else {}
+        manifest_doc = mf.build(
+            {
+                "run_id": run_id,
+                "project_id": p.id,
+                "target_id": run_id,
+                "logical_target_id": current["logical_target_id"],
+                "delivery_kind": "folder",
+                "mode": mode,
+                "created_at": _now(),
+            },
+            entries + _retained_entries(p, baseline, {i["candidate_id"] for i in run_items}),
         )
-        pending = _existing_unfinished_intent(p, target_id)
-        if pending is not None:
-            raise ledger.LedgerError("DELIVERY_PENDING:" + str(pending["run_id"]))
-        intent["target_id"] = target_id
-        ledger.append_intent(p, intent)
-        return {"run_id": run_id, "target_id": target_id}
+        manifest_bytes = mf.dumps(manifest_doc)
+        with open(layout["staged_manifest"], "xb") as fh:
+            fh.write(manifest_bytes)
+            fh.flush()
+            os.fsync(fh.fileno())
 
-    p.mutate("export.managed.start", q["mutation_token"],
-             {"candidate_ids": q.get("candidate_ids"),
-              "target_token": token,
-              "preview_hash": fingerprint}, _mut)
+        _verify_stage(manifest_doc, layout["staged"], published)
+        old_manifest_sha = _backup_old(moves, run_items, args["target"], layout)
+        # Last look at the target before anything is recorded: foreign bytes or a
+        # file held open by another program end the run without a trace.
+        _check_live(moves, run_items, args["target"])
+        _check_unlocked(run_items, args["target"])
+
+        members = mf.expected_members(manifest_doc)
+        intent = {
+            "run_id": run_id,
+            "target_id": None,
+            "project_id": p.id,
+            "logical_target_id": current["logical_target_id"],
+            "kind": MANAGED_KIND,
+            "mode": mode,
+            "state": "prepared",
+            "preview_hash": fingerprint,
+            "candidate_ids": candidate_ids,
+            "authorization_hash": authorization_hash,
+            "target_root_absolute": str(args["target"]),
+            "work_root_absolute": str(work_root),
+            "published_physical_ref": None,
+            "entries_before": [
+                {"candidate_id": it["candidate_id"], "before": it["before"]}
+                for it in run_items
+            ],
+            "entries_new": entries,
+            "entries_withdrawn": withdrawn,
+            "manifest_sha256": mf.sha256_bytes(manifest_bytes),
+            # None means the managed target had no manifest before this run.
+            "old_manifest_sha256": old_manifest_sha,
+            "members": {name: members[name] for name in sorted(published)},
+            "created_at": _now(),
+        }
+
+        def _mut() -> dict:
+            ledger.ensure_schema(p)
+            row_id = _register(p, target_id, token, current["logical_target_id"])
+            pending = _existing_unfinished_intent(p, row_id)
+            if pending is not None:
+                raise ExportError("DELIVERY_PENDING", run_id=pending["run_id"])
+            intent["target_id"] = row_id
+            ledger.append_intent(p, intent)
+            return {"run_id": run_id, "target_id": row_id}
+
+        started = p.mutate("export.managed.start", q["mutation_token"],
+                           {"candidate_ids": q.get("candidate_ids"),
+                            "target_token": token,
+                            "preview_hash": fingerprint}, _mut)
+        if started["run_id"] != run_id:
+            raise ExportError("MUTATION_TOKEN_REUSED")
+    except BaseException:
+        # No intent was written: the private copies are worthless.
+        shutil.rmtree(layout["base"], ignore_errors=True)
+        raise
 
     # Publishing state committed BEFORE first visible asset move.
     def _commit_publishing() -> dict:
@@ -581,13 +843,13 @@ def start(p: Project, tools: dict, q: dict) -> dict:
     p.mutate("export.managed.publish", q["mutation_token"] + ".publish",
              {"run_id": run_id}, _commit_publishing)
 
+    # A failure stays in ``publishing``; recovery must decide explicitly.
     try:
-        _publish(manifest_doc, entries, current["items"], args["target"], layout)
-    except ExportError:
-        # Stay in publishing; recovery must decide explicitly.
-        raise
+        _publish(manifest_doc, moves, run_items, args["target"], layout)
+    except OSError as exc:
+        raise _io_error(exc, "PUBLISH_FAILED") from exc
 
-    report = _verify_target(manifest_doc, args["target"], lenient=False)
+    report = _verify_target(manifest_doc, args["target"], lenient=False, names=published)
     if report["status"] != "ok":
         raise ExportError("POST_PUBLISH_CONFLICT", report=report)
 
@@ -598,15 +860,16 @@ def start(p: Project, tools: dict, q: dict) -> dict:
         ledger.transition(p, run_id, "publishing", "committed",
                           {"published_verified_at": _now()}, _now())
         run_full = ledger.load_intent(p, run_id)
-        ledger.commit_delivery(p, run_full, entries, _now())
+        ledger.commit_delivery(p, run_full, entries, _now(),
+                               withdrawn=[w["candidate_id"] for w in withdrawn])
         return {"committed": True, "run_id": run_id}
 
     p.mutate("export.managed.commit", q["mutation_token"] + ".commit",
              {"run_id": run_id}, _commit)
     _cleanup(layout)
     return {"run_id": run_id, "count": len(entries), "verified": True,
-            "name": manifest_doc["entries"][0]["name"] if len(manifest_doc["entries"]) == 1 else None,
-            "status": "ok"}
+            "name": entries[0]["name"] if len(entries) == 1 else None,
+            "status": "ok", "withdrawn": len(withdrawn)}
 
 
 # ---------------------------------------------------------------------------
@@ -615,11 +878,10 @@ def start(p: Project, tools: dict, q: dict) -> dict:
 
 def _materialize(p: Project, tools: dict, items: list[dict], layout: dict,
                  mode: str = "full") -> list[dict]:
-    from .rendering import verify_artifact
     entries: list[dict] = []
     seen_audio: set[str] = set()
     for item in items:
-        if item["action"] in ("unchanged", "conflict"):
+        if item["action"] in ("unchanged", "conflict", "withdrawn"):
             continue
         name = item["name"]
         mf.check_pair_names(name)
@@ -628,9 +890,9 @@ def _materialize(p: Project, tools: dict, items: list[dict], layout: dict,
             raise ExportError("NAME_COLLISION")
         seen_audio.add(key)
         try:
-            verified = verify_artifact(p, tools, item["artifact_id"])
-        except (ValueError, StoreError) as exc:
-            raise ExportError("VERIFY_FAILED", str(exc)[:200]) from exc
+            verified = _verify_artifact_pair(p, tools, item["artifact_id"])
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            raise _artifact_error(exc) from exc
         src_audio = Path(verified["audio"])
         src_sidecar = Path(verified["sidecar"])
         _ensure_regular(src_audio)
@@ -645,9 +907,9 @@ def _materialize(p: Project, tools: dict, items: list[dict], layout: dict,
             raise ExportError("AUDIO_DRIFT")
         if sidecar_sha != item["sidecar_sha256"]:
             raise ExportError("SIDECAR_DRIFT")
-        if src_audio.name != name:
-            raise ExportError("NAME_BINDING")
-        if src_sidecar.name != mf.audio_sidecar_name(name):
+        # The delivered name may differ after a rename; the rendered pair itself
+        # must belong together.
+        if src_sidecar.name != mf.audio_sidecar_name(src_audio.name):
             raise ExportError("NAME_BINDING")
         entries.append({
             "candidate_id": item["candidate_id"],
@@ -680,8 +942,19 @@ def _copy(src: Path, dst: Path) -> str:
     return h.hexdigest()
 
 
-def _verify_stage(manifest_doc: dict, staged: Path) -> None:
-    expected = mf.expected_members(manifest_doc)
+def _published_names(entries: list[dict]) -> set[str]:
+    """Files a run brings into the target (retained clips are not staged)."""
+    return {name for entry in entries if entry.get("action") not in ("unchanged", "withdrawn")
+            for name in _pair(entry["name"])}
+
+
+def _staged_members(manifest_doc: dict, names: set[str] | None) -> dict[str, dict]:
+    return {name: meta for name, meta in mf.expected_members(manifest_doc).items()
+            if names is None or name in names}
+
+
+def _verify_stage(manifest_doc: dict, staged: Path, names: set[str] | None = None) -> None:
+    expected = _staged_members(manifest_doc, names)
     for name, meta in expected.items():
         path = staged / name
         _ensure_regular(path)
@@ -731,7 +1004,7 @@ def _backup_old(entries: list[dict], items: list[dict], target: Path,
             try:
                 _ensure_regular(src)
             except ExportError:
-                if before.get("state") == "missing":
+                if before.get("state") in ("missing", "partial"):
                     continue
                 raise
             actual = _copy(src, dst)
@@ -748,30 +1021,65 @@ def _retired_target(layout: dict, name: str) -> Path:
     return layout["retired"] / ("old-" + name)
 
 
-def _publish(manifest_doc: dict, entries: list[dict], items: list[dict],
-             target: Path, layout: dict) -> None:
-    expected = mf.expected_members(manifest_doc)
+def _known_old(rows: list[dict]) -> dict[str, set[str]]:
+    """Delivered bytes a run may move away, by name.
+
+    A name can belong to another clip of the same run (swapped names, or a new
+    clip taking the name of a withdrawn one), hence one map for the whole run.
+    """
+    known: dict[str, set[str]] = {}
+    for row in rows:
+        before = row.get("before")
+        if before is None or row.get("action") in ("unchanged", "conflict"):
+            continue
+        audio, sidecar = _pair(before["audio_path"])
+        known.setdefault(audio.casefold(), set()).add(before["audio_sha256"])
+        known.setdefault(sidecar.casefold(), set()).add(before["sidecar_sha256"])
+    return known
+
+
+def _check_live(entries: list[dict], items: list[dict], target: Path) -> None:
+    """Every file at a name this run touches must be one of its known old ones."""
+    known = _known_old(items)
     by_id = {item["candidate_id"]: item for item in items}
-    # Early conflict: before any visible change verify that existing live
-    # bytes are exactly the known old baseline bytes (no foreign overrides).
     for entry in entries:
         if entry["action"] == "unchanged":
             continue
+        names = [] if entry["action"] == "withdrawn" else list(_pair(entry["name"]))
         before = by_id[entry["candidate_id"]]["before"]
-        if before is None:
-            for src_name in (entry["name"], mf.audio_sidecar_name(entry["name"])):
-                if (target / src_name).exists():
-                    raise ExportError("FOREIGN_BYTES", name=src_name)
+        if before is not None:
+            names += _pair(before["audio_path"])
+        for name in names:
+            live = target / name
+            if not os.path.lexists(live):
+                continue
+            _ensure_regular(live)
+            if _sha256_file(live) not in known.get(name.casefold(), ()):
+                raise ExportError("FOREIGN_BYTES", name=name)
+
+
+def _check_unlocked(items: list[dict], target: Path) -> None:
+    """Renaming a file onto itself needs the same access as moving it away."""
+    if os.name != "nt":
+        return
+    names = [name for item in items if item["before"] is not None
+             for name in _pair(item["before"]["audio_path"])]
+    for name in [*names, mf.MANIFEST_NAME]:
+        live = target / name
+        if not live.exists():
             continue
-        for src_name, want in (
-            (before["audio_path"], before["audio_sha256"]),
-            (mf.audio_sidecar_name(before["audio_path"]), before["sidecar_sha256"]),
-        ):
-            live = target / src_name
-            if live.exists():
-                _ensure_regular(live)
-                if _sha256_file(live) != want:
-                    raise ExportError("FOREIGN_BYTES", name=src_name)
+        try:
+            _retry_locked(lambda: os.rename(live, live))
+        except OSError as exc:
+            raise _io_error(exc, "PUBLISH_FAILED", name=name) from exc
+
+
+def _publish(manifest_doc: dict, entries: list[dict], items: list[dict],
+             target: Path, layout: dict) -> None:
+    expected = mf.expected_members(manifest_doc)
+    # Early conflict: before any visible change verify that existing live
+    # bytes are exactly the known old baseline bytes (no foreign overrides).
+    _check_live(entries, items, target)
     # Move old known bytes into retired (no-replace); unchanged audio halves
     # stay visible.
     for item in items:
@@ -792,7 +1100,7 @@ def _publish(manifest_doc: dict, entries: list[dict], items: list[dict],
             _move_no_replace(live, retired)
     # Publish new bytes via verified temporary copies, no-replace.
     for entry in entries:
-        if entry["action"] == "unchanged":
+        if entry["action"] in ("unchanged", "withdrawn"):
             continue
         name = entry["name"]
         for src_name in (name, mf.audio_sidecar_name(name)):
@@ -810,7 +1118,7 @@ def _publish(manifest_doc: dict, entries: list[dict], items: list[dict],
             except OSError as exc:
                 with contextlib.suppress(OSError):
                     tmp.unlink()
-                raise ExportError("PUBLISH_FAILED", str(exc)[:200]) from exc
+                raise _io_error(exc, "PUBLISH_FAILED", name=src_name) from exc
     # Manifest last; previous manifest is history, never overwritten.
     live_manifest = target / mf.MANIFEST_NAME
     if live_manifest.exists():
@@ -829,7 +1137,7 @@ def _publish(manifest_doc: dict, entries: list[dict], items: list[dict],
     except OSError as exc:
         with contextlib.suppress(OSError):
             tmp_manifest.unlink()
-        raise ExportError("PUBLISH_MANIFEST_FAILED", str(exc)[:200]) from exc
+        raise _io_error(exc, "PUBLISH_MANIFEST_FAILED", name=mf.MANIFEST_NAME) from exc
 
 
 def _move_no_replace(src: Path, dst: Path) -> None:
@@ -837,7 +1145,7 @@ def _move_no_replace(src: Path, dst: Path) -> None:
         raise ExportError("TARGET_EXISTS")
     _ensure_regular(src)
     if os.name == "nt":
-        os.rename(src, dst)
+        _retry_locked(lambda: os.rename(src, dst))
     else:
         os.link(src, dst, follow_symlinks=False)
         src.unlink()
@@ -848,7 +1156,7 @@ def _publish_no_replace(src: Path, dst: Path) -> None:
         raise ExportError("TARGET_EXISTS")
     _ensure_regular(src)
     if os.name == "nt":
-        os.rename(src, dst)
+        _retry_locked(lambda: os.rename(src, dst))
     else:
         os.link(src, dst, follow_symlinks=False)
         src.unlink()
@@ -858,7 +1166,13 @@ def _publish_no_replace(src: Path, dst: Path) -> None:
 # Target verification
 # ---------------------------------------------------------------------------
 
-def _verify_target(manifest_doc: dict, target: Path, *, lenient: bool) -> dict:
+def _verify_target(manifest_doc: dict, target: Path, *, lenient: bool,
+                   names: set[str] | None = None) -> dict:
+    """Check the live manifest and the files in ``names`` (default: all).
+
+    A run answers for the files it published. A retained clip the user changed
+    meanwhile is reported by the next preview and by ``export.verify``.
+    """
     report: dict[str, Any] = {"status": "ok", "issues": []}
     manifest_path = target / mf.MANIFEST_NAME
     try:
@@ -886,7 +1200,9 @@ def _verify_target(manifest_doc: dict, target: Path, *, lenient: bool) -> dict:
         return report
     expected = mf.expected_members(manifest_doc)
     for audio in (e["name"] for e in manifest_doc["entries"]):
-        for name in (audio, mf.audio_sidecar_name(audio)):
+        for name in _pair(audio):
+            if names is not None and name not in names:
+                continue
             path = target / name
             try:
                 _ensure_regular(path)
@@ -915,24 +1231,32 @@ def recover(p: Project, tools: dict, q: dict) -> dict:
     token_mut = q.get("mutation_token")
     if not isinstance(token_mut, str) or not token_mut:
         raise ExportError("BAD_TOKEN")
-    args = _validate_args(p, q, need_work_root=True)
-    work_root = args["work_root"]
-    assert work_root is not None
-    token = _target_token(args["target"], work_root)
+    args = _validate_args(p, q, need_work_root=False)
     if not ledger.schema_ready(p):
         raise ExportError("NO_LEDGER")
-    target_id = _target_row(p, token)
+    target_id, _token = _resolve_target(p, args["target"])
     if target_id is None:
         raise ExportError("NO_TARGET")
     intent = _existing_unfinished_intent(p, target_id)
     if intent is None:
         raise ExportError("NO_PENDING")
     run_id = intent["run_id"]
-    if intent.get("work_root_absolute") and \
-            os.path.normcase(os.path.realpath(intent["work_root_absolute"])) != \
-            os.path.normcase(str(work_root)):
-        raise ExportError("WORK_ROOT_MISMATCH")
-    layout = _work_layout(work_root, run_id)
+    # Staging and backups are where the interrupted run put them, whatever work
+    # root is selected now.
+    work_root = args["work_root"]
+    if isinstance(intent.get("work_root_absolute"), str):
+        work_root = Path(intent["work_root_absolute"])
+    if work_root is None:
+        raise ExportError("BAD_WORK_ROOT", tr("work_root fehlt", "The work folder is missing"))
+    if not work_root.is_dir():
+        raise ExportError("WORK_ROOT_MISSING",
+                          tr("Das Arbeitsverzeichnis des unterbrochenen Exports fehlt. "
+                             "Bitte den Ordner wiederherstellen (auch leer).",
+                             "The work folder of the interrupted export is missing. Please "
+                             "restore the folder (it may be empty)."))
+    layout = _work_layout(_real_local_abs(work_root, "BAD_WORK_ROOT"), run_id)
+    if action == "rollback":
+        return _recover_rollback(p, tools, q, intent, layout, args["target"])
     try:
         manifest_raw = layout["staged_manifest"].read_bytes()
         staged_manifest = mf.parse(manifest_raw)
@@ -945,17 +1269,17 @@ def recover(p: Project, tools: dict, q: dict) -> dict:
     if not isinstance(expected_manifest, str) or \
             mf.sha256_bytes(manifest_raw) != expected_manifest:
         raise ExportError("STAGE_CORRUPT")
-
-    if action == "finish":
-        return _recover_finish(p, tools, q, intent, layout, args["target"])
-    return _recover_rollback(p, tools, q, intent, layout, args["target"])
+    return _recover_finish(p, tools, q, intent, layout, args["target"])
 
 
 def _recover_finish(p: Project, tools: dict, q: dict, intent: dict,
                     layout: dict, target: Path) -> dict:
     run_id = intent["run_id"]
     state = intent["state"]
-    if not _staged_intact(layout):
+    entries = intent["entries_new"]
+    withdrawn = intent.get("entries_withdrawn") or []
+    published = _published_names(entries)
+    if not _staged_intact(layout, published):
         raise ExportError("STAGE_CORRUPT")
     staged_manifest = mf.parse(layout["staged_manifest"].read_bytes())
     expected_map = mf.expected_members(staged_manifest)
@@ -980,12 +1304,7 @@ def _recover_finish(p: Project, tools: dict, q: dict, intent: dict,
     candidate_ids = intent.get("candidate_ids")
     authorization_hash = intent.get("authorization_hash")
     if isinstance(candidate_ids, list) and isinstance(authorization_hash, str):
-        current = _folder_preview(p, tools, {
-            "candidate_ids": candidate_ids,
-            "target": str(target),
-            "kind": "folder",
-            "mode": "full",
-        })
+        current = _authorization(p, tools, candidate_ids, target)
         if current.get("preview_hash") != authorization_hash:
             raise ExportError("AUTHORIZATION_STALE", hint="rollback")
     else:
@@ -995,35 +1314,26 @@ def _recover_finish(p: Project, tools: dict, q: dict, intent: dict,
         for b in current.get("blocked", []):
             if b.get("candidate_id") is not None:
                 raise ExportError("AUTHORIZATION_STALE", hint="rollback")
-    if not _staged_intact(layout):
+    if any(_withdrawal_reason(p, row["candidate_id"]) is None for row in withdrawn):
+        raise ExportError("AUTHORIZATION_STALE", hint="rollback")
+    if not _staged_intact(layout, published):
         raise ExportError("STAGE_CORRUPT")
     # Publish remaining members; skip bytes already equal to intended.
-    entries = intent["entries_new"]
     items = intent.get("entries_before") or []
     by_id = {row["candidate_id"]: row for row in items}
     # Verify currently published actual bytes on partial publication. Old
     # bytes may still be live after a crash before their retirement.
+    known = _known_old(items)
     for entry in entries:
-        before = by_id.get(entry["candidate_id"], {}).get("before")
-        audio = entry["name"]
-        sidecar = mf.audio_sidecar_name(audio)
-        for src_name, old_hash in (
-            (audio, before["audio_sha256"]
-             if before and audio == before["audio_path"] else None),
-            (sidecar, before["sidecar_sha256"]
-             if before and sidecar == mf.audio_sidecar_name(before["audio_path"]) else None),
-        ):
+        for src_name in _pair(entry["name"]):
             if src_name not in expected_map:
                 raise ExportError("STAGE_CORRUPT", name=src_name)
             live = target / src_name
             if not live.exists():
                 continue
             _ensure_regular(live)
-            digest = _sha256_file(live)
-            allowed = {expected_map[src_name]["sha256"]}
-            if old_hash:
-                allowed.add(old_hash)
-            if digest not in allowed:
+            if _sha256_file(live) not in {expected_map[src_name]["sha256"],
+                                          *known.get(src_name.casefold(), ())}:
                 raise ExportError("FOREIGN_BYTES", name=src_name)
     if state == "prepared":
         p.mutate("export.managed.finish.publishing",
@@ -1034,9 +1344,9 @@ def _recover_finish(p: Project, tools: dict, q: dict, intent: dict,
     elif state not in ("publishing",):
         raise ExportError("BAD_STATE", state)
 
-    _publish_resume(staged_manifest, entries, by_id, target, layout)
+    _publish_resume(staged_manifest, entries + withdrawn, by_id, target, layout)
 
-    report = _verify_target(staged_manifest, target, lenient=False)
+    report = _verify_target(staged_manifest, target, lenient=False, names=published)
     if report["status"] != "ok":
         raise ExportError("POST_PUBLISH_CONFLICT", report=report)
 
@@ -1047,7 +1357,8 @@ def _recover_finish(p: Project, tools: dict, q: dict, intent: dict,
         ledger.transition(p, run_id, "publishing", "committed",
                           {"published_verified_at": _now(), "historical": True}, _now())
         run_full = ledger.load_intent(p, run_id)
-        ledger.commit_delivery(p, run_full, entries, _now())
+        ledger.commit_delivery(p, run_full, entries, _now(),
+                               withdrawn=[w["candidate_id"] for w in withdrawn])
         return {"committed": True, "run_id": run_id}
 
     p.mutate("export.managed.finish.commit", q["mutation_token"] + ".commit",
@@ -1055,7 +1366,8 @@ def _recover_finish(p: Project, tools: dict, q: dict, intent: dict,
     _cleanup(layout)
     return {"run_id": run_id, "kind": MANAGED_KIND,
             "target": str(intent["target_root_absolute"]), "action": "finish",
-            "recovered": True, "entries": len(entries), "status": "ok"}
+            "recovered": True, "entries": len(entries), "status": "ok",
+            "foreign": [], "not_restored": []}
 
 
 def _recover_rollback(p: Project, tools: dict, q: dict, intent: dict,
@@ -1080,121 +1392,96 @@ def _recover_rollback(p: Project, tools: dict, q: dict, intent: dict,
                                             {"reason": "explicit_rollback"}, _now()),
                           {"state": "rolling_back"})[1])
 
-    staged_manifest = mf.parse(layout["staged_manifest"].read_bytes())
-    expected = mf.expected_members(staged_manifest)
+    # From here on: put away what this run published, bring back what it moved,
+    # and leave every other file alone. Foreign files are named in the answer
+    # but never stop the rollback, otherwise the target stays blocked for good.
     entries = intent["entries_new"]
-    by_id = {row["candidate_id"]: row for row in (intent.get("entries_before") or [])}
-    manifest_path = target / mf.MANIFEST_NAME
-    manifest_backed = "old_manifest_sha256" in intent
-    old_manifest_sha = intent.get("old_manifest_sha256")
-    live_manifest_sha = None
-    if manifest_path.exists():
-        _ensure_regular(manifest_path)
-        live_manifest_sha = _sha256_file(manifest_path)
-        if live_manifest_sha != intent.get("manifest_sha256") and manifest_backed:
-            if not isinstance(old_manifest_sha, str) or live_manifest_sha != old_manifest_sha:
-                raise ExportError("FOREIGN_BYTES", name=mf.MANIFEST_NAME)
-    need_manifest_restore = (
-        manifest_backed
-        and isinstance(old_manifest_sha, str)
-        and live_manifest_sha != old_manifest_sha
-    )
-    if need_manifest_restore:
-        backup_manifest = layout.get("backup_manifest")
-        if backup_manifest is None or not backup_manifest.is_file():
-            raise ExportError("BACKUP_MISSING", name=mf.MANIFEST_NAME)
-        if _sha256_file(backup_manifest) != old_manifest_sha:
-            raise ExportError("BACKUP_DRIFT", name=mf.MANIFEST_NAME)
+    new_members = _intended_members(layout, entries)
+    work_lost = not layout["base"].exists()
+    foreign: list[str] = []
+    not_restored: list[str] = []
 
-    # Verify all current foreign/own live bytes before any change: an unknown
-    # byte (not intended and not known old) blocks rollback entirely.
-    for entry in entries:
-        name = entry["name"]
-        sidecar = mf.audio_sidecar_name(name)
-        before = by_id.get(entry["candidate_id"], {}).get("before")
-        for src_name in (name, sidecar):
-            live = target / src_name
-            if not live.exists():
-                continue
-            _ensure_regular(live)
-            digest = _sha256_file(live)
-            wanted = expected.get(src_name, {}).get("sha256")
-            old_audio = before["audio_sha256"] if before else None
-            old_side = before["sidecar_sha256"] if before else None
-            allowed = {v for v in (wanted, old_audio, old_side) if v}
-            if digest not in allowed:
-                raise ExportError("FOREIGN_BYTES", name=src_name)
-    # Restore old pairs no-replace where we moved them; new bytes moved to
-    # private retired.
-    for entry in entries:
-        name = entry["name"]
-        sidecar = mf.audio_sidecar_name(name)
-        for src_name in (name, sidecar):
-            meta = expected.get(src_name)
-            live = target / src_name
-            if live.exists() and meta is not None:
-                _ensure_regular(live)
-                if _sha256_file(live) != meta["sha256"]:
-                    continue
-                private = layout["backup_new"] / (src_name + "-" + uuid.uuid4().hex[:8])
-                _move_no_replace(live, private)
-    for entry in entries:
-        base = by_id.get(entry["candidate_id"])
-        if base is None or base["before"] is None:
+    def live_sha(name: str) -> str | None:
+        path = target / name
+        if not os.path.lexists(path):
+            return None
+        try:
+            _ensure_regular(path)
+        except ExportError:
+            return "foreign"
+        return _sha256_file(path)
+
+    retire = [name for name, sha in new_members.items() if live_sha(name) == sha]
+    restore: list[tuple[str, str, Path]] = []
+    for row in intent.get("entries_before") or []:
+        before = row.get("before")
+        if before is None:
             continue
-        before = base["before"]
-        for src_name, dir_key in (
-            (before["audio_path"], "backup_audio"),
-            (mf.audio_sidecar_name(before["audio_path"]), "backup_sidecar"),
+        audio, sidecar = _pair(before["audio_path"])
+        for name, want, backup_dir in (
+            (audio, before["audio_sha256"], layout["backup_audio"]),
+            (sidecar, before["sidecar_sha256"], layout["backup_sidecar"]),
         ):
-            want = before["audio_sha256"] if src_name == before["audio_path"] else before["sidecar_sha256"]
-            live = target / src_name
-            if live.exists():
-                _ensure_regular(live)
-                if _sha256_file(live) == want:
+            if name not in retire:
+                sha = live_sha(name)
+                if sha == want:
                     # Alter Stand wurde nie verschoben oder ist bereits
-                    # wiederhergestellt; no-replace-Restore ist nicht noetig.
+                    # wiederhergestellt.
                     continue
-                raise ExportError("TARGET_EXISTS", name=src_name)
+                if sha is not None:
+                    foreign.append(name)
+                    continue
             if before.get("state") == "missing":
-                # Der alte Baseline-Zustand dieses Paares war "fehlt"; es
-                # gibt daher nichts wiederherzustellen und auch keine Sicherung.
+                # Der alte Zustand dieses Paares war "fehlt"; es gibt nichts
+                # wiederherzustellen und auch keine Sicherung.
                 continue
-            backup = layout[dir_key] / src_name
+            backup = backup_dir / name
             if not backup.exists():
-                raise ExportError("BACKUP_MISSING", name=src_name)
-            tmp = layout["base"] / ("restore-" + src_name + "-" + uuid.uuid4().hex[:8])
-            digest = _copy(backup, tmp)
-            if digest != want:
-                with contextlib.suppress(OSError):
-                    tmp.unlink()
-                raise ExportError("BACKUP_DRIFT", name=src_name)
-            _publish_no_replace(tmp, live)
-    # Withdraw our visible manifest if it is still the one of this run, then
-    # restore the manifest that was visible before this run (if any).
-    if manifest_path.exists():
-        _ensure_regular(manifest_path)
-        current_sha = _sha256_file(manifest_path)
-        if current_sha == intent.get("manifest_sha256"):
-            retired_manifest = layout["retired"] / ("manifest-" + uuid.uuid4().hex[:16] + ".json")
-            _move_no_replace(manifest_path, retired_manifest)
-        elif manifest_backed:
-            if not isinstance(old_manifest_sha, str) or current_sha != old_manifest_sha:
-                raise ExportError("FOREIGN_BYTES", name=mf.MANIFEST_NAME)
-    if (not manifest_path.exists() and manifest_backed
-            and isinstance(old_manifest_sha, str)):
+                if before.get("state") == "partial":
+                    continue
+                if work_lost:
+                    not_restored.append(name)
+                    continue
+                raise ExportError("BACKUP_MISSING", name=name)
+            if _sha256_file(backup) != want:
+                raise ExportError("BACKUP_DRIFT", name=name)
+            restore.append((name, want, backup))
+    known = _known_old(intent.get("entries_before") or [])
+    for name in new_members:
+        sha = live_sha(name)
+        if sha is not None and name not in retire and name not in foreign \
+                and sha not in known.get(name.casefold(), ()):
+            foreign.append(name)
+
+    old_manifest_sha = intent.get("old_manifest_sha256")
+    manifest_sha = live_sha(mf.MANIFEST_NAME)
+    retire_manifest = manifest_sha is not None and manifest_sha == intent.get("manifest_sha256")
+    if isinstance(old_manifest_sha, str) and (manifest_sha is None or retire_manifest):
         backup_manifest = layout.get("backup_manifest")
-        if backup_manifest is None or not backup_manifest.is_file():
+        if backup_manifest is not None and backup_manifest.is_file():
+            if _sha256_file(backup_manifest) != old_manifest_sha:
+                raise ExportError("BACKUP_DRIFT", name=mf.MANIFEST_NAME)
+            restore.append((mf.MANIFEST_NAME, old_manifest_sha, backup_manifest))
+        elif work_lost:
+            not_restored.append(mf.MANIFEST_NAME)
+        else:
             raise ExportError("BACKUP_MISSING", name=mf.MANIFEST_NAME)
-        if _sha256_file(backup_manifest) != old_manifest_sha:
-            raise ExportError("BACKUP_DRIFT", name=mf.MANIFEST_NAME)
-        tmp_manifest = layout["base"] / ("restore-manifest-" + uuid.uuid4().hex[:8] + ".json")
-        digest = _copy(backup_manifest, tmp_manifest)
-        if digest != old_manifest_sha:
+    elif manifest_sha is not None and not retire_manifest and manifest_sha != old_manifest_sha:
+        foreign.append(mf.MANIFEST_NAME)
+    if retire_manifest:
+        retire.append(mf.MANIFEST_NAME)
+
+    layout["backup_new"].mkdir(parents=True, exist_ok=True)
+    for name in retire:
+        _move_no_replace(target / name,
+                         layout["backup_new"] / (uuid.uuid4().hex[:8] + "-" + name))
+    for name, want, backup in restore:
+        tmp = layout["base"] / ("restore-" + uuid.uuid4().hex[:16])
+        if _copy(backup, tmp) != want:
             with contextlib.suppress(OSError):
-                tmp_manifest.unlink()
-            raise ExportError("BACKUP_DRIFT", name=mf.MANIFEST_NAME)
-        _publish_no_replace(tmp_manifest, manifest_path)
+                tmp.unlink()
+            raise ExportError("BACKUP_DRIFT", name=name)
+        _publish_no_replace(tmp, target / name)
 
     def _mark() -> dict:
         ledger.transition(p, run_id, "rolling_back", "rolled_back",
@@ -1203,9 +1490,26 @@ def _recover_rollback(p: Project, tools: dict, q: dict, intent: dict,
 
     p.mutate("export.managed.rollback.done", q["mutation_token"] + ".done",
              {"run_id": run_id}, _mark)
+    _cleanup(layout)
     return {"run_id": run_id, "kind": MANAGED_KIND,
             "target": str(intent["target_root_absolute"]), "action": "rollback",
-            "recovered": True, "entries": 0, "status": "ok"}
+            "recovered": True, "entries": 0, "status": "ok",
+            "foreign": sorted(foreign), "not_restored": sorted(not_restored)}
+
+
+def _intended_members(layout: dict, entries: list[dict]) -> dict[str, str]:
+    """``{name: sha256}`` of the files an interrupted run wanted to publish."""
+    try:
+        expected = mf.expected_members(mf.parse(layout["staged_manifest"].read_bytes()))
+    except (OSError, mf.ManifestError):
+        expected = {}
+    out: dict[str, str] = {}
+    for entry in entries:
+        for name, key in zip(_pair(entry["name"]), ("audio_sha256", "sidecar_sha256")):
+            sha = entry.get(key) or expected.get(name, {}).get("sha256")
+            if sha:
+                out[name] = sha
+    return out
 
 
 def _folder_preview_from_intent(p: Project, tools: dict, intent: dict) -> dict:
@@ -1255,14 +1559,14 @@ def _folder_preview_from_intent(p: Project, tools: dict, intent: dict) -> dict:
     return current
 
 
-def _staged_intact(layout: dict) -> bool:
+def _staged_intact(layout: dict, names: set[str] | None = None) -> bool:
     try:
         raw = layout["staged_manifest"].read_bytes()
         doc = mf.parse(raw)
         mf.validate(doc)
     except (OSError, mf.ManifestError):
         return False
-    expected = mf.expected_members(doc)
+    expected = _staged_members(doc, names)
     for name, meta in expected.items():
         path = layout["staged"] / name
         try:
@@ -1276,7 +1580,8 @@ def _staged_intact(layout: dict) -> bool:
 
 def _backup_missing_check(layout: dict, intent: dict) -> None:
     changed_ids = {
-        entry["candidate_id"] for entry in (intent.get("entries_new") or [])
+        entry["candidate_id"]
+        for key in ("entries_new", "entries_withdrawn") for entry in (intent.get(key) or [])
     }
     for row in intent.get("entries_before") or []:
         if row.get("candidate_id") not in changed_ids:
@@ -1298,6 +1603,8 @@ def _backup_missing_check(layout: dict, intent: dict) -> None:
             try:
                 _ensure_regular(backup)
             except ExportError as exc:
+                if before.get("state") == "partial":
+                    continue  # was already gone; the live file is this run's
                 raise ExportError("BACKUP_MISSING", name=src_name) from exc
             want = before["audio_sha256"] if src_name == before["audio_path"] else before["sidecar_sha256"]
             if _sha256_file(backup) != want:
@@ -1333,7 +1640,7 @@ def _publish_resume(manifest_doc: dict, entries: list[dict], by_id: dict[str, di
             raise ExportError("FOREIGN_BYTES", name=src_name)
     # Publish remaining new bytes.
     for entry in entries:
-        if entry["action"] == "unchanged":
+        if entry["action"] in ("unchanged", "withdrawn"):
             continue
         for src_name in (entry["name"], mf.audio_sidecar_name(entry["name"])):
             live = target / src_name
@@ -1347,7 +1654,7 @@ def _publish_resume(manifest_doc: dict, entries: list[dict], by_id: dict[str, di
                 _ensure_regular(staged_path)
             except ExportError as exc:
                 raise ExportError("STAGE_CORRUPT") from exc
-            tmp = layout["base"] / ("resume-" + src_name + "-" + uuid.uuid4().hex[:8])
+            tmp = layout["base"] / ("resume-" + uuid.uuid4().hex[:16])
             if _copy(staged_path, tmp) != meta["sha256"]:
                 with contextlib.suppress(OSError):
                     tmp.unlink()
@@ -1388,18 +1695,16 @@ def _cleanup(layout: dict) -> None:
 # ---------------------------------------------------------------------------
 
 def status(p: Project, q: dict) -> dict:
-    """Read-only pending status for a managed target/work-root pair."""
-    args = _validate_args(p, q, need_work_root=True)
-    work_root = args["work_root"]
-    assert work_root is not None
-    token = _target_token(args["target"], work_root)
-    target_id = _target_row(p, token)
+    """Read-only pending status for a managed target."""
+    args = _validate_args(p, q, need_work_root=False)
+    target_id, _token = _resolve_target(p, args["target"])
     pending = _existing_unfinished_intent(p, target_id) if target_id is not None else None
     return {
         "kind": MANAGED_KIND,
         "pending": pending is not None,
         "run_id": pending.get("run_id") if pending else None,
         "state": pending.get("state") if pending else None,
+        "work_root_remembered": _remembered_work_root(p, target_id) is not None,
     }
 
 

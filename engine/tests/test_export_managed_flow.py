@@ -22,11 +22,13 @@ def _base(logical_path="a.wav", path_key="a.wav", stable="d" * 64):
 
 def _preview(monkeypatch, tmp_path, *, folder, baseline=None, actual=None):
     monkeypatch.setattr(em, "_validate_args", lambda *a, **k: {
-        "preview_args": {"candidate_ids": [], "mode": "full"},
+        "preview_args": {"candidate_ids": ["c1"], "mode": "full"},
         "target": tmp_path, "work_root": None})
     monkeypatch.setattr(em, "_folder_preview", lambda *a, **k: folder)
     monkeypatch.setattr(em, "_target_token", lambda *a, **k: "tok")
     monkeypatch.setattr(em, "_target_row", lambda *a, **k: "tid")
+    monkeypatch.setattr(em, "_remembered_work_root", lambda *a: None)
+    monkeypatch.setattr(em, "_withdrawal_reason", lambda *a: None)
     monkeypatch.setattr(em.ledger, "baseline_map",
                         lambda *a, **k: baseline or {})
     monkeypatch.setattr(em, "_actual_pair_state",
@@ -77,6 +79,7 @@ def _start_env(monkeypatch, tmp_path, *, current=None, ready=False,
         "logical_target_id": "lid"})
     monkeypatch.setattr(em.ledger, "schema_ready", lambda *a, **k: ready)
     monkeypatch.setattr(em, "_target_row", lambda *a, **k: target_id)
+    monkeypatch.setattr(em, "_legacy_target_row", lambda *a, **k: None)
     monkeypatch.setattr(em, "_existing_unfinished_intent",
                         lambda *a, **k: pending)
     monkeypatch.setattr(em, "_work_layout", lambda *a, **k: {

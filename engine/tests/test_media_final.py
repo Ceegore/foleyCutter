@@ -115,8 +115,7 @@ def test_ffmpeg_to_wav_process_errors(monkeypatch, tmp_path):
           "frames": 48000 * (media.LIMIT_SECONDS + 1)}, "DECODE_LIMIT"),
     ):
         target = tmp_path / (code + ".wav")
-        monkeypatch.setattr(media, "inspect_pcm",
-                            lambda *a, **k: (observed, None))
+        monkeypatch.setattr(media, "verify_pcm", lambda *a, **k: observed)
         with pytest.raises(ValueError, match=code):
             _call(tmp_path, target)
 
@@ -137,14 +136,14 @@ def _decode_env(monkeypatch, tmp_path, name, observed, observed2=None,
     monkeypatch.setattr(media, "_load_validator", lambda: object())
     monkeypatch.setattr(media, "_engine_build", lambda *a: "")
     monkeypatch.setattr(media, "_ffver", lambda *a: "")
-    monkeypatch.setattr(media, "streams", lambda *a: [])
+    monkeypatch.setattr(media, "probe", lambda *a: {"streams": [], "format": {}})
     monkeypatch.setattr(media, "_select_audio_stream", lambda *a: {
         "index": 0, "sample_rate": 48000, "channels": 1,
         "codec_name": "pcm_f32le"})
     monkeypatch.setattr(media, "provenance_p1", SimpleNamespace(
         fingerprint=lambda *a: "h", verify=lambda *a, **k: None))
-    monkeypatch.setattr(media, "inspect_pcm",
-                        lambda *a, **k: (observed2 or observed, None))
+    monkeypatch.setattr(media, "pcm_structure",
+                        lambda *a, **k: observed2 or observed)
     if strict is not None:
         monkeypatch.setattr(media, "strict_json", lambda *a: strict)
 

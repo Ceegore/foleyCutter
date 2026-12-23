@@ -41,7 +41,7 @@ def test_manifest_error_and_member_name_errors():
         (("e\u0301",), "BAD_MEMBER_NFC"), (("a\\b",), "BAD_MEMBER_SEPARATOR"),
         (("a:b",), "BAD_MEMBER_SEPARATOR"), (("/a",), "BAD_MEMBER_SEPARATOR"),
         (("a/",), "BAD_MEMBER_SEPARATOR"), (("a//b",), "BAD_MEMBER_COMPONENT"),
-        (("a" * 101,), "BAD_MEMBER_COMPONENT"), (("a.",), "BAD_MEMBER_DOT"),
+        (("a" * 201,), "BAD_MEMBER_COMPONENT"), (("a.",), "BAD_MEMBER_DOT"),
         (("a ",), "BAD_MEMBER_DOT"), (("a..b",), "BAD_MEMBER_DOTDOT"),
         (("CON.txt",), "BAD_MEMBER_RESERVED"), (("a b",), "BAD_MEMBER_CHARSET"),
     ):

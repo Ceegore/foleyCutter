@@ -19,11 +19,15 @@ import hashlib
 import json
 import math
 import re
-import struct
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
+from .cuts import _candidate_name, _strip_reserved_variant
+from .lib.contracts import preview_name, stable_sha256
+from .lib.media import _wav_layout
+from .lib.pcm_track import PcmTrack
 from .lib.waveform import peaks as _peaks
 from .store import CLOCK, Project, StoreError
 
@@ -67,6 +71,46 @@ def _sha_file(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _fold(value: Any) -> str:
+    """Suchschluessel: Unicode-casefold, NFC (macOS liefert zerlegte Umlaute)."""
+    if not isinstance(value, str):
+        return ""
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", value).casefold())
+
+
+def _file_name(artifact_path: Any) -> str:
+    return artifact_path.rsplit("/", 1)[-1] if isinstance(artifact_path, str) else ""
+
+
+def _clip_name(conn, candidate_id: str, artifact_path: Any) -> str:
+    """Name eines Clips: seine Reservierung, wie im Export.
+
+    Die Datei behaelt den Namen, unter dem sie gerendert wurde; er gilt nur
+    noch fuer Altbestand ohne Reservierung.
+    """
+    try:
+        return _candidate_name(conn, candidate_id)
+    except ValueError:
+        return _file_name(artifact_path)
+
+
+def _fold_clip_name(key: Any, variant_no: Any, artifact_path: Any) -> str:
+    """Suchschluessel desselben Namens aus Spaltenwerten.
+
+    Als SQL-Funktion darf sie selbst keine Abfrage stellen, deshalb die Teile
+    von ``cuts._candidate_name`` statt eines Aufrufs.
+    """
+    name = _file_name(artifact_path)
+    if isinstance(key, str):
+        extension = "flac" if name.lower().endswith(".flac") else "wav"
+        try:
+            name = preview_name("", _strip_reserved_variant(key, int(variant_no)),
+                                int(variant_no), extension)
+        except ValueError:
+            pass
+    return _fold(name)
 
 
 def _safe_join(root: Path, relative: str) -> Path:
@@ -116,7 +160,8 @@ def _common_dto(conn, cand_row, rev_row, track_row, artifact_row, decision_row,
         "end_frame_exclusive": rev_row["end_frame_exclusive"],
         "frames": frames,
         "rate": track_rate,
-        "name": artifact_row["relative_audio_path"].split("/")[-1] if artifact_row else "",
+        "name": _clip_name(conn, cand_row["id"],
+                           artifact_row["relative_audio_path"] if artifact_row else None),
         "decision": (decision_row["decision"] if decision_row else "unreviewed") if (decision_row is None or decision_row["decision"] != "undone") else "unreviewed",
         "warnings": warnings,
         "artifact_id": artifact_id,
@@ -143,14 +188,18 @@ def _artifact_for_revision(conn, revision_id: str):
     ).fetchone()
 
 
-def _native_track_artifact(conn, source_id: str):
+def _native_track_artifact(conn, track_id: str):
+    """Dekodierte Spur des Kandidaten.
+
+    Ueber die Track-ID, nicht ueber die Quelle: eine Datei kann mehrere
+    importierte Audiospuren haben.
+    """
     return conn.execute(
         "SELECT id, relative_audio_path FROM artifact "
         "WHERE owner_type='track' AND artifact_role='pcm_master' AND state='published' "
-        "AND owner_id IN (SELECT id FROM track WHERE source_id=?) "
-        "AND relative_audio_path IS NOT NULL "
+        "AND owner_id=? AND relative_audio_path IS NOT NULL "
         "ORDER BY created_at ASC LIMIT 1",
-        (source_id,),
+        (track_id,),
     ).fetchone()
 
 
@@ -178,6 +227,17 @@ def _qc_warnings(conn, revision_id: str, artifact_id: Optional[str]) -> list[str
     return [r["code"] for r in rows]
 
 
+def _recipe(conn, revision_id: str) -> Optional[dict]:
+    """Gespeichertes Render-Rezept einer Revision; ``None`` wenn unlesbar."""
+    row = conn.execute(
+        "SELECT recipe_json FROM revision WHERE id=?", (revision_id,)).fetchone()
+    try:
+        recipe = json.loads(row["recipe_json"]) if row is not None else None
+    except (TypeError, ValueError):
+        return None
+    return recipe if isinstance(recipe, dict) else None
+
+
 def _build_dto(conn, cand_row, rev_row) -> dict:
     track_row = conn.execute(
         "SELECT id, source_id, sample_rate, frame_count FROM track WHERE id=?",
@@ -188,12 +248,16 @@ def _build_dto(conn, cand_row, rev_row) -> dict:
     artifact_row = _artifact_for_revision(conn, rev_row["id"])
     decision_row = _decision(conn, cand_row["id"], rev_row["id"])
     warnings = _qc_warnings(conn, rev_row["id"], artifact_row["id"] if artifact_row else None)
-    native = _native_track_artifact(conn, track_row["source_id"])
+    native = _native_track_artifact(conn, track_row["id"])
     native_id = native["id"] if native else None
     rate = int(track_row["sample_rate"])
     frames = int(track_row["frame_count"])
-    return _common_dto(conn, cand_row, rev_row, track_row, artifact_row,
-                       decision_row, warnings, native_id, rate, frames)
+    dto = _common_dto(conn, cand_row, rev_row, track_row, artifact_row,
+                      decision_row, warnings, native_id, rate, frames)
+    recipe = _recipe(conn, rev_row["id"])
+    if recipe is not None:
+        dto["recipe"] = recipe
+    return dto
 
 
 # ---------------------------------------------------------------------------
@@ -219,7 +283,7 @@ def _list(conn, q: Mapping[str, Any]) -> dict:
     if search is not None:
         if not isinstance(search, str) or len(search.encode("utf-8")) > _SEARCH_LIMIT:
             raise ValueError("BAD_SEARCH")
-        search_lc = search.lower()
+        search_key = _fold(search)
     warnings_filter = q.get("warnings")
     if warnings_filter is not None and not isinstance(warnings_filter, bool):
         raise ValueError("BAD_WARNINGS")
@@ -247,8 +311,16 @@ def _list(conn, q: Mapping[str, Any]) -> dict:
         clauses.append("c.assignment_id=?")
         args.append(assignment_id)
     if batch_id is not None:
+        # Nur Clips, die DIESER Stapel ergeben hat (wie ``batch.status``: aus
+        # den Job-Checkpoints, einschliesslich wiederverwendeter Clips), nicht
+        # alle Clips derselben Quellen.
         clauses.append(
-            "c.assignment_id IN (SELECT assignment_id FROM batch_item WHERE batch_id=?)"
+            "c.id IN (SELECT CASE WHEN e.type='object' "
+            "THEN json_extract(e.value,'$.candidate_id') END "
+            "FROM batch_item bi JOIN job j ON j.batch_item_id=bi.id, "
+            "json_each(CASE WHEN json_valid(j.checkpoint_json) "
+            "THEN j.checkpoint_json ELSE '{}' END, '$.rendered') e "
+            "WHERE bi.batch_id=?)"
         )
         args.append(batch_id)
     if decision is not None:
@@ -264,17 +336,21 @@ def _list(conn, q: Mapping[str, Any]) -> dict:
         # Kandidatennamen (Artefaktpfad) werden die Quellenangaben und ein
         # etwaiger Quellen-Alias durchsucht.
         clauses.append(
-            "(INSTR(LOWER(COALESCE((SELECT a.relative_audio_path FROM artifact a "
+            "(INSTR(foley_fold_clip((SELECT nr.canonical_name_key FROM name_reservation nr "
+            "WHERE nr.candidate_id=c.id LIMIT 1), c.variant_no, (SELECT a.relative_audio_path FROM artifact a "
             "WHERE a.owner_type='revision' AND a.owner_id=c.current_revision_id "
             "AND a.artifact_role='pcm_master' AND a.state='published' "
-            "ORDER BY a.created_at DESC LIMIT 1), '')), ?) > 0 OR EXISTS ("
+            "ORDER BY a.created_at DESC LIMIT 1)), ?) > 0 OR EXISTS ("
             "SELECT 1 FROM assignment sasg JOIN source ss ON ss.id=sasg.source_id "
             "LEFT JOIN source_alias sal ON sal.id=sasg.source_alias_id "
             "WHERE sasg.id=c.assignment_id AND ("
-            "INSTR(LOWER(ss.original_basename), ?) > 0 OR "
-            "INSTR(LOWER(COALESCE(sal.observed_basename, '')), ?) > 0)))"
+            "INSTR(foley_fold(ss.original_basename), ?) > 0 OR "
+            "INSTR(foley_fold(COALESCE(sal.observed_basename, '')), ?) > 0)))"
         )
-        args.extend([search_lc, search_lc, search_lc])
+        args.extend([search_key, search_key, search_key])
+        # SQLites LOWER kennt nur ASCII ("Über" != "über").
+        conn.create_function("foley_fold", 1, _fold, deterministic=True)
+        conn.create_function("foley_fold_clip", 3, _fold_clip_name, deterministic=True)
     if warnings_filter is not None:
         clauses.append("has_warnings=" + ("1" if warnings_filter else "0"))
     if clauses:
@@ -303,7 +379,13 @@ def _list(conn, q: Mapping[str, Any]) -> dict:
         tuple(args),
     ).fetchone()[0])
     rows = conn.execute(
-        base_sql + " ORDER BY c.assignment_id, c.variant_no, c.id LIMIT ? OFFSET ?",
+        # Reihenfolge der Aufnahme: Quellen wie importiert, darin nach Position.
+        "SELECT s.* FROM (" + base_sql + ") s "
+        "LEFT JOIN assignment oa ON oa.id=s.assignment_id "
+        "LEFT JOIN source os ON os.id=oa.source_id "
+        "LEFT JOIN revision ore ON ore.id=s.current_revision_id "
+        "ORDER BY os.import_order, oa.order_index, s.assignment_id, "
+        "ore.start_frame, ore.end_frame_exclusive, s.variant_no, s.id LIMIT ? OFFSET ?",
         (*args, limit, offset),
     ).fetchall()
 
@@ -391,7 +473,7 @@ def _media_info(p: Project, artifact_id: str) -> dict:
     path = _safe_join(p.root, info["relative_audio_path"])
     if not path.is_file():
         raise ValueError("ARTIFACT_MISSING")
-    observed = _sha_file(path)
+    observed = stable_sha256(path)
     if observed != info["audio_hash"]:
         raise ValueError("ARTIFACT_HASH_MISMATCH")
     return {
@@ -462,85 +544,32 @@ def _strict_int(value: Any, code: str, *, minimum: int = 0) -> int:
     return value
 
 
+def _open_pcm(path: Path, start: int, end: int, expected_rate: int,
+              expected_channels: int) -> PcmTrack:
+    """Oeffnet ein Projekt-WAV und prueft Layout und Bereich."""
+    track = PcmTrack(path)
+    if track.channels != expected_channels or track.rate != expected_rate:
+        raise ValueError("LAYOUT_MISMATCH")
+    if end > track.frames:
+        layout = _wav_layout(path)
+        # Header verspricht mehr, als die Datei enthaelt: abgeschnitten.
+        raise ValueError("SIZE_MISMATCH" if layout and layout["truncated"] else "BOUNDS")
+    return track
+
+
 def _read_pcm_view(path: Path, start: int, end: int, expected_rate: int,
-                  expected_channels: int) -> Any:
-    """Liest nur den angefragten Frame-Bereich aus dem WAV; kanalgetrennt.
+                   expected_channels: int) -> Any:
+    """Liest nur den angefragten Frame-Bereich als ``float64`` (frames, channels).
 
-    Unterstuetzt nur PCM (16/24/32 int, float32/64) im RIFF/RF64-Container
-    mit fest vorgegebenem Layout aus dem Sidecar. Ergebnisse sind
-    ``float64`` mit Shape (frames, channels).
+    PCM 16/24/32 und Float 32/64 im RIFF/RF64-Container, auch als
+    WAVE_FORMAT_EXTENSIBLE (so schreibt FFmpeg alles ueber 48 kHz).
     """
-    import numpy as np
+    return _open_pcm(path, start, end, expected_rate, expected_channels).read(start, end)
 
-    with path.open("rb") as fh:
-        header = fh.read(64)
-        if header[:4] not in (b"RIFF", b"RF64") or header[8:12] != b"WAVE":
-            raise ValueError("NOT_PCM_WAV")
-        # Linear scan der chunks (klein).
-        pos = 12
-        fmt = None
-        data_off = None
-        data_len = None
-        while True:
-            fh.seek(pos)
-            hdr = fh.read(8)
-            if len(hdr) < 8:
-                break
-            cid = hdr[:4]
-            size = int.from_bytes(hdr[4:8], "little")
-            if cid == b"fmt ":
-                raw = fh.read(size)
-                if len(raw) < 16:
-                    raise ValueError("BAD_FMT")
-                audio_format, channels, rate = struct.unpack("<HHI", raw[:8])
-                bits = struct.unpack("<H", raw[14:16])[0]
-                fmt = (audio_format, channels, rate, bits)
-            elif cid == b"data":
-                data_off = pos + 8
-                if size == 0xFFFFFFFF:
-                    # RF64: ds64-Chunk enthaelt echte Groesse; hier defensiv
-                    # gesamte Datei ab data_off.
-                    data_len = path.stat().st_size - data_off
-                else:
-                    data_len = size
-                break
-            pos += 8 + size + (size & 1)
-        if fmt is None or data_off is None or data_len is None:
-            raise ValueError("WAV_STRUCTURE")
-        af, channels, rate, bits = fmt
-        if channels != expected_channels or rate != expected_rate:
-            raise ValueError("LAYOUT_MISMATCH")
-        if af == 1 and bits == 16:
-            dtype, width = "<i2", 2
-        elif af == 1 and bits == 24:
-            dtype, width = "<i4", 3
-        elif af == 1 and bits == 32:
-            dtype, width = "<i4", 4
-        elif af == 3 and bits == 32:
-            dtype, width = "<f4", 4
-        elif af == 3 and bits == 64:
-            dtype, width = "<f8", 8
-        else:
-            raise ValueError("UNSUPPORTED_PCM")
-        frame_bytes = width * channels
-        byte_start = start * frame_bytes
-        byte_end = end * frame_bytes
-        if byte_end > data_len:
-            raise ValueError("BOUNDS")
-        fh.seek(data_off + byte_start)
-        raw = fh.read(byte_end - byte_start)
-    if len(raw) != byte_end - byte_start:
-        raise ValueError("SIZE_MISMATCH")
-    if dtype == "<i4" and width == 3:
-        x = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int32)
-        v = (x[:, 0] | (x[:, 1] << 8) | (x[:, 2] << 16))
-        v = np.where(v >= 0x800000, v - 0x1000000, v).astype(np.float64) / 8388608.0
-        return v.reshape(-1, channels)
-    arr = np.frombuffer(raw, dtype=dtype).astype(np.float64)
-    if af == 1:
-        scale = float(1 << (bits - 1)) if bits < 32 else float(1 << 31)
-        arr = arr / scale
-    return arr.reshape(-1, channels)
+
+def _plot_level(value: float) -> float:
+    """Float-Quellen duerfen ueber 0 dBFS liegen; der Vertrag endet bei +/-2."""
+    return max(-2.0, min(2.0, float(value)))
 
 
 def _media_peaks(p: Project, q: Mapping[str, Any]) -> dict:
@@ -548,7 +577,7 @@ def _media_peaks(p: Project, q: Mapping[str, Any]) -> dict:
     path = _safe_join(p.root, info["relative_audio_path"])
     if not path.is_file():
         raise ValueError("ARTIFACT_MISSING")
-    if _sha_file(path) != info["audio_hash"]:
+    if stable_sha256(path) != info["audio_hash"]:
         raise ValueError("ARTIFACT_HASH_MISMATCH")
     start = _int(q.get("start_frame"), "BAD_START")
     end = _int(q.get("end_frame_exclusive"), "BAD_END")
@@ -575,23 +604,22 @@ def _media_peaks(p: Project, q: Mapping[str, Any]) -> dict:
     if end > frames:
         raise ValueError("BAD_BOUNDS")
 
-    audio = _read_pcm_view(path, start, end, rate, channels)
-    out = _peaks(audio, 0, int(audio.shape[0]), bins)
-    # Peak-DTOs auf volle Track-Achse verschieben.
+    track = _open_pcm(path, start, end, rate, channels)
+    # Blockweise direkt aus der Datei; Positionen liegen auf der Track-Achse.
+    out = _peaks(track, start, end, bins)
     min_vals: list[float] = []
     max_vals: list[float] = []
     starts: list[int] = []
     ends: list[int] = []
     for b in out:
-        base = start
-        starts.append(base + int(b["start_frame"]))
-        ends.append(base + int(b["end_frame_exclusive"]))
+        starts.append(int(b["start_frame"]))
+        ends.append(int(b["end_frame_exclusive"]))
         # Downmix fuer Plot-Repraesentation nur als Aggregat; Rohkanal bleibt
         # in min/max je Bin ueber *_by_channel.
         mn = b["min"]
         mx = b["max"]
-        min_vals.append(min(mn) if isinstance(mn, list) else float(mn))
-        max_vals.append(max(mx) if isinstance(mx, list) else float(mx))
+        min_vals.append(_plot_level(min(mn)))
+        max_vals.append(_plot_level(max(mx)))
     return {
         "artifact_id": info["id"],
         "start_frame": start,

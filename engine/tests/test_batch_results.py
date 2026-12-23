@@ -94,10 +94,19 @@ def test_fail_and_free_worker_lease_and_retry(monkeypatch):
     monkeypatch.setattr(batch, "_find_worker_by_task", lambda *a: None)
     monkeypatch.setattr(batch._recovery, "publish_lease_check",
                         lambda *a, **k: {"valid": True})
-    p.db = _DB([{"attempt_no": 1}])
+    # First transient failure of an item in this run: queued again.
+    p.db = _DB([])
     batch._fail_and_free(p, _job(), "WORKER_TIMEOUT", kind="transient")
     assert any("next_retry_at" in sql for sql in p.db.sql)
-    p.db = _DB([{"attempt_no": 1}])
+    assert rt.auto_retries == {_job().batch_item_id: 1}
+    # Second failure of the same item in the same run: final.
+    p.db = _DB([])
+    batch._fail_and_free(p, _job(), "WORKER_TIMEOUT", kind="transient")
+    assert not any("next_retry_at" in sql for sql in p.db.sql)
+    assert rt.auto_retries == {}
+    # After the user asked for a retry the counter starts again, however many
+    # attempts the job has had in its lifetime (attempt_no is not consulted).
+    p.db = _DB([{"attempt_no": 7}])
     batch._fail_and_free(p, _job(), "MEMORY", kind="oom")
     assert any("next_retry_at" in sql for sql in p.db.sql)
 

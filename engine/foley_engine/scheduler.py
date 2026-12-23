@@ -49,6 +49,19 @@ BLAS_THREADS = "1"
 FFMPEG_THREADS = "1"
 
 
+# Anteil des tatsaechlich freien Speichers, den ein einzelner Job belegen
+# darf, wenn sonst nichts von uns laeuft (siehe ``_ram_decision``).
+SOLO_RAM_FRACTION = 0.75
+# Proxy-Rate/Hop/Fenster der Analyse (lib.segment); nur fuer die Schaetzung.
+_PROXY_RATE = 24000
+_FEATURE_HOP = 240
+_FEATURE_WINDOW = 1024
+_FEATURE_BLOCK_FRAMES = 4096             # features() arbeitet blockweise
+_ENVELOPE_BLOCK_SECONDS = 30             # Blocklaenge der Pegelkurve (lib.segment)
+ANALYSIS_BASELINE = 160 * MiB            # Interpreter + numpy + scipy im Worker
+RENDER_BASELINE = 96 * MiB
+
+
 @dataclass(frozen=True)
 class Admission:
     """Ergebnis einer Zulassungsentscheidung.
@@ -56,11 +69,20 @@ class Admission:
     ``ok`` False enthaelt einen stabilen ``code``; der Aufrufer soll den Job
     mit ``retry_at`` (optional) zurueckstellen oder als Fehler markieren,
     nicht dauerhaft queuen.
+
+    ``wait`` sagt dem Aufrufer, ob Warten ueberhaupt helfen kann:
+
+    * ``"busy"``    - eigene Jobs halten die Ressource; sie wird wieder frei.
+    * ``"starved"`` - nichts Eigenes laeuft, dem Rechner fehlt gerade
+      Speicher/Platz. Nur begrenzt warten, dann ehrlich fehlschlagen.
+    * ``"never"``   - passt auch auf einem leeren System nicht ins Budget.
+      Sofort fehlschlagen.
     """
     ok: bool
     code: str = ""
     retry_after_seconds: int = 0
     detail: str = ""
+    wait: str = ""
 
 
 @dataclass
@@ -165,23 +187,29 @@ def _same_volume(a: str, b: str) -> bool:
 
 
 def estimate_analysis_ram(frame_count: int, rate: int, channels: int) -> int:
-    """Konservative RAM-Schaetzung fuer einen Analyse-Lauf.
+    """RAM-Schaetzung fuer einen Analyse-Lauf, am tatsaechlichen Verbrauch.
 
-    Formel: PCM-Bytes (frames*channels*4) + STFT-Matrix (frame_size * frames*
-    channels * 8) + Reserve. ``frame_size`` entspricht dem groessten
-    bekannten Fenster (1024) plus Hamming/Abs-Faktor.
+    Der Worker liest den dekodierten Track blockweise direkt aus der Datei
+    (``PcmTrack``) und haelt davon nur die Pegelkurve. Der Bedarf waechst mit
+    der Laenge der Quelle daher nur noch um einige Byte je 10 ms. Die fruehere
+    Formel rechnete eine STFT pro Sample (``proxy_frames*1024*8``),
+    ueberschaetzte den Bedarf rund 240-fach und liess jede Stereoquelle ueber
+    ~5 s nie zu.
     """
     if frame_count <= 0 or rate <= 0 or channels <= 0:
         return 64 * MiB
-    pcm = frame_count * channels * 4
-    # Proxy-Resample: 24 kHz-Zwischenarray; STFT ueber Proxy mit Fenster 1024.
-    proxy_frames = max(1, int(frame_count * 24000 / max(1, rate)))
-    stft = proxy_frames * channels * 1024 * 8
-    # DSP-Buffer/Resample-Kopie.
-    dsp_buf = pcm
-    total = pcm + dsp_buf + stft
-    # Native Reserve (numpy/scipy) konservativ 3x, mind. 64 MiB.
-    return max(64 * MiB, int(total * 3))
+    # Ein Block der Huellkurve (30 s): Rohdaten, float64, gefilterte Kopie,
+    # Quadrat und die laufende Summe.
+    block = min(frame_count, rate * _ENVELOPE_BLOCK_SECONDS)
+    stream = block * channels * (4 + 8 * 5)
+    # Pro 10-ms-Hop einige float64-Werte (Energie je Kanal, Pegel, Rauschboden).
+    hops = frame_count * 100 // rate + 1
+    curves = hops * (channels + 6) * 8
+    # Das Profil "texture" wandelt abschnittsweise bis zu ANALYSIS_MAX_SECONDS
+    # nach float64 und haelt je Fenster ein Kurzspektrum.
+    texture = min(frame_count, rate * ANALYSIS_MAX_SECONDS) * channels * 8 * 2
+    total = stream + curves + texture + ANALYSIS_BASELINE
+    return max(64 * MiB, int(total * 1.25))
 
 
 def estimate_analysis_disk(frame_count: int, channels: int) -> int:
@@ -191,9 +219,17 @@ def estimate_analysis_disk(frame_count: int, channels: int) -> int:
 
 
 def estimate_render_ram(frame_count: int, channels: int, rate: int) -> int:
-    # Render liest PCM-Slice und schreibt eine Kopie; 3x PCM + 64 MiB Reserve.
-    pcm = frame_count * channels * 4
-    return max(64 * MiB, 3 * pcm + 64 * MiB)
+    """RAM fuer einen Render; ``frame_count`` ist die Laenge des *Schnitts*.
+
+    Der Render liest nur den Schnitt (float64), resampelt ggf. auf 48 kHz,
+    quantisiert (int32), haelt die PCM-Bytes und dekodiert die Ausgabe zur
+    Gegenprobe einmal zurueck.
+    """
+    if frame_count <= 0 or channels <= 0 or rate <= 0:
+        return 64 * MiB
+    up = max(1.0, 48000.0 / rate)
+    per_frame = 8 + up * (8 + 8 + 4 + 4 + 4)
+    return max(64 * MiB, int(frame_count * channels * per_frame) + RENDER_BASELINE)
 
 
 def estimate_render_disk(rate: int, channels: int, seconds: float) -> int:
@@ -250,24 +286,59 @@ def disk_minimum() -> int:
     return max(base, max(DISK_MIN_ABS, DISK_NEXT_STAGE_ESTIMATE + DISK_SAFETY))
 
 
+def _ram_decision(ram_bytes: int) -> Optional[Admission]:
+    """``None`` = RAM zugelassen, sonst die begruendete Ablehnung.
+
+    Drei Faelle, damit kein Job mehr still in der Warteschlange verhungert:
+
+    * Der Job passt nicht einmal ins feste Budget -> ``wait="never"``.
+    * Eigene Jobs belegen das Budget -> ``wait="busy"`` (wird wieder frei).
+    * Nichts Eigenes laeuft, aber die Komfortreserve fehlt: der Job laeuft
+      allein, solange der Rechner den Speicher wirklich hat
+      (``SOLO_RAM_FRACTION`` des freien RAM). Andernfalls ``RAM_LOW`` mit
+      ``wait="starved"``.
+    """
+    reserved = _reserved_ram()
+    ceiling = _effective_ram_ceiling()
+    if reserved + ram_bytes <= ceiling:
+        return None
+    detail = f"{reserved}+{ram_bytes}>{ceiling}"
+    if ram_bytes > _STATE.ram_ceiling:
+        return Admission(False, "RAM_BUDGET_EXCEEDED", detail=detail, wait="never")
+    if _STATE.reservations:
+        return Admission(False, "RAM_BUDGET_EXCEEDED", detail=detail, wait="busy")
+    avail = _available_ram_bytes()
+    if avail is None or ram_bytes <= int(avail * SOLO_RAM_FRACTION):
+        return None
+    return Admission(False, "RAM_LOW", retry_after_seconds=5,
+                     detail=f"{ram_bytes}>{int(avail * SOLO_RAM_FRACTION)}",
+                     wait="starved")
+
+
+def _disk_decision(volume: Path, disk_bytes: int) -> tuple[Optional[Admission], int]:
+    need = max(disk_minimum(), disk_bytes)
+    free = _free_with_reservations(volume)
+    if free is None:
+        return Admission(False, "DISK_UNKNOWN", wait="starved"), need
+    if free < need:
+        held = any(_same_volume(r.volume, str(volume)) for r in _STATE.reservations)
+        return Admission(False, "DISK_LOW", retry_after_seconds=30,
+                         detail=f"{free}<{need}",
+                         wait="busy" if held else "starved"), need
+    return None, need
+
+
 def admit_analysis(volume: Path, *, ram_bytes: int, disk_bytes: int,
                    kind: str = "analysis") -> Admission:
     with _STATE.lock:
         if _STATE.active_cpu >= CPU_WORKERS_INITIAL:
-            return Admission(False, "CPU_BUSY")
-        ceiling = _effective_ram_ceiling()
-        if _reserved_ram() + ram_bytes > ceiling:
-            # Kein dauerhaftes Queuen: kleinere Einheit (OOM-Retry) oder Fehler.
-            return Admission(False, "RAM_BUDGET_EXCEEDED",
-                             retry_after_seconds=0,
-                             detail=f"{_reserved_ram()}+{ram_bytes}>{ceiling}")
-        free = _free_with_reservations(volume)
-        if free is None:
-            return Admission(False, "DISK_UNKNOWN")
-        need = max(disk_minimum(), disk_bytes)
-        if free < need:
-            return Admission(False, "DISK_LOW", retry_after_seconds=30,
-                             detail=f"{free}<{need}")
+            return Admission(False, "CPU_BUSY", wait="busy")
+        refused = _ram_decision(ram_bytes)
+        if refused is not None:
+            return refused
+        refused, need = _disk_decision(volume, disk_bytes)
+        if refused is not None:
+            return refused
         _STATE.active_cpu += 1
         _STATE.reservations.append(Reservation(
             ram_bytes=ram_bytes, disk_bytes=need, volume=str(volume), kind=kind))
@@ -277,19 +348,16 @@ def admit_analysis(volume: Path, *, ram_bytes: int, disk_bytes: int,
 def admit_render(volume: Path, *, ram_bytes: int, disk_bytes: int) -> Admission:
     with _STATE.lock:
         if _STATE.active_cpu >= CPU_WORKERS_INITIAL:
-            return Admission(False, "CPU_BUSY")
+            return Admission(False, "CPU_BUSY", wait="busy")
         if _STATE.active_ml >= ML_WORKERS and ram_bytes > _effective_ram_ceiling() // 2:
             # ML nicht parallel zu grossen CPU-Jobs.
-            return Admission(False, "ML_BUSY")
-        ceiling = _effective_ram_ceiling()
-        if _reserved_ram() + ram_bytes > ceiling:
-            return Admission(False, "RAM_BUDGET_EXCEEDED")
-        free = _free_with_reservations(volume)
-        if free is None:
-            return Admission(False, "DISK_UNKNOWN")
-        need = max(disk_minimum(), disk_bytes)
-        if free < need:
-            return Admission(False, "DISK_LOW", retry_after_seconds=30)
+            return Admission(False, "ML_BUSY", wait="busy")
+        refused = _ram_decision(ram_bytes)
+        if refused is not None:
+            return refused
+        refused, need = _disk_decision(volume, disk_bytes)
+        if refused is not None:
+            return refused
         _STATE.active_cpu += 1
         _STATE.reservations.append(Reservation(
             ram_bytes=ram_bytes, disk_bytes=need, volume=str(volume), kind="render"))

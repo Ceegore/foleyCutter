@@ -33,7 +33,8 @@ import sqlite3
 from typing import Any
 
 SCHEMA_VERSION = 2
-PAYLOAD_LIMIT = 8 * 1024 * 1024
+# About 2 KiB per clip; room for the largest selection the contract accepts.
+PAYLOAD_LIMIT = 64 * 1024 * 1024
 STATES = ("preparing", "prepared", "publishing", "rolling_back",
           "rolled_back", "committed", "abandoned")
 
@@ -336,39 +337,43 @@ def baseline_map(p, target_id: str) -> dict[str, dict]:
     } for row in rows}
 
 
-def commit_delivery(p, run: dict, entries: list[dict], now: str) -> None:
+def commit_delivery(p, run: dict, entries: list[dict], now: str,
+                    *, withdrawn: tuple[str, ...] | list[str] = ()) -> None:
     """Record a verified delivery as the current baseline for its target.
 
     Must be called inside ``p.mutate`` after actual file verification and
     no-overwrite publication; the caller has already validated the payload.
     ``run`` may already carry ``state='committed'``; only the payload fields
     are used to satisfy the ``delivery_baseline.run_id`` foreign key.
+
+    ``withdrawn`` names candidates whose files this run retired from the
+    target. They leave the baseline. Everything else that is not part of the
+    run stays: it is still in the target.
     """
     target_id = run["target_id"]
-    logical_target_id = run["logical_target_id"]
     # One logical_target_id may back several kinds; baseline is keyed by
     # target_id (which already encodes kind + canonical root) and thus per
     # kind. A folder write never adopts a zip run, and vice versa.
-    kept = {e["candidate_id"] for e in entries}
+    for candidate_id in withdrawn:
+        p.db.execute(
+            "DELETE FROM delivery_baseline WHERE target_id=? AND candidate_id=?",
+            (target_id, candidate_id))
+    # Release every old path first: two clips may have swapped names, or a new
+    # clip may take the name another one had before.
+    for entry in entries:
+        p.db.execute(
+            "DELETE FROM delivery_baseline WHERE target_id=? AND (candidate_id=? OR path_key=?)",
+            (target_id, entry["candidate_id"], entry["name"].casefold()))
     for entry in entries:
         p.db.execute(
             "INSERT INTO delivery_baseline(target_id,candidate_id,run_id,logical_path,"
             "path_key,format_hash,stable_fingerprint,audio_sha256,sidecar_sha256,committed_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(target_id,candidate_id) DO UPDATE SET "
-            "run_id=excluded.run_id,logical_path=excluded.logical_path,"
-            "path_key=excluded.path_key,format_hash=excluded.format_hash,"
-            "stable_fingerprint=excluded.stable_fingerprint,"
-            "audio_sha256=excluded.audio_sha256,sidecar_sha256=excluded.sidecar_sha256,"
-            "committed_at=excluded.committed_at",
+            "VALUES(?,?,?,?,?,?,?,?,?,?)",
             (target_id, entry["candidate_id"], run["run_id"], entry["name"],
              entry["name"].casefold(), entry["format_hash"],
              entry["stable_fingerprint"], entry["audio_sha256"],
              entry["sidecar_sha256"], now),
         )
-    # Candidate rows no longer selected in a full-scope run but present in
-    # the current baseline stay as historical facts; no implicit removal.
-    del kept
 
 
 def commit_historical(p, run: dict, entries: list[dict], now: str) -> None:

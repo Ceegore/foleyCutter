@@ -12,6 +12,7 @@ CONTRACT_ID = "foley-rpc/1"
 SCHEMA_VERSION = 1
 
 FEATURES = (
+    "ui.language",
     "doctor",
     "project.create",
     "project.open",

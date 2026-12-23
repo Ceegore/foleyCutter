@@ -19,7 +19,8 @@
       "$id": "foley.rpc/request.parse:result",
       "type": "object",
       "additionalProperties": false,
-      "required": ["source", "catalog_hash", "rows", "warnings"],
+      "required": ["source", "catalog_hash", "rows", "warnings", "issues",
+                   "issues_total", "skipped"],
       "properties": {
         "source": {"type": "string", "enum": ["json", "txt"]},
         "catalog_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
@@ -35,7 +36,7 @@
             "properties": {
               "external_key": {"type": "string", "minLength": 1, "maxLength": 128},
               "base_name": {"type": "string", "minLength": 1, "maxLength": 200},
-              "label": {"type": "string", "minLength": 1, "maxLength": 200},
+              "label": {"type": "string", "minLength": 1, "maxLength": 1024},
               "filename": {"type": ["string", "null"], "maxLength": 512},
               "expected_count": {"type": ["integer", "null"], "minimum": 1,
                                   "maximum": 100000},
@@ -56,7 +57,25 @@
         "warnings": {
           "type": "array", "maxItems": 2000,
           "items": {"type": "string", "minLength": 1, "maxLength": 128}
-        }
+        },
+        "issues": {
+          "type": "array", "maxItems": 500,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["severity", "code", "message", "row", "id", "line"],
+            "properties": {
+              "severity": {"type": "string", "enum": ["error", "warning", "info"]},
+              "code": {"type": "string", "minLength": 1, "maxLength": 128},
+              "message": {"type": "string", "minLength": 1, "maxLength": 600},
+              "row": {"type": ["integer", "null"], "minimum": 1},
+              "id": {"type": ["string", "null"], "maxLength": 128},
+              "line": {"type": ["integer", "null"], "minimum": 1}
+            }
+          }
+        },
+        "issues_total": {"type": "integer", "minimum": 0},
+        "skipped": {"type": "integer", "minimum": 0}
       }
     }
   },
@@ -84,7 +103,7 @@
       "$id": "foley.rpc/request.commit:result",
       "type": "object",
       "additionalProperties": false,
-      "required": ["catalog_hash", "changed"],
+      "required": ["catalog_hash", "changed", "mapping_applied"],
       "properties": {
         "catalog_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "changed": {
@@ -100,7 +119,8 @@
               "changed": {"type": "boolean"}
             }
           }
-        }
+        },
+        "mapping_applied": {"type": "integer", "minimum": 0}
       }
     }
   },
@@ -117,6 +137,8 @@
         "request_external_key": {"type": ["string", "null"], "maxLength": 128},
         "expected_state_version": {"type": "integer", "minimum": 0},
         "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "move_existing": {"type": "boolean"},
+        "move_preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "mutation_token": {"type": "string", "minLength": 1, "maxLength": 200}
       }
     },
@@ -125,10 +147,11 @@
       "$id": "foley.rpc/request.assign:result",
       "type": "object",
       "additionalProperties": false,
-      "required": ["assignment_id", "preview_hash"],
+      "required": ["assignment_id", "preview_hash", "moved"],
       "properties": {
         "assignment_id": {"type": "string", "format": "uuid"},
-        "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        "preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "moved": {"type": "integer", "minimum": 0}
       }
     }
   },
@@ -192,7 +215,16 @@
       "additionalProperties": false,
       "properties": {
         "limit": {"type": "integer", "minimum": 1, "maximum": 200},
-        "offset": {"type": "integer", "minimum": 0}
+        "offset": {"type": "integer", "minimum": 0},
+        "assign_preview": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["alias_id", "request_external_key"],
+          "properties": {
+            "alias_id": {"type": "string", "format": "uuid"},
+            "request_external_key": {"type": ["string", "null"], "maxLength": 128}
+          }
+        }
       }
     },
     "result": {
@@ -201,7 +233,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["items", "total", "limit", "offset", "mapping",
-                   "catalog_hash", "preview_hash"],
+                   "catalog_hash", "preview_hash", "assign_preview"],
       "properties": {
         "items": {
           "type": "array", "maxItems": 200,
@@ -209,13 +241,13 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["request_id", "external_key", "revision", "label",
-                         "base_name", "expected_count", "scope", "counts",
-                         "missing", "surplus"],
+                         "base_name", "expected_count", "expected_total",
+                         "scope", "counts", "missing", "surplus", "per_source"],
             "properties": {
               "request_id": {"type": "string", "format": "uuid"},
               "external_key": {"type": "string", "minLength": 1, "maxLength": 128},
               "revision": {"type": "integer", "minimum": 1},
-              "label": {"type": "string", "minLength": 1, "maxLength": 200},
+              "label": {"type": "string", "minLength": 1, "maxLength": 1024},
               "base_name": {"type": "string", "minLength": 1, "maxLength": 200},
               "expected_count": {"type": ["integer", "null"], "minimum": 1,
                                   "maximum": 100000},
@@ -235,7 +267,39 @@
                 }
               },
               "missing": {"type": ["integer", "null"], "minimum": 0},
-              "surplus": {"type": ["integer", "null"], "minimum": 0}
+              "surplus": {"type": ["integer", "null"], "minimum": 0},
+              "expected_total": {"type": ["integer", "null"], "minimum": 1},
+              "per_source": {
+                "type": "array", "maxItems": 2000,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["source_id", "basename", "assigned",
+                               "expected_count", "counts", "missing", "surplus"],
+                  "properties": {
+                    "source_id": {"type": "string", "format": "uuid"},
+                    "basename": {"type": "string", "maxLength": 512},
+                    "assigned": {"type": "boolean"},
+                    "expected_count": {"type": ["integer", "null"], "minimum": 1},
+                    "counts": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["active", "accepted", "rejected", "open",
+                                   "deferred", "export_ready"],
+                      "properties": {
+                        "active": {"type": "integer", "minimum": 0},
+                        "accepted": {"type": "integer", "minimum": 0},
+                        "rejected": {"type": "integer", "minimum": 0},
+                        "open": {"type": "integer", "minimum": 0},
+                        "deferred": {"type": "integer", "minimum": 0},
+                        "export_ready": {"type": "integer", "minimum": 0}
+                      }
+                    },
+                    "missing": {"type": ["integer", "null"], "minimum": 0},
+                    "surplus": {"type": ["integer", "null"], "minimum": 0}
+                  }
+                }
+              }
             }
           }
         },
@@ -250,7 +314,7 @@
             "required": ["alias_id", "assignment_id", "state_version",
                          "source_sha256", "basename", "rule",
                          "request_external_key", "request_id", "request_revision",
-                         "options", "status"],
+                         "options", "status", "applied", "clips"],
             "properties": {
               "alias_id": {"type": "string", "format": "uuid"},
               "assignment_id": {"type": ["string", "null"], "format": "uuid"},
@@ -265,7 +329,51 @@
               "options": {"type": "array", "maxItems": 200,
                           "items": {"type": "string", "minLength": 1, "maxLength": 128}},
               "status": {"type": "string",
-                          "enum": ["matched", "ambiguous", "unassigned"]}
+                          "enum": ["matched", "ambiguous", "unassigned"]},
+              "applied": {"type": "boolean"},
+              "clips": {
+                "type": "array", "maxItems": 2000,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["request_external_key", "count"],
+                  "properties": {
+                    "request_external_key": {"type": ["string", "null"], "maxLength": 128},
+                    "count": {"type": "integer", "minimum": 1}
+                  }
+                }
+              }
+            }
+          }
+        },
+        "assign_preview": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["alias_id", "request_external_key", "clips", "movable",
+                       "move_preview_hash"],
+          "properties": {
+            "alias_id": {"type": "string", "format": "uuid"},
+            "request_external_key": {"type": ["string", "null"], "maxLength": 128},
+            "movable": {"type": "integer", "minimum": 0},
+            "move_preview_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+            "clips": {
+              "type": "array", "maxItems": 2000,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["candidate_id", "request_external_key",
+                             "current_name", "name_if_moved", "exported_as",
+                             "locked"],
+                "properties": {
+                  "candidate_id": {"type": "string", "format": "uuid"},
+                  "request_external_key": {"type": ["string", "null"], "maxLength": 128},
+                  "current_name": {"type": "string", "minLength": 1, "maxLength": 255},
+                  "name_if_moved": {"type": "string", "minLength": 1, "maxLength": 255},
+                  "exported_as": {"type": "array", "maxItems": 20,
+                                  "items": {"type": "string", "maxLength": 512}},
+                  "locked": {"type": "boolean"}
+                }
+              }
             }
           }
         },
@@ -286,6 +394,18 @@
           "type": ["array", "null"], "maxItems": 200,
           "items": {"type": "string", "format": "uuid"}
         },
+        "renames": {
+          "type": ["array", "null"], "minItems": 1, "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["candidate_id", "base_stem"],
+            "properties": {
+              "candidate_id": {"type": "string", "format": "uuid"},
+              "base_stem": {"type": "string", "minLength": 1, "maxLength": 200}
+            }
+          }
+        },
         "limit": {"type": "integer", "minimum": 1, "maximum": 200},
         "offset": {"type": "integer", "minimum": 0}
       }
@@ -305,7 +425,9 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["candidate_id", "current_state_version", "namespace",
-                         "variant_no", "current_stem", "proposed_name", "locked"],
+                         "variant_no", "current_stem", "current_name",
+                         "proposed_name", "changed", "locked", "conflict",
+                         "exported_as", "note"],
             "properties": {
               "candidate_id": {"type": "string", "format": "uuid"},
               "current_state_version": {"type": "integer", "minimum": 0},
@@ -313,7 +435,13 @@
               "variant_no": {"type": "integer", "minimum": 1},
               "current_stem": {"type": "string", "minLength": 1, "maxLength": 200},
               "proposed_name": {"type": "string", "minLength": 1, "maxLength": 255},
-              "locked": {"type": "boolean"}
+              "locked": {"type": "boolean"},
+              "current_name": {"type": "string", "minLength": 1, "maxLength": 255},
+              "changed": {"type": "boolean"},
+              "conflict": {"type": "boolean"},
+              "exported_as": {"type": "array", "maxItems": 20,
+                              "items": {"type": "string", "maxLength": 512}},
+              "note": {"type": ["string", "null"], "maxLength": 2000}
             }
           }
         },
@@ -361,10 +489,11 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["candidate_id", "name"],
+            "required": ["candidate_id", "name", "changed"],
             "properties": {
               "candidate_id": {"type": "string", "format": "uuid"},
-              "name": {"type": "string", "minLength": 1, "maxLength": 255}
+              "name": {"type": "string", "minLength": 1, "maxLength": 255},
+              "changed": {"type": "boolean"}
             }
           }
         },

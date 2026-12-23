@@ -32,6 +32,7 @@ from .lib.contracts import (
     interval as contract_interval,
     normalize_token,
     preview_name,
+    safe_token,
     sha256_file,
     strict_json,
 )
@@ -171,18 +172,24 @@ def _candidate_name(conn: Any, candidate_id: str) -> str:
     ).fetchone()
     if stem_row is None:
         raise ValueError("NAME_RESERVATION_MISSING")
+    # Der Name eines Clips ist seine Reservierung (Stamm + ``_vNNN``) plus das
+    # Format der aktuellen Revision. Die Datei im Artefaktordner behaelt den
+    # Namen, unter dem sie gerendert wurde (er steckt im Receipt-Fingerprint);
+    # fuer Liste und Export zaehlt aber die Reservierung, damit eine spaetere
+    # Umbenennung ueberhaupt wirken kann. Ohne Umbenennung sind beide gleich.
     art = conn.execute(
         "SELECT a.relative_audio_path FROM candidate c "
         "JOIN artifact a ON a.owner_type='revision' AND a.owner_id=c.current_revision_id "
         "WHERE c.id=? AND a.state='published' AND a.artifact_role='pcm_master' LIMIT 1",
         (candidate_id,),
     ).fetchone()
+    extension = "wav"
     if art is not None and isinstance(art["relative_audio_path"], str) \
-            and art["relative_audio_path"]:
-        return Path(art["relative_audio_path"]).name
+            and art["relative_audio_path"].lower().endswith(".flac"):
+        extension = "flac"
     variant_no = int(row["variant_no"])
     stem = _strip_reserved_variant(stem_row["canonical_name_key"], variant_no)
-    return preview_name("", stem, variant_no, "wav")
+    return preview_name("", stem, variant_no, extension)
 
 
 # ---------------------------------------------------------------------------
@@ -469,7 +476,7 @@ def cut(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict[str, Any
             source=source_info,
         )
 
-        for code in rendering.render_warnings(format_receipt["trace"]):
+        for code, severity in rendering.render_qc(format_receipt["trace"]):
             conn2.execute(
                 "INSERT INTO qc_result(id, revision_id, artifact_id, stage, profile_hash, "
                 "engine_hash, severity, code, metrics_json, checked_at) "
@@ -481,7 +488,7 @@ def cut(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict[str, Any
                     "render",
                     format_receipt["trace"]["recipe_hash"],
                     canonical_hash(format_receipt["tools"]),
-                    "review",
+                    severity,
                     code,
                     _dumps({"source": "render_trace"}),
                 ),
@@ -579,8 +586,11 @@ def _default_base_name(conn: Any, assignment_id: str) -> Optional[str]:
 
     Reihenfolge: ``request.base_name`` der zugeordneten Anfrage, sonst
     ``source_alias.observed_basename`` oder ``source.original_basename``.
-    Werte werden ueber ``contracts.normalize_token`` gesaeubert (Basisname
-    ohne bekannte Medienendung). Ein ungueltiger Wert fuehrt zu ``ValueError``.
+    Werte werden ueber ``contracts.safe_token`` gesaeubert (Basisname ohne
+    bekannte Medienendung). Ein Dateiname wie ``take..2.wav`` oder ``ドア.wav``
+    ist eine gueltige Quelle und darf den Schnitt nicht scheitern lassen:
+    unsichere Zeichen werden ersetzt; bleibt nichts Verwertbares uebrig, heisst
+    der Clip ``clip_<Quell-ID>``.
     """
     row = conn.execute(
         "SELECT request_id, source_id, source_alias_id FROM assignment WHERE id=?",
@@ -594,7 +604,9 @@ def _default_base_name(conn: Any, assignment_id: str) -> Optional[str]:
             (row["request_id"],),
         ).fetchone()
         if req is not None and isinstance(req["base_name"], str) and req["base_name"].strip():
-            return normalize_token(req["base_name"])
+            named = safe_token(req["base_name"])
+            if named:
+                return named
     if row["source_alias_id"]:
         alias = conn.execute(
             "SELECT observed_basename FROM source_alias WHERE id=?",
@@ -602,15 +614,19 @@ def _default_base_name(conn: Any, assignment_id: str) -> Optional[str]:
         ).fetchone()
         if alias is not None and isinstance(alias["observed_basename"], str) \
                 and alias["observed_basename"].strip():
-            return normalize_token(alias["observed_basename"])
+            named = safe_token(alias["observed_basename"])
+            if named:
+                return named
     src = conn.execute(
         "SELECT original_basename FROM source WHERE id=?",
         (row["source_id"],),
     ).fetchone()
     if src is not None and isinstance(src["original_basename"], str) \
             and src["original_basename"].strip():
-        return normalize_token(src["original_basename"])
-    raise ValueError("BAD_BASE_NAME")
+        named = safe_token(src["original_basename"])
+        if named:
+            return named
+    return "clip_" + str(row["source_id"]).replace("-", "")[:8]
 
 
 def _namespace_for_assignment(conn: Any, assignment_id: str) -> str:

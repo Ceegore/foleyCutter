@@ -326,12 +326,31 @@ def classify_pending(p: Any) -> dict[str, Any]:
         # Batch-Items aus laufendem Batch ebenfalls interrupted markieren,
         # damit UIs nicht dauerhaft "running" zeigen. Neue Dispatch-Runden
         # requeuen sie bei Resume.
+        # Nach einem Neustart laeuft kein Worker mehr: jedes Item, das noch
+        # "running" traegt, ist unterbrochen, egal in welchem Zustand sein
+        # Stapel ist. Frueher wurden nur Items laufender Stapel zurueckgesetzt;
+        # ein pausierter Stapel behielt nach Schliessen/Absturz "running"-Items
+        # ohne Job dahinter und liess sich dann weder fortsetzen noch
+        # abbrechen noch wiederholen.
         tx.execute(
             "UPDATE batch_item SET state='interrupted', error_code='INTERRUPTED' "
             "WHERE state='running' AND batch_id IN "
-            "(SELECT id FROM batch WHERE project_id=? "
-            "AND state IN ('running','queued','pausing'))",
+            "(SELECT id FROM batch WHERE project_id=?)",
             (p.id,),
+        )
+        # Ein Abbruch, dessen Wartezeit der Absturz ueberholt hat, ist
+        # abgeschlossen: es gibt nichts mehr, worauf "cancelling" warten
+        # koennte. Ohne dies blieb der Stapel fuer immer in "cancelling".
+        tx.execute(
+            "UPDATE batch_item SET state='cancelled', error_code='CANCELLED' "
+            "WHERE state IN ('queued','running','interrupted') AND batch_id IN "
+            "(SELECT id FROM batch WHERE project_id=? AND state='cancelling')",
+            (p.id,),
+        )
+        tx.execute(
+            "UPDATE batch SET state='cancelled', finished_at=? "
+            "WHERE project_id=? AND state='cancelling'",
+            (_clock(), p.id),
         )
         # Batches, die nach einem Crash noch laufen/queued sind, auf
         # ``interrupted`` setzen, damit Resume sie neu plant statt sie als

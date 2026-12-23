@@ -180,12 +180,12 @@ class TestExportPipeline(_Base):
         contract = json.loads(
             (repo / "engine" / "contracts" / "rpc.json").read_text(encoding="utf-8"))
         schema = contract["export.preview"]["params"]
-        ids = [str(uuid.uuid4()) for _ in range(201)]
+        ids = [str(uuid.uuid4()) for _ in range(10_000)]
         payload = {"candidate_ids": ids, "target": str(self._target_dir),
                    "kind": "folder", "mode": "full"}
         validator = jsonschema.Draft202012Validator(schema)
         self.assertEqual([e.message for e in validator.iter_errors(payload)], [])
-        payload["candidate_ids"] = [str(uuid.uuid4()) for _ in range(501)]
+        payload["candidate_ids"] = [str(uuid.uuid4()) for _ in range(10_001)]
         self.assertTrue(list(validator.iter_errors(payload)))
 
     def test_recover_without_pending_intent_returns_contract_shape(self) -> None:

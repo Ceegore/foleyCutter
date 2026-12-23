@@ -94,8 +94,14 @@ def test_parse_errors_and_warnings():
         request_plan.parse(json.dumps({"schema_version": 1, "requests": "x"}).encode())
     dup = {"schema_version": 1, "requests": [{"id": "r1", "label": "X"},
                                              {"id": "r1", "label": "Y"}]}
-    with pytest.raises(ValueError, match="DUPLICATE_REQUEST_ID"):
-        request_plan.parse(json.dumps(dup).encode())
+    # Der erste Eintrag gilt, der zweite wird mit Zeile und Kennung gemeldet.
+    parsed = request_plan.parse(json.dumps(dup).encode())
+    assert [r["label"] for r in parsed["requests"]] == ["X"]
+    assert parsed["issues"] == [{"row": 2, "id": "r1", "line": None,
+                                 "severity": "error", "code": "DUPLICATE_REQUEST_ID"}]
+    with pytest.raises(ValueError, match="BAD_ID"):
+        request_plan.parse(json.dumps({
+            "schema_version": 1, "requests": [{"id": "ü", "label": "X"}]}).encode())
     result = request_plan.parse(json.dumps(valid).encode())
     assert result["requests"][0]["id"] == "r1"
     warnings = request_plan.parse(json.dumps({
@@ -111,8 +117,11 @@ def test_source_validation():
         request_plan.source({"alias_id": "a1"})
     with pytest.raises(ValueError, match="BAD_ID"):
         request_plan.source(_source(alias_id="bad id"))
-    with pytest.raises(ValueError, match="UNSAFE_NAME"):
-        request_plan.source(_source(basename="bad/name"))
+    # Beobachtete Namen werden nie wie neu anzulegende geprueft.
+    for name in ("take..2.wav", "ドア.wav", "Tür: zu?.wav", "CON"):
+        assert request_plan.source(_source(basename=name))["basename"] == name
+    with pytest.raises(ValueError, match="BAD_SOURCE"):
+        request_plan.source(_source(basename=""))
     with pytest.raises(ValueError, match="BAD_SHA"):
         request_plan.source(_source(sha256="x"))
     assert request_plan.source(_source())["alias_id"] == "a1"

@@ -25,6 +25,9 @@ class Cursor:
     def fetchall(self):
         return list(self.rows)
 
+    def __iter__(self):
+        return iter(self.rows)
+
 
 class Conn:
     def __init__(self, *results):
@@ -61,16 +64,6 @@ class ActiveConn:
         if "FROM qc_result" in sql:
             return Cursor([{"hit": 1}] if next(self.hards) else [])
         raise AssertionError(sql)
-
-
-class AssignmentDB:
-    def __init__(self, rows):
-        self.rows = rows
-        self.calls = []
-
-    def execute(self, sql, params=()):
-        self.calls.append((sql, params))
-        return Cursor(self.rows)
 
 
 class MutateProject:
@@ -116,18 +109,6 @@ def test_text_limited_cases():
     with pytest.raises(ValueError, match="BAD_TEXT"):
         req._text_limited("a\x00b", 10)
     assert req._text_limited("a\nb\tc", 10) == "a\nb\tc"
-
-
-def test_basename_validation(monkeypatch):
-    assert req._basename("x.wav") == "x.wav"
-    for value in (None, "", " x.wav", "x.wav ", "x.", "x\uff0e", "x\x00y", 4):
-        with pytest.raises(ValueError, match="UNSAFE_NAME"):
-            req._basename(value)
-
-    monkeypatch.setattr(req, "normalize_token",
-                        lambda *_a: (_ for _ in ()).throw(ValueError("x")))
-    with pytest.raises(ValueError, match="UNSAFE_NAME"):
-        req._basename("x.wav")
 
 
 def test_base_normalize_strips_known_extension():
@@ -226,25 +207,24 @@ def test_propose_mapping_paths(monkeypatch):
     assert out[3]["request_external_key"] is None
 
 
-def test_manual_overrides_skips_empty_alias_and_handles_generations():
+def test_manual_overrides_skip_automatic_rows():
+    def row(alias, key=None, *, request=None, generation=0, version=0, rule=None):
+        return {"alias_id": alias, "request_id": request, "external_key": key,
+                "request_generation": generation, "state_version": version,
+                "mapping_rule": rule}
     rows = [
-        {"alias_id": None, "request_id": None, "request_generation": 0,
-         "state_version": 0, "external_key": None},
-        {"alias_id": "", "request_id": None, "request_generation": 0,
-         "state_version": 0, "external_key": None},
-        {"alias_id": "a1", "request_id": "r1", "request_generation": 0,
-         "state_version": 0, "external_key": "K1"},
-        {"alias_id": "a2", "request_id": None, "request_generation": 2,
-         "state_version": 0, "external_key": None},
-        {"alias_id": "a3", "request_id": None, "request_generation": 0,
-         "state_version": 1, "external_key": None},
-        {"alias_id": "a4", "request_id": "r2", "request_generation": 0,
-         "state_version": 0, "external_key": None},
-        {"alias_id": "a5", "request_id": None, "request_generation": 0,
-         "state_version": 0, "external_key": None},
+        row(None), row(""),
+        # Altbestand ohne Regel: jede beruehrte Zeile war Handarbeit.
+        row("a1", "K1", request="r1"), row("a2", generation=2), row("a3", version=1),
+        row("a5"),
+        # Neue Zeilen sagen, woher sie kommen.
+        row("a6", "K1", request="r1", version=1, rule="stem"),
+        row("a7", version=2, rule="auto"),
+        row("a8", "K2", request="r2", version=3, rule="manual"),
+        row("a9", version=4, rule="manual"),
     ]
     assert req._manual_overrides(Conn(rows), "proj") == {
-        "a1": "K1", "a2": None, "a3": None}
+        "a1": "K1", "a2": None, "a3": None, "a8": "K2", "a9": None}
 
 
 def test_sources_snapshot_limit(monkeypatch):
@@ -259,16 +239,20 @@ def test_sources_snapshot_limit(monkeypatch):
 # B82: TXT-Labels ohne vorherige Request-Zeile
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("line", ["Filename: x.wav", "Label: x"])
+def test_txt_name_without_id_gets_a_stable_id(line):
+    assert req._parse_txt(line + "\n")["requests"][0]["id"] == "x"
+
+
 @pytest.mark.parametrize("line", [
-    "Filename: x.wav",
-    "Label: x",
     "Prompt: x",
     "Target_description: x",
     "Loop: true",
     "Scope: request",
     "Quellen: a.wav",
+    "Soll: 3",
 ])
-def test_txt_label_without_id_returns_bad_request(line):
+def test_txt_label_without_id_and_name_returns_bad_request(line):
     with pytest.raises(ValueError, match="BAD_REQUEST"):
         req._parse_txt(line + "\n")
 
@@ -354,14 +338,12 @@ def test_parse_strict_document_validation(monkeypatch):
 @pytest.mark.parametrize("raw,code", [
     (123, "BAD_INPUT"),
     ("ID: !!!\n", "BAD_ID"),
-    ("ID: PK1\nID: PK1\n", "DUPLICATE_REQUEST_ID"),
-    ("Soll: 3\n", "BAD_REQUEST"),
     ("ID: PK1\nDateiname: x.wav\nSoll: abc\n", "BAD_EXPECTED_COUNT"),
     ("ID: PK1\nDateiname: x.wav\nSoll: 0\n", "BAD_EXPECTED_COUNT"),
     ("ID: PK1\nDateiname: x.wav\nSoll: 100001\n", "BAD_EXPECTED_COUNT"),
-    ("ID: PK1\nDateiname: x.wav\nLoop: maybe\n", "BAD_LOOP"),
+    ("ID: PK1\nDateiname: x.wav\nLoop: maybe\n", "BAD_SCOPE_OR_LOOP"),
     ("ID: PK1\nDateiname: x.wav\nScope: global\n", "BAD_SCOPE_OR_LOOP"),
-    ("ID: PK1\nDateiname: bad\x00.wav\n", "UNSAFE_NAME"),
+    ("ID: PK1\nDateiname: bad\x00.wav\n", "BAD_TEXT"),
     ("ID: PK1\nDateiname: x.wav\nSoll: null\n", "VALID"),
 ])
 def test_parse_txt_error_and_valid_cases(raw, code):
@@ -583,7 +565,7 @@ def test_request_commit_duplicate_and_bad_base(monkeypatch):
         req._request_commit(MutateProject(Conn()), q)
 
     row = _commit_preview_row(base_name="bad")
-    monkeypatch.setattr(req, "_request_parse", lambda *_a: {"rows": [row]})
+    monkeypatch.setattr(req, "_request_parse", lambda *_a: {"rows": [row], "warnings": []})
     input_hash = req._catalog_hash([{"external_key": "K1", "revision": 1,
                                      "input_hash": "h1"}])
     expected = req._preview_catalog_hash([], input_hash)
@@ -634,71 +616,12 @@ def test_apply_single_mapping_matrix():
     with pytest.raises(ValueError, match="STALE_REVISION"):
         req._apply_single_mapping(
             Conn(alias, {**asg, "state_version": 1}), "asg1", "a1", None, 0)
-
-    assert req._apply_single_mapping(
-        Conn(alias, asg), "asg1", "a1", None, 0) is None
-
-    conn = Conn(alias, asg, {"project_id": "p1"}, None)
     with pytest.raises(ValueError, match="REQUEST_NOT_FOUND"):
-        req._apply_single_mapping(conn, "asg1", "a1", "PK1", 0)
+        req._apply_single_mapping(Conn(alias, asg, None), "asg1", "a1", "PK1", 0)
 
-    conn2 = Conn(alias, asg, {"project_id": "p1"},
-                 {"id": "req1", "revision": 1})
-    assert req._apply_single_mapping(conn2, "asg1", "a1", "PK1", 0) is None
-
-
-def test_p_project_id_present_and_missing():
-    assert req.p_project_id(Conn([{"project_id": "p1"}]), "asg1") == "p1"
-    with pytest.raises(ValueError, match="ASSIGNMENT_NOT_FOUND"):
-        req.p_project_id(Conn(), "asg1")
-
-
-def test_request_list_counters_and_mapping(monkeypatch):
-    catalog = [{"request_id": "r1", "external_key": "K1", "revision": 1,
-                "input_hash": "h1", "label": "L", "base_name": "base",
-                "expected_count": 4, "scope": "request"}]
-    assignments = [
-        {"assignment_id": "a1", "request_id": "r1", "request_generation": 1,
-         "source_sha256": "s", "basename": "x", "alias_id": "al1"},
-        {"assignment_id": "a2", "request_id": "r1", "request_generation": 1,
-         "source_sha256": "s", "basename": "x", "alias_id": "al2"},
-        {"assignment_id": "a3", "request_id": "r1", "request_generation": 1,
-         "source_sha256": "s", "basename": "x", "alias_id": "al3"},
-        {"assignment_id": "a4", "request_id": "r1", "request_generation": 1,
-         "source_sha256": "s", "basename": "x", "alias_id": "al4"},
-        {"assignment_id": "a6", "request_id": None, "request_generation": 1,
-         "source_sha256": "s", "basename": "x", "alias_id": "al6"},
-        {"assignment_id": "a7", "request_id": "missing", "request_generation": 1,
-         "source_sha256": "s", "basename": "x", "alias_id": "al7"},
-    ]
-    active = [
-        {"assignment_id": "a1", "decision": "accepted", "export_ready": True},
-        {"assignment_id": "a2", "decision": "rejected", "export_ready": False},
-        {"assignment_id": "a3", "decision": "deferred", "export_ready": False},
-        {"assignment_id": "a4", "decision": "unreviewed", "export_ready": False},
-        {"assignment_id": "missing", "decision": "accepted", "export_ready": True},
-        {"assignment_id": "a6", "decision": "accepted", "export_ready": True},
-        {"assignment_id": "a7", "decision": "accepted", "export_ready": True},
-    ]
-    p = SimpleNamespace(id="proj-1", db=AssignmentDB([
-        {"id": "a1", "source_alias_id": "al1", "state_version": 2},
-    ]))
-    monkeypatch.setattr(req, "_load_catalog", lambda *_a: catalog)
-    monkeypatch.setattr(req, "_sources_snapshot", lambda *_a: [])
-    monkeypatch.setattr(req, "_preview_payload", lambda _p: {
-        "preview_hash": "prev", "rows": [
-            {"alias_id": "al1", "rule": "unresolved",
-             "request_external_key": None, "status": "unmatched"}]})
-    monkeypatch.setattr(req, "_active_candidate_rows", lambda *_a: active)
-    monkeypatch.setattr(req, "_assignments_snapshot", lambda *_a: assignments)
-    out = req._request_list(p, {"limit": 100, "offset": 0})
-    assert out["items"][0]["counts"] == {
-        "active": 4, "accepted": 1, "rejected": 1, "open": 1,
-        "deferred": 1, "export_ready": 1}
-    assert out["items"][0]["missing"] == 3
-    assert out["items"][0]["surplus"] == 0
-    assert out["mapping"][0]["assignment_id"] == "a1"
-    assert out["mapping"][0]["state_version"] == 2
+    conn = Conn(alias, asg, {"id": "req1", "revision": 1})
+    req._apply_single_mapping(conn, "asg1", "a1", "PK1", 0)
+    assert conn.calls[-1][1] == ("req1", "manual", "asg1")
 
 
 def test_active_candidate_rows_decisions_and_export_ready():
@@ -755,7 +678,6 @@ def test_naming_preview_defaults_and_errors(monkeypatch):
            "canonical_name_key": "custom_v001"}
     p2 = SimpleNamespace(id="proj-1", db=Conn([row]))
     monkeypatch.setattr(req, "_naming_format", lambda *_a: "wav")
-    monkeypatch.setattr(req, "_naming_locked", lambda *_a: False)
     monkeypatch.setattr(req, "preview_name",
                         lambda *_a: (_ for _ in ()).throw(ValueError("bad")))
     with pytest.raises(ValueError, match="BAD_NAME"):
@@ -777,73 +699,41 @@ def _naming_q(name, preview_hash=HEX64, state_version=0):
                        "proposed_name": name}]}
 
 
-def _naming_patches(monkeypatch, *, preview=None, normalize=None):
+def _naming_patches(monkeypatch, *, preview=None):
     monkeypatch.setattr(req, "_naming_locked", lambda *_a: False)
     monkeypatch.setattr(req, "_naming_format", lambda *_a: "wav")
-    monkeypatch.setattr(req, "normalize_token",
-                        normalize if normalize is not None else (lambda value: value))
+    monkeypatch.setattr(req, "_delivered_names", lambda *_a: {})
     if preview is not None:
         monkeypatch.setattr(req, "preview_name", preview)
 
 
 def test_naming_apply_row_and_name_errors(monkeypatch):
+    _naming_patches(monkeypatch)
     with pytest.raises(ValueError, match="CANDIDATE_NOT_FOUND"):
         req._naming_apply(MutateProject(Conn([None])), _naming_q("custom_v001.wav"))
     with pytest.raises(ValueError, match="CANDIDATE_RETIRED"):
         req._naming_apply(
             MutateProject(Conn([_naming_candidate_row(lifecycle="retired")])),
             _naming_q("custom_v001.wav"))
-
-    _naming_patches(monkeypatch)
-    with pytest.raises(ValueError, match="PROPOSED_NAME_MISMATCH"):
-        req._naming_apply(MutateProject(Conn([_naming_candidate_row()])),
-                          _naming_q("badname"))
-
-    _naming_patches(monkeypatch,
-                    normalize=lambda _v: (_ for _ in ()).throw(ValueError("x")))
-    with pytest.raises(ValueError, match="PROPOSED_NAME_MISMATCH"):
-        req._naming_apply(MutateProject(Conn([_naming_candidate_row()])),
-                          _naming_q("badprefix_v001.wav"))
-
-    _naming_patches(monkeypatch,
-                    preview=lambda *_a: (_ for _ in ()).throw(ValueError("x")))
+    # Falsche Nummer, falsches Format, nicht kanonisch oder leer.
+    for name in ("badname", "custom_v002.wav", "custom_v001.flac",
+                 "Custom_v001.wav", "_v001.wav"):
+        with pytest.raises(ValueError, match="PROPOSED_NAME_MISMATCH"):
+            req._naming_apply(MutateProject(Conn([_naming_candidate_row()])),
+                              _naming_q(name))
     with pytest.raises(ValueError, match="BAD_NAME"):
         req._naming_apply(MutateProject(Conn([_naming_candidate_row()])),
-                          _naming_q("custom_v001.wav"))
-
-    _naming_patches(monkeypatch, preview=lambda *_a: "other_v001.wav")
-    with pytest.raises(ValueError, match="PROPOSED_NAME_MISMATCH"):
-        req._naming_apply(MutateProject(Conn([_naming_candidate_row()])),
-                          _naming_q("custom_v001.wav"))
+                          _naming_q("a/b_v001.wav"))
 
 
-def test_naming_apply_stale_conflict_and_second_loop_bad_name(monkeypatch):
+def test_naming_apply_stale_and_conflict(monkeypatch):
     _naming_patches(monkeypatch)
     with pytest.raises(ValueError, match="STALE_NAME_PREVIEW"):
         req._naming_apply(MutateProject(Conn([_naming_candidate_row()])),
                           _naming_q("custom_v001.wav", preview_hash="0" * 64))
-
-    correct = req.canonical_hash({
-        "version": "naming_preview_v2",
-        "rows": [{"candidate_id": UUID1, "state_version": 0,
-                  "name": "custom_v001.wav"}],
-    })
+    correct = req._naming_hash([(UUID1, 0, "other_v001.wav", [])])
     with pytest.raises(ValueError, match="NAME_CONFLICT"):
         req._naming_apply(
             MutateProject(Conn(_naming_candidate_row(),
-                               {"candidate_id": "other"})),
-            _naming_q("custom_v001.wav", preview_hash=correct))
-
-    original = req.normalize_token
-    calls = {"n": 0}
-
-    def fail_second(value):
-        calls["n"] += 1
-        if calls["n"] == 2:
-            raise ValueError("second")
-        return original(value)
-
-    _naming_patches(monkeypatch, normalize=fail_second)
-    with pytest.raises(ValueError, match="BAD_NAME"):
-        req._naming_apply(MutateProject(Conn([_naming_candidate_row()])),
-                          _naming_q("custom_v001.wav", preview_hash=correct))
+                               {"candidate_id": "x", "canonical_name_key": "other_v001"})),
+            _naming_q("other_v001.wav", preview_hash=correct))

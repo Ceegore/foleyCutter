@@ -5,7 +5,7 @@ import math
 import hashlib
 import numpy as np
 from . import dsp
-from .contracts import interval, canonical_hash
+from .contracts import interval, canonical_hash, MAX_CLIP_SECONDS  # noqa: F401 - re-exported
 
 VERSION = 'format-reference-v1'
 DEFAULT = dict(container='wav', bits=24, rate='48000', channels='native',
@@ -64,14 +64,25 @@ def seam(x):
 
 
 def apply(audio, rate, start, end, r):
+    """Render ``audio[start:end]``. ``audio`` is ``[frames, channels]``: a real
+    array or a lazy ``PcmTrack``. Only the cut is loaded and validated, so the
+    source may be as long as the import allows; the limit applies to the cut.
+    """
     validate(r)
     if type(rate) is not int or not 8000 <= rate <= 96000:
         raise ValueError('REFERENCE_RATE')
-    x = dsp.signal(audio)
-    if x.shape[1] not in (1,2) or len(x)>rate*30:
+    shape = getattr(audio, 'shape', None)
+    if shape is None:
+        audio = np.asarray(audio)
+        shape = audio.shape
+    if len(shape) != 2 or min(shape) < 1:
+        raise ValueError('INVALID_SIGNAL')
+    if shape[1] not in (1,2):
         raise ValueError('REFERENCE_TRACK_LIMIT')
-    interval(start,end,len(x))
-    x = x[start:end].copy()
+    interval(start,end,shape[0])
+    if end-start > rate*MAX_CLIP_SECONDS:
+        raise ValueError('CLIP_TOO_LONG')
+    x = np.array(dsp.signal(audio[start:end]), dtype=np.float64, copy=True)
     if not np.any(x):
         raise ValueError('DIGITAL_SILENCE')
     warnings = ['SEMANTIC_QUALITY_NOT_CHECKED']
@@ -102,21 +113,26 @@ def apply(audio, rate, start, end, r):
     if r['mode']=='loop':
         if len(x)<2:
             raise ValueError('LOOP_TOO_SHORT')
-        x=dsp.loop(x,r['crossfade'])
+        # Blend law follows the material: linear for a seam that joins the same
+        # waveform, power-compensated for unrelated material (most textures),
+        # so the loop does not dip in level once per repeat.
+        seam_r=dsp.seam_correlation(x,r['crossfade']) if r['crossfade'] else 1.0
+        x=dsp.loop(x,r['crossfade'],seam_r)
         ops.append({'type':'loop','crossfade_frames':r['crossfade'],
                     'input_frames':pre_loop_frames,'output_frames':len(x),
-                    'algorithm':'linear_complementary_v1'})
+                    'algorithm':'power_compensated_v1','correlation':dec(seam_r)})
         warnings.append('LOOP_SEAM_REVIEW')
     else:
         a,b=r['fade_in'],r['fade_out']
         if r['safe_pre']>len(x) or r['safe_tail']>len(x):
             raise ValueError('FADE_SAFE_REGION_BOUNDS')
-        # Never invent safe regions; controller supplies externally verified counts.
-        aa=min(a,r['safe_pre'],out_rate*2//1000)
-        bb=min(b,r['safe_tail'],out_rate*5//1000)
+        # The requested fades are applied as requested. The safe regions (frames
+        # known to hold no wanted sound) never shorten a fade; they only decide
+        # whether the fade touches the sound and therefore needs a listen.
+        aa,bb=a,b
         if len(x)<=2 or aa+bb>=len(x):
             aa=bb=0
-        if (a,b)!=(aa,bb):
+        if (a,b)!=(aa,bb) or a>r['safe_pre'] or b>r['safe_tail']:
             warnings.append('ATTACK_TAIL_RISK')
         if len(x)<=2:
             warnings.append('SHORT_CLIP_REVIEW')
@@ -128,9 +144,25 @@ def apply(audio, rate, start, end, r):
     if peak==0:
         raise ValueError('DIGITAL_SILENCE')
     gain_db=0.0
+    full_scale=(2**(r['bits']-1)-1)/2**(r['bits']-1)
     if r['peak_target_mdb'] is not None:
-        gain_db=min(12.0,r['peak_target_mdb']/1000-20*math.log10(peak))
+        wanted=r['peak_target_mdb']/1000-20*math.log10(peak)
+        gain_db=min(12.0,wanted)
+        if wanted>12.0:
+            # Target not reached: say so instead of handing over a quiet file.
+            warnings.append('GAIN_LIMITED')
         x=x*10**(gain_db/20)
+    else:
+        # Representable range is [-1, full_scale]. Resampling overshoot, DC
+        # removal or a float/lossy source above 0 dBFS can leave it; quantising
+        # would then be impossible. Attenuate just enough and report it. A
+        # source that only touches -1.0 stays bit-exact.
+        over=max(float(x.max())/full_scale,-float(x.min()))
+        if over>1:
+            gain_db=-20*math.log10(over)
+            x=x/over
+            np.clip(x,-1.0,full_scale,out=x)
+            warnings.append('OVER_RANGE_ATTENUATED')
     ops.append({'type':'gain','enabled':r['peak_target_mdb'] is not None,
                 'target_mdb':r['peak_target_mdb'],'cap_mdb':12000,'applied_db':dec(gain_db)})
     q=dsp.quantize(x,r['bits'])

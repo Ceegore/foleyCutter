@@ -129,8 +129,12 @@ def test_check_track_for_render_bounds():
         with pytest.raises(ValueError) as ctx:
             rendering._check_track_for_render(*args)
         assert ctx.value.args[0] in ("INVALID_TRACK", "INVALID_BOUNDS")
-    with pytest.raises(ValueError, match="TRACK_TOO_LONG"):
-        rendering._check_track_for_render(np.zeros((10 * 30 + 1, 1)), 10, 0, 1)
+    # The limit is the length of the cut. The track it is cut from may be long.
+    limit = rendering.MAX_CLIP_SECONDS
+    long_track = np.zeros((10 * limit * 3, 1))
+    rendering._check_track_for_render(long_track, 10, 5, 10 * limit + 5)
+    with pytest.raises(ValueError, match="CLIP_TOO_LONG"):
+        rendering._check_track_for_render(long_track, 10, 0, 10 * limit + 1)
 
 
 def test_row_to_dict_variants():
@@ -508,7 +512,7 @@ def test_verify_artifact_verify_paths(tmp_path, monkeypatch):
     audio, sidecar, row = _artifact_fixture(tmp_path)
     p = SimpleNamespace(root=tmp_path)
 
-    def known(*_a):
+    def known(*_a, **_k):
         raise ValueError("PARENT_OR_BUILD_MISMATCH")
 
     monkeypatch.setattr(render_media, "verify_render", known)
@@ -516,7 +520,7 @@ def test_verify_artifact_verify_paths(tmp_path, monkeypatch):
         _verify(monkeypatch, p, row)
     assert str(ctx.value) == "PARENT_OR_BUILD_MISMATCH"
 
-    def unknown(*_a):
+    def unknown(*_a, **_k):
         raise ValueError("irgendein_fehler")
 
     monkeypatch.setattr(render_media, "verify_render", unknown)
@@ -529,12 +533,24 @@ def test_verify_artifact_verify_paths(tmp_path, monkeypatch):
         {"recipe_replay": "pass", "audio": "pass", "output": "pass"},
     ):
         monkeypatch.setattr(render_media, "verify_render",
-                            lambda *_a, status=status: status)
+                            lambda *_a, status=status, **_k: status)
         with pytest.raises(ValueError, match="RENDER_VERIFY_FAILED"):
             _verify(monkeypatch, p, row)
 
+    # An artifact rendered by an earlier engine build stays verifiable: the
+    # caller allows it explicitly and accepts the "other_build" status.
+    seen = {}
+
+    def other_build(*_a, **k):
+        seen.update(k)
+        return {"recipe_replay": "other_build", "audio": "pass"}
+
+    monkeypatch.setattr(render_media, "verify_render", other_build)
+    assert _verify(monkeypatch, p, row)["verification"]["recipe_replay"] == "other_build"
+    assert seen == {"allow_other_build": True}
+
     monkeypatch.setattr(render_media, "verify_render",
-                        lambda *_a: {"recipe_replay": "pass", "audio": "pass"})
+                        lambda *_a, **_k: {"recipe_replay": "pass", "audio": "pass"})
     result = _verify(monkeypatch, p, row)
     assert result["artifact_id"] == row["id"]
     assert result["sha256"] == row["audio_hash"]

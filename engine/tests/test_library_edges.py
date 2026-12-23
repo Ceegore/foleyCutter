@@ -577,8 +577,27 @@ def test_list_filters_and_missing_revision(project):
                                    {"assignment_id": g["assignment"]})
     assert by_assignment["total"] == 1
     assert len(by_assignment["items"]) == 1
-    by_batch = library.handle(project, {}, "candidates.list", {"batch_id": bid})
-    assert by_batch["total"] == 1
+
+    def by_batch():
+        return library.handle(project, {}, "candidates.list", {"batch_id": bid})["total"]
+
+    # Gleiche Quelle genuegt nicht: der Stapel muss den Clip ergeben haben.
+    assert by_batch() == 0
+    item = project.db.execute(
+        "SELECT id FROM batch_item WHERE batch_id=?", (bid,)).fetchone()[0]
+    job = str(uuid.uuid4())
+    project.db.execute(
+        "INSERT INTO job(id,project_id,batch_item_id,role,stage,idempotency_key,"
+        "state,created_at) VALUES(?,?,?,?,?,?,?,?)",
+        (job, project.id, item, "analyze", "analyze", job, "succeeded", CLOCK()))
+    assert by_batch() == 0
+    cid = by_assignment["items"][0]["candidate_id"]
+    for checkpoint, total in (
+            ("kaputt", 0), ("[]", 0), ('{"rendered": 3}', 0),
+            (json.dumps({"rendered": [1, "x", {}, {"candidate_id": cid, "reused": True},
+                                      {"candidate_id": cid}]}), 1)):
+        project.db.execute("UPDATE job SET checkpoint_json=? WHERE id=?", (checkpoint, job))
+        assert by_batch() == total, checkpoint
 
     project.db.execute("PRAGMA foreign_keys=OFF")
     project.db.execute(

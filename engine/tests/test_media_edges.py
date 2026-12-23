@@ -171,7 +171,7 @@ def _decode_env(monkeypatch, tmp_path, chosen):
     monkeypatch.setattr(media, "_load_validator", lambda: object())
     monkeypatch.setattr(media, "_engine_build", lambda *a: "")
     monkeypatch.setattr(media, "_ffver", lambda *a: "")
-    monkeypatch.setattr(media, "streams", lambda *a: [])
+    monkeypatch.setattr(media, "probe", lambda *a: {"streams": [], "format": {}})
     monkeypatch.setattr(media, "_select_audio_stream", lambda *a: chosen)
     return source, out, str(ff), str(fp)
 

@@ -39,6 +39,7 @@
     "revision_no": {"type": "integer", "minimum": 1},
     "base_revision_id": {"type": ["string", "null"]},
     "is_current": {"type": "boolean"},
+    "recipe": {"type": "object"},
     "revisions": {"type": "array", "maxItems": 500, "items": {"type": "object"}}
   }
 }

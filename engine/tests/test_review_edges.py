@@ -210,6 +210,12 @@ def test_project_action_and_undo(monkeypatch, tmp_path):
     result = review._undo(_Conn(row=action), q)
     assert result["previous_decision"] == "unreviewed"
 
+    assert result["restored_decision"] == "unreviewed"
+
+    # Ein Vorstand, der in der Historie fehlt, wird nicht erfunden.
+    with pytest.raises(ValueError, match="ACTION_CORRUPT"):
+        review._prior_decision(_Conn(), U2, U1, {"decision_no": 7})
+
     monkeypatch.setattr(review, "_current_decision", lambda *a: None)
     with pytest.raises(ValueError, match="STALE_STATE_VERSION"):
         review._undo(_Conn(row=action), q)

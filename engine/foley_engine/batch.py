@@ -30,9 +30,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
+import subprocess
 import time
+import traceback
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -41,6 +44,8 @@ from typing import Any, Iterable, Mapping, Optional
 
 from . import cuts as _cuts
 from . import recovery as _recovery
+from . import rendering as _rendering
+from .lib import contracts as _lib_contracts
 from . import scheduler as _sched
 from . import workers as _workers
 from .lib import media as _lib_media
@@ -72,8 +77,14 @@ CANCEL_GRACE_SECONDS = 5.0
 MAX_ACTIVE_WORKERS = 2
 # Poll-Budget pro Tick (Sekunden) fuer Pipe-Read; kein Sleep im Controller.
 POLL_BUDGET = 0.0
+# Hoechstzahl an Kandidaten-IDs in einer ``batch.status``-Antwort insgesamt.
+_STATUS_ID_BUDGET = 4000
 # Obergrenze Items pro Tick, damit der Controller nicht monopolisiert wird.
 TICK_ITEM_BUDGET = 8
+# So lange darf ein Item auf Speicher/Platz warten, den nur der Rechner (nicht
+# ein eigener Job) freigeben kann. Danach schlaegt es mit dem Admission-Code
+# fehl, statt den Stapel unbegrenzt in "running" zu halten.
+ADMISSION_STARVATION_SECONDS = 60.0
 
 
 def _clock() -> str:
@@ -157,6 +168,13 @@ class _BatchRuntime:
     # Jobs, deren Admission (Analyse) dauerhaft scheitert und die deshalb
     # nicht endlos requeued werden duerfen.
     admission_blocked: dict[str, str] = field(default_factory=dict)
+    # Beginn der Wartezeit je Item/Job, dessen Admission am Rechner (nicht an
+    # eigenen Jobs) scheitert; siehe ``_admission_gives_up``.
+    starved_since: dict[str, float] = field(default_factory=dict)
+    # Automatische Wiederholungen je Item in diesem Lauf. Zaehlt bewusst nicht
+    # ueber die Lebenszeit des Jobs: nach einem Absturz und "Wiederholen" hat
+    # ein Item wieder Anspruch auf seinen automatischen zweiten Versuch.
+    auto_retries: dict[str, int] = field(default_factory=dict)
     # Warme, isolierte spawn-Worker (Idle + laufende Aufgaben).
     workers: list[_WarmWorker] = field(default_factory=list)
     closed: bool = False
@@ -364,6 +382,31 @@ def _dispatch_task(worker: _WarmWorker, job: _ActiveJob) -> bool:
     return True
 
 
+def _admission_gives_up(rt: _BatchRuntime, key: str, admission: Any) -> bool:
+    """Entscheidet, ob eine abgelehnte Admission endgueltig ist.
+
+    ``wait="never"``: passt nie ins Budget -> sofort aufgeben.
+    ``wait="starved"``: nur der Rechner kann die Ressource freigeben -> nach
+    ``ADMISSION_STARVATION_SECONDS`` aufgeben.
+    Alles andere (eigene Jobs belegen die Ressource): weiter warten.
+    """
+    wait = getattr(admission, "wait", "")
+    if wait == "never":
+        rt.starved_since.pop(key, None)
+        rt.admission_blocked[key] = str(getattr(admission, "code", "") or "ADMISSION")
+        return True
+    if wait != "starved":
+        rt.starved_since.pop(key, None)
+        return False
+    now = time.monotonic()
+    first = rt.starved_since.setdefault(key, now)
+    if now - first >= ADMISSION_STARVATION_SECONDS:
+        rt.starved_since.pop(key, None)
+        rt.admission_blocked[key] = str(getattr(admission, "code", "") or "ADMISSION")
+        return True
+    return False
+
+
 def _release_reservation(job: _ActiveJob) -> None:
     _sched.release(Path(job.volume), ram_bytes=job.ram_bytes,
                    disk_bytes=job.disk_bytes, kind=job.kind)
@@ -561,9 +604,12 @@ def _transition(p: Any, q: Mapping[str, Any], token: str, *,
         if batch["state"] not in from_states:
             raise ValueError("BATCH_STATE")
         conn.execute("UPDATE batch SET state=? WHERE id=?", (to_state, batch_id))
-        if method == "batch.resume":
+        if method in ("batch.resume", "batch.start"):
             # Requeue liegengebliebene Items (Cancel/Recovery unterbrochen);
             # nur interrupted Items, laufende Worker werden nicht angefasst.
+            # Gilt auch fuer "start" auf einem unterbrochenen Stapel: sonst
+            # blieben dessen Items "interrupted" und der Stapel endete sofort
+            # mit 0 erfolgreichen und 0 fehlgeschlagenen Quellen.
             conn.execute(
                 "UPDATE batch_item SET state='queued', error_code=NULL "
                 "WHERE batch_id=? AND state='interrupted'",
@@ -693,6 +739,12 @@ def _read_status(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
         "WHERE batch_id=? ORDER BY item_order",
         (batch_id,),
     ).fetchall()
+    # Die Antwort muss in einen 1-MiB-Rahmen passen. 500 Items mit je 64 IDs
+    # waren 1,3 MB und endeten als RESPONSE_TOO_LARGE, also genau bei grossen
+    # Stapeln ohne Statusanzeige. Die IDs sind nur eine Vorschau (die genaue
+    # Anzahl steht in ``candidate_count``, die Liste liefert
+    # ``candidates.list``); ihr Gesamtumfang ist deshalb gedeckelt.
+    id_cap = max(0, min(64, _STATUS_ID_BUDGET // max(1, len(rows))))
     for row in rows:
         # Kandidaten-IDs ausschliesslich aus dem Job-Checkpoint dieses Items
         # (gerenderte Events). Stelle sicher, dass der Kandidat weiterhin
@@ -730,7 +782,7 @@ def _read_status(p: Any, q: Mapping[str, Any]) -> dict[str, Any]:
             "assignment_id": row["assignment_id"],
             "state": row["state"],
             "error_code": row["error_code"],
-            "candidate_ids": cand_ids[:64],
+            "candidate_ids": cand_ids[:id_cap],
             "candidate_count": candidate_count,
         })
     return {
@@ -867,7 +919,14 @@ def _start_analysis(p: Any, tools: Mapping[str, str], batch_row: Any) -> Optiona
         # das Item queued und der naechste Tick versucht es erneut.
         admission = _sched.admit_analysis(volume, ram_bytes=ram, disk_bytes=disk)
         if not admission.ok:
+            if _admission_gives_up(rt, row["id"], admission):
+                # Kein stilles Verhungern: das Item endet mit dem Grund
+                # (z. B. RAM_LOW, DISK_LOW, RAM_BUDGET_EXCEEDED) und der
+                # Stapel kann abschliessen; "Wiederholen" bleibt moeglich.
+                _mark_failed(p, row["id"], admission.code or "ADMISSION")
+                continue
             return None
+        rt.starved_since.pop(row["id"], None)
         # Leases + DB-Zustand setzen.
         try:
             job_id, attempt_uuid, attempt_id = _begin_attempt(
@@ -947,6 +1006,7 @@ def _start_analysis(p: Any, tools: Mapping[str, str], batch_row: Any) -> Optiona
                 _mark_failed(p, row["id"], "WORKER_SPAWN_FAILED")
                 continue
         rt.active[job_id] = job
+        _workers._trace("controller: task dispatched fresh_worker=" + str(fresh_worker))
         _transition_item(p, row["id"], "running", None)
         return row["id"]
     return None
@@ -1084,6 +1144,16 @@ def _handle_result(p: Any, rt: _BatchRuntime, job: _ActiveJob,
     # Fehlende oder fremde Antworten sind ein Protokollfehler -> als Fehler
     # behandeln und den Worker nicht wiederverwenden.
     resp_uuid = obj.get("attempt_uuid")
+    transport_code = str(obj.get("code") or "")
+    if kind == "error" and resp_uuid is None and transport_code.startswith("WORKER_"):
+        # Vom Lesen der Pipe selbst gemeldet (Prozess tot, Pipe zu, Antwort zu
+        # gross): das ist kein Protokollverstoss des Workers. Unter dem echten
+        # Code fuehren, damit ein getoeteter Worker als WORKER_CRASH erscheint.
+        _release_reservation(job)
+        rt.active.pop(job.job_id, None)
+        _detach_worker_for(rt, job, kill=True, recycle=True)
+        _fail_and_free(p, job, transport_code, kind=_classify_error(transport_code))
+        return
     if not isinstance(resp_uuid, str) or resp_uuid != job.attempt_uuid:
         _release_reservation(job)
         rt.active.pop(job.job_id, None)
@@ -1091,6 +1161,7 @@ def _handle_result(p: Any, rt: _BatchRuntime, job: _ActiveJob,
         _fail_and_free(p, job, "WORKER_PROTOCOL", kind="transient")
         return
     # Ab hier ist die Aufgabe beantwortet.
+    _workers._trace("controller: result read kind=" + str(kind))
     _release_reservation(job)
     rt.active.pop(job.job_id, None)
     worker = _find_worker_by_task(rt, job)
@@ -1146,6 +1217,7 @@ def _handle_result(p: Any, rt: _BatchRuntime, job: _ActiveJob,
         "profile": obj.get("profile", job.profile),
         "sample_rate": rate,
         "events": events,
+        "event_total": int(obj.get("event_total") or len(events)),
         "engine": obj.get("engine", {}),
         "received_at": _clock(),
         "render_cursor": 0,
@@ -1175,14 +1247,12 @@ def _fail_and_free(p: Any, job: _ActiveJob, code: str, *, kind: str) -> None:
         _transition_item(p, job.batch_item_id, "interrupted", "LEASE_STALE")
         return
     # Retry-Entscheidung.
-    row = conn.execute(
-        "SELECT attempt_no FROM job WHERE id=?", (job.job_id,),
-    ).fetchone()
-    attempt_no = int(row["attempt_no"]) if row else 1
-    retryable = kind == "transient" and attempt_no < _sched.TRANSIENT_RETRIES_MAX
-    if kind == "oom" and attempt_no < 1 + _sched.OOM_RETRIES_MAX:
+    tries = rt.auto_retries.get(job.batch_item_id, 0)
+    retryable = kind == "transient" and tries + 1 < _sched.TRANSIENT_RETRIES_MAX
+    if kind == "oom" and tries < _sched.OOM_RETRIES_MAX:
         retryable = True
     if retryable:
+        rt.auto_retries[job.batch_item_id] = tries + 1
         conn.execute(
             "UPDATE job_attempt SET state='failed', ended_at=?, result_json=? "
             "WHERE attempt_uuid=? AND state='running'",
@@ -1196,6 +1266,7 @@ def _fail_and_free(p: Any, job: _ActiveJob, code: str, *, kind: str) -> None:
         _transition_item(p, job.batch_item_id, "queued", code)
         return
     # Permanent oder keine Retries mehr.
+    rt.auto_retries.pop(job.batch_item_id, None)
     _abort_attempt(p, job.job_id, job.attempt_uuid, code)
     _transition_item(p, job.batch_item_id, "failed", code)
 
@@ -1266,7 +1337,7 @@ def _render_one(p: Any, tools: Mapping[str, str], job_id: str) -> bool:
             "UPDATE job SET state='succeeded', error_code=NULL WHERE id=?",
             (job["id"],),
         )
-        _transition_item(p, job["batch_item_id"], "succeeded", None)
+        _transition_item(p, job["batch_item_id"], "succeeded", _completion_note(ckpt, events))
         return True
     batch_item = conn.execute(
         "SELECT assignment_id FROM batch_item WHERE id=?",
@@ -1305,30 +1376,31 @@ def _render_one(p: Any, tools: Mapping[str, str], job_id: str) -> bool:
 
     # Ressourcen fuer einen Render reservieren (tatsaechliche Kanalzahl).
     channels = max(1, int(track["channel_count"]))
-    ram = _sched.estimate_render_ram(int(track["frame_count"]), channels,
+    # Der Render liest nur den Schnitt, nicht den ganzen Track.
+    ram = _sched.estimate_render_ram(end - start, channels,
                                      int(ckpt.get("sample_rate") or 48000))
     disk = _sched.estimate_render_disk(int(ckpt.get("sample_rate") or 48000),
                                        channels, (end - start) /
                                        max(1, int(ckpt.get("sample_rate") or 48000)))
     admission = _sched.admit_render(Path(p.root), ram_bytes=ram, disk_bytes=disk)
     if not admission.ok:
+        rt = _rt(p)
+        if _admission_gives_up(rt, "render:" + str(job["id"]), admission):
+            code = admission.code or "ADMISSION"
+            _abort_attempt(p, job["id"], attempt_uuid, code)
+            _transition_item(p, job["batch_item_id"], "failed", code)
+            return True
         # Bleibt in render_pending; naechster Tick versucht es erneut.
         return False
+    _rt(p).starved_since.pop("render:" + str(job["id"]), None)
 
-    snapshot = conn.execute(
-        "SELECT b.snapshot_json FROM batch b JOIN batch_item bi "
-        "ON bi.batch_id=b.id WHERE bi.id=?",
-        (job["batch_item_id"],),
-    ).fetchone()
-    base_name = None
-    prefix = None
-    if snapshot is not None:
-        snap = _loads(snapshot["snapshot_json"])
-        if isinstance(snap, dict):
-            base_name = "Batch_" + str(snap.get("batch_id", ""))[:8]
-            prefix = snap.get("profile", "general")
-    if not base_name:
-        base_name = "Batch"
+    # Automatische Schnitte heissen wie jeder andere Schnitt: nach dem
+    # zugeordneten Auftrag, sonst nach der Quelldatei (``cuts`` waehlt den
+    # Namen, wenn keiner uebergeben wird). Frueher hiessen sie
+    # ``general_batch_<id>_v007.wav``: aus dem Namen war weder die Quelle noch
+    # der Auftrag erkennbar.
+    rate = max(1, int(ckpt.get("sample_rate") or 48000))
+    recipe = _auto_recipe(ev, rate, end - start)
 
     # Deterministischer Token pro Job+Event-Index (bewusst ohne Attempt-UUID),
     # damit ein Resume/Retry desselben Events ueber ``p.mutate`` exakt einmal
@@ -1345,20 +1417,48 @@ def _render_one(p: Any, tools: Mapping[str, str], job_id: str) -> bool:
         "end_frame_exclusive": end,
         "mutation_token": token,
         "mode": "new",
-        "base_name": base_name,
-        "prefix": prefix,
         "origin": "auto",
-        "recipe": {"container": "wav"},
+        "recipe": recipe,
     }
+    existing = _existing_auto_clip(conn, assignment_id, track["id"], start, end, recipe)
+    if existing is not None:
+        # Derselbe Schnitt (gleiche Grenzen, gleiches Rezept) liegt aus einem
+        # frueheren Stapel bereits als automatischer Clip vor: nicht noch
+        # einmal anlegen. Ein zweiter Lauf ueber dieselbe Quelle verdoppelte
+        # sonst jede Variante.
+        _release_render_reservation(p, ram, disk)
+        result = existing
+    else:
+        result = None
     try:
-        result = _cuts.cut(p, tools, q)
+        if result is None:
+            result = _cuts.cut(p, tools, q)
     except Exception as exc:  # noqa: BLE001 - bewusst breit fuer Stabilität
         _release_render_reservation(p, ram, disk)
         code = _cut_error_code(exc)
+        if code in _RENDER_TRANSIENT:
+            # Ein Werkzeug hat nicht rechtzeitig geantwortet (ausgelasteter
+            # Rechner, Virenscanner). Das ist kein Befund ueber die Quelle:
+            # dasselbe Ereignis ein paar Mal erneut versuchen, bevor das
+            # ganze Item aufgegeben wird.
+            tries = int(ckpt.get("render_retries", 0)) + 1
+            if tries <= RENDER_RETRIES_MAX:
+                ckpt["render_retries"] = tries
+                conn.execute("UPDATE job SET checkpoint_json=? WHERE id=?",
+                             (_dumps(ckpt), job["id"]))
+                _LOG.warning("render retry %s/%s after %s", tries, RENDER_RETRIES_MAX, code)
+                return True
+        else:
+            # Unerwartete Ausnahme: der Code allein ("RENDER_FAILED") sagt
+            # nichts. Die Ursache gehoert ins Protokoll.
+            _LOG.error("render failed (%s): %s", code,
+                       "".join(traceback.format_exception_only(type(exc), exc)).strip())
         _abort_attempt(p, job["id"], attempt_uuid, code)
         _transition_item(p, job["batch_item_id"], "failed", code)
         return True
-    _release_render_reservation(p, ram, disk)
+    if existing is None:
+        _release_render_reservation(p, ram, disk)
+    ckpt.pop("render_retries", None)
 
     # Event-Ergebnis im Checkpoint persistieren (Kursor/gerenderte IDs),
     # damit Resume/Retry bereits erfolgte Proposals nicht erneut erzeugt.
@@ -1372,6 +1472,7 @@ def _render_one(p: Any, tools: Mapping[str, str], job_id: str) -> bool:
         "proposal_id": result["proposal_id"],
         "start_frame": start,
         "end_frame": end,
+        "reused": existing is not None,
     })
     ckpt["rendered"] = rendered
     conn.execute(
@@ -1396,8 +1497,94 @@ def _render_one(p: Any, tools: Mapping[str, str], job_id: str) -> bool:
         "UPDATE job SET state='succeeded', error_code=NULL WHERE id=?",
         (job["id"],),
     )
-    _transition_item(p, job["batch_item_id"], "succeeded", None)
+    _transition_item(p, job["batch_item_id"], "succeeded", _completion_note(ckpt, events))
     return True
+
+
+_LOG = logging.getLogger("foley.batch")
+# Fehler eines Renders, die am Rechner liegen und einen neuen Versuch lohnen.
+_RENDER_TRANSIENT = frozenset({"TOOL_TIMEOUT", "DECODE_TIMEOUT", "TOOL_FAILED"})
+RENDER_RETRIES_MAX = 3
+
+def _completion_note(ckpt: Mapping[str, Any], events: list) -> Optional[str]:
+    """Hinweis an einem erfolgreich beendeten Item (``error_code``), sonst None.
+
+    Fand die Analyse mehr Ereignisse, als ein Lauf uebernimmt (``MAX_EVENTS``
+    im Worker), ist die Quelle fertig, aber nicht vollstaendig geschnitten.
+    Das wurde bisher still gekappt.
+    """
+    try:
+        total = int(ckpt.get("event_total") or 0)
+    except (TypeError, ValueError):
+        total = 0
+    return "EVENTS_TRUNCATED" if total > len(events) else None
+
+
+def _existing_auto_clip(conn: Any, assignment_id: str, track_id: str,
+                        start: int, end: int,
+                        recipe: Mapping[str, Any]) -> Optional[dict[str, Any]]:
+    """Aktiver automatischer Clip mit genau diesen Grenzen und diesem Rezept."""
+    try:
+        full = _rendering.recipe_from_params(recipe)
+    except ValueError:
+        return None
+    recipe_hash = _lib_contracts.canonical_hash({"version": "recipe_v1", "recipe": dict(full)})
+    row = conn.execute(
+        "SELECT c.id AS candidate_id, r.id AS revision_id FROM candidate c "
+        "JOIN revision r ON r.id=c.current_revision_id "
+        "WHERE c.assignment_id=? AND c.lifecycle='active' AND r.track_id=? "
+        "AND r.start_frame=? AND r.end_frame_exclusive=? AND r.origin='auto' "
+        "AND r.recipe_hash=? ORDER BY c.created_at LIMIT 1",
+        (assignment_id, track_id, start, end, recipe_hash),
+    ).fetchone()
+    if row is None:
+        return None
+    return {"candidate_id": row["candidate_id"], "revision_id": row["revision_id"],
+            "proposal_id": None}
+
+
+# Kurze Standard-Fades fuer automatische Schnitte (Millisekunden).
+AUTO_FADE_IN_MS = 2
+AUTO_FADE_OUT_MS = 5
+
+
+def _auto_recipe(ev: Mapping[str, Any], rate: int, frames: int) -> dict[str, Any]:
+    """Render-Rezept fuer einen automatisch erkannten Schnitt.
+
+    Ein harter Schnitt klickt, sobald an der Schnittkante Signal anliegt.
+    Jeder automatische Schnitt bekommt deshalb 2 ms Fade-in und 5 ms
+    Fade-out (die Anfangswerte aus dem Masterkonzept). Die Analyse liefert, wie viele Frames an beiden Enden kein
+    Nutzsignal enthalten (``safe_pre``/``safe_tail``); liegt der Fade darin,
+    bleibt der Klang unberuehrt und es gibt keine Warnung. Musste die Analyse
+    mitten im Klang schneiden (Dateianfang/-ende, ueberlappende Ereignisse),
+    ist der sichere Bereich 0: der Fade wird trotzdem angewendet und der
+    Render meldet ``ATTACK_TAIL_RISK`` zum Anhoeren.
+
+    Fade-Laengen zaehlen in Ausgabe-Frames (48 kHz).
+    """
+    out_rate = 48000
+
+    def to_out(native: Any) -> int:
+        try:
+            value = int(native)
+        except (TypeError, ValueError):
+            return 0
+        return max(0, value) * out_rate // rate
+
+    out_frames = max(1, frames * out_rate // rate)
+    fade_in = AUTO_FADE_IN_MS * out_rate // 1000
+    fade_out = AUTO_FADE_OUT_MS * out_rate // 1000
+    if fade_in + fade_out >= out_frames:
+        # Sehr kurzer Schnitt: Fades anteilig kuerzen statt weglassen.
+        fade_in = out_frames // 8
+        fade_out = out_frames // 4
+    return {
+        "container": "wav",
+        "fade_in": fade_in,
+        "fade_out": fade_out,
+        "safe_pre": min(to_out(ev.get("safe_pre")), out_frames),
+        "safe_tail": min(to_out(ev.get("safe_tail")), out_frames),
+    }
 
 
 def _abort_running_attempts(p: Any, job_id: str, code: str) -> None:
@@ -1413,6 +1600,8 @@ def _abort_running_attempts(p: Any, job_id: str, code: str) -> None:
 
 
 def _cut_error_code(exc: BaseException) -> str:
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "TOOL_TIMEOUT"
     text = str(exc)
     if text and re.fullmatch(r"[A-Z0-9_]+", text):
         return text
@@ -1688,6 +1877,10 @@ def handle(p: Any, tools: Mapping[str, str], method: str,
     if method == "batch.pause":
         token = _require_token(q)
         return _pause(p, q, token)
+    if method in ("batch.start", "batch.resume", "batch.retry"):
+        # Ein ausdruecklicher Neustart durch den Nutzer: jedes Item hat wieder
+        # Anspruch auf seine automatische Wiederholung.
+        _rt(p).auto_retries.clear()
     if method == "batch.resume":
         token = _require_token(q)
         return _resume(p, q, token)

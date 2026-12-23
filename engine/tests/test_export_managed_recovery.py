@@ -207,6 +207,7 @@ def _recover_env(monkeypatch, tmp_path, *, intent, ready=True,
     monkeypatch.setattr(em, "_target_token", lambda *a: "tok")
     monkeypatch.setattr(em.ledger, "schema_ready", lambda *a: ready)
     monkeypatch.setattr(em, "_target_row", lambda *a: target_id)
+    monkeypatch.setattr(em, "_legacy_target_row", lambda *a: None)
     monkeypatch.setattr(em, "_existing_unfinished_intent",
                         lambda *a: intent)
     monkeypatch.setattr(em, "_work_layout",
@@ -237,7 +238,8 @@ def test_recover_validation_paths(monkeypatch, tmp_path):
         "run_id": "r1", "work_root_absolute": str(tmp_path / "other")})
     with pytest.raises(em.ExportError) as caught:
         em.recover(None, {}, {"action": "finish", "mutation_token": "t"})
-    assert caught.value.code == "WORK_ROOT_MISMATCH"
+    # Es zaehlt das Arbeitsverzeichnis des unterbrochenen Laufs.
+    assert caught.value.code == "WORK_ROOT_MISSING"
 
 
 def test_recover_stage_errors(monkeypatch, tmp_path):

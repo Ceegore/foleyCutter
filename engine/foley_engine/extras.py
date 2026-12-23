@@ -13,6 +13,8 @@ import re
 from typing import Any, Mapping, Optional
 
 from . import loops
+from .lib.i18n import Messages
+from .review import localized
 from .store import CLOCK, Project
 
 METHODS = (
@@ -24,6 +26,49 @@ METHODS = (
     "separator.cancel",
     "calibration.status",
 ) + loops.METHODS
+
+# Lesbare Meldungen; der Code bleibt der stabile Schluessel.
+MESSAGES = Messages({
+    "BAD_BINDING": (
+        "Ein Tastenkürzel ist ungültig.",
+        "A keyboard shortcut is invalid."),
+    "BAD_ENTRIES": (
+        "Die Einstellungen sind ungültig aufgebaut.",
+        "The settings have an invalid structure."),
+    "BAD_KEY": (
+        "Der Name einer Einstellung ist ungültig.",
+        "The name of a setting is invalid."),
+    "BAD_KEYMAP": (
+        "Die Tastenbelegung ist ungültig.",
+        "The keyboard shortcuts are invalid."),
+    "BAD_SCOPE": (
+        "Der Bereich der Einstellung ist ungültig.",
+        "The scope of the setting is invalid."),
+    "DUPLICATE_KEY": (
+        "Eine Einstellung ist doppelt angegeben.",
+        "A setting is given twice."),
+    "RESERVED_SHORTCUT": (
+        "Dieses Tastenkürzel ist vom System belegt.",
+        "This keyboard shortcut is reserved by the system."),
+    "SEPARATOR_JOB_UNKNOWN": (
+        "Es läuft keine Quellentrennung.",
+        "No source separation is running."),
+    "SEPARATOR_MODEL_NOT_AVAILABLE": (
+        "Die Quellentrennung ist nicht verfügbar: Es ist kein Modell freigegeben.",
+        "Source separation is not available: no model has been approved."),
+    "SETTINGS_CORRUPT": (
+        "Eine gespeicherte Einstellung ist nicht lesbar.",
+        "A saved setting cannot be read."),
+    "SHORTCUT_CONFLICT": (
+        "Dieses Tastenkürzel ist bereits vergeben.",
+        "This keyboard shortcut is already in use."),
+    "VALUE_NOT_JSON": (
+        "Der Wert einer Einstellung kann nicht gespeichert werden.",
+        "The value of a setting cannot be saved."),
+    "VALUE_TOO_LARGE": (
+        "Der Wert einer Einstellung ist zu groß.",
+        "The value of a setting is too large."),
+})
 
 _MAX_SCOPE = 64
 _MAX_KEY = 128
@@ -319,6 +364,7 @@ def _calibration_status(p: Project, q: Mapping[str, Any]) -> dict[str, Any]:
 # Dispatch
 # ---------------------------------------------------------------------------
 
+@localized(MESSAGES)
 def handle(p: Project, tools: Mapping[str, str], method: str, q: Mapping[str, Any]) -> dict[str, Any]:
     if method in loops.METHODS:
         return loops.handle(p, tools, method, q)

@@ -4,6 +4,7 @@ Use a binary buffered stream. Framing errors are fatal; semantic errors respond 
 import json
 import logging
 from .contracts import MAX_LINE, strict_json
+from .i18n import tr
 
 
 class TransportError(ValueError):
@@ -49,11 +50,11 @@ def dispatch_request(obj, methods):
     def error(code, message):
         return {'v':1,'type':'response','id':obj['id'],'error':{'code':code,'message':message,'retryable':False,'details':{}}}
     if set(obj) != {'v','type','id','method','params'} or obj['type'] != 'request' or type(obj['v']) is not int or obj['v'] != 1:
-        return error('BAD_ENVELOPE','Invalid request envelope')
+        return error('BAD_ENVELOPE',tr("Ungueltiger Anfragerahmen", 'Invalid request envelope'))
     if not isinstance(obj['method'], str) or obj['method'] not in methods:
-        return error('UNKNOWN_METHOD','Method not allowed')
+        return error('UNKNOWN_METHOD',tr("Methode nicht erlaubt", 'Method not allowed'))
     if not isinstance(obj['params'], dict):
-        return error('BAD_PARAMS','Expected object')
+        return error('BAD_PARAMS',tr("Objekt erwartet", 'Expected object'))
     try:
         result = methods[obj['method']](obj['params'])
     except ServiceError as exc:
@@ -61,5 +62,5 @@ def dispatch_request(obj, methods):
     except Exception:
         # Production logger must redact sensitive paths/params. No details to caller.
         logging.getLogger(__name__).error('Service failed; inspect local diagnostics')
-        return error('INTERNAL','Service failed')
+        return error('INTERNAL',tr("Interner Fehler im Dienst", 'Service failed'))
     return {'v':1,'type':'response','id':obj['id'],'result':result}

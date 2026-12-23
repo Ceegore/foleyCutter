@@ -220,24 +220,56 @@ def _disk_helpers(monkeypatch, *, free=1000, minimum=10):
 
 def test_admit_analysis_matrix(monkeypatch, tmp_path):
     _fresh(active_cpu=2)
-    assert scheduler.admit_analysis(tmp_path, ram_bytes=1, disk_bytes=1).code == "CPU_BUSY"
+    busy = scheduler.admit_analysis(tmp_path, ram_bytes=1, disk_bytes=1)
+    assert busy.code == "CPU_BUSY" and busy.wait == "busy"
 
-    _fresh()
+    # Larger than the fixed budget: can never run, however long it waits.
+    _fresh(ram_ceiling=5)
     monkeypatch.setattr(scheduler, "_effective_ram_ceiling", lambda: 5)
-    admission = scheduler.admit_analysis(tmp_path, ram_bytes=6, disk_bytes=1)
-    assert admission == scheduler.Admission(
-        False, "RAM_BUDGET_EXCEEDED", 0, "0+6>5")
+    assert scheduler.admit_analysis(tmp_path, ram_bytes=6, disk_bytes=1) == \
+        scheduler.Admission(False, "RAM_BUDGET_EXCEEDED", 0, "0+6>5", "never")
+
+    # Our own job holds the budget: it will be released, so wait.
+    _fresh(reservations=[scheduler.Reservation(3, 1, str(tmp_path), "analysis")])
+    held = scheduler.admit_analysis(tmp_path, ram_bytes=3, disk_bytes=1)
+    assert (held.code, held.wait, held.detail) == ("RAM_BUDGET_EXCEEDED", "busy", "3+3>5")
+
+    # Nothing of ours runs and the comfort margin is missing, but the machine
+    # really has the memory: the job runs alone instead of starving.
+    _fresh()
+    _disk_helpers(monkeypatch, free=1000, minimum=10)
+    monkeypatch.setattr(scheduler, "_effective_ram_ceiling", lambda: 5)
+    monkeypatch.setattr(scheduler, "_available_ram_bytes", lambda: 100)
+    assert scheduler.admit_analysis(tmp_path, ram_bytes=6, disk_bytes=1).ok is True
+
+    # ... and when it has not, the refusal says that waiting on us is useless.
+    _fresh()
+    monkeypatch.setattr(scheduler, "_available_ram_bytes", lambda: 7)
+    low = scheduler.admit_analysis(tmp_path, ram_bytes=6, disk_bytes=1)
+    assert (low.ok, low.code, low.wait, low.retry_after_seconds) == (False, "RAM_LOW", "starved", 5)
+    assert low.detail == "6>5"
+
+    # Unknown free memory is not a reason to refuse a single job.
+    _fresh()
+    monkeypatch.setattr(scheduler, "_available_ram_bytes", lambda: None)
+    assert scheduler.admit_analysis(tmp_path, ram_bytes=6, disk_bytes=1).ok is True
 
     _fresh()
     monkeypatch.setattr(scheduler, "_effective_ram_ceiling", lambda: 1000)
     monkeypatch.setattr(scheduler, "_free_with_reservations", lambda _v: None)
-    assert scheduler.admit_analysis(tmp_path, ram_bytes=1, disk_bytes=1).code == "DISK_UNKNOWN"
+    unknown = scheduler.admit_analysis(tmp_path, ram_bytes=1, disk_bytes=1)
+    assert unknown.code == "DISK_UNKNOWN" and unknown.wait == "starved"
 
     _fresh()
     _disk_helpers(monkeypatch, free=5, minimum=10)
     low = scheduler.admit_analysis(tmp_path, ram_bytes=1, disk_bytes=1)
     assert low.code == "DISK_LOW" and low.retry_after_seconds == 30
-    assert low.detail == "5<10"
+    assert low.detail == "5<10" and low.wait == "starved"
+
+    # The same shortage while one of our jobs holds space on that volume.
+    _fresh(reservations=[scheduler.Reservation(1, 10, str(tmp_path), "render")])
+    _disk_helpers(monkeypatch, free=5, minimum=10)
+    assert scheduler.admit_analysis(tmp_path, ram_bytes=1, disk_bytes=1).wait == "busy"
 
     _fresh()
     _disk_helpers(monkeypatch, free=1000, minimum=10)
@@ -261,9 +293,15 @@ def test_admit_render_matrix(monkeypatch, tmp_path):
     _disk_helpers(monkeypatch, free=1000, minimum=10)
     assert scheduler.admit_render(tmp_path, ram_bytes=50, disk_bytes=5).ok is True
 
-    _fresh()
+    _fresh(ram_ceiling=5)
     monkeypatch.setattr(scheduler, "_effective_ram_ceiling", lambda: 5)
-    assert scheduler.admit_render(tmp_path, ram_bytes=6, disk_bytes=1).code == "RAM_BUDGET_EXCEEDED"
+    never = scheduler.admit_render(tmp_path, ram_bytes=6, disk_bytes=1)
+    assert never.code == "RAM_BUDGET_EXCEEDED" and never.wait == "never"
+
+    _fresh()
+    monkeypatch.setattr(scheduler, "_available_ram_bytes", lambda: 7)
+    starved = scheduler.admit_render(tmp_path, ram_bytes=6, disk_bytes=1)
+    assert starved.code == "RAM_LOW" and starved.wait == "starved"
 
     _fresh()
     monkeypatch.setattr(scheduler, "_effective_ram_ceiling", lambda: 1000)
@@ -281,6 +319,22 @@ def test_admit_render_matrix(monkeypatch, tmp_path):
     assert scheduler._STATE.active_cpu == 1
     assert scheduler._STATE.reservations[0].kind == "render"
     assert scheduler._STATE.reservations[0].disk_bytes == 10
+
+
+def test_analysis_estimate_matches_what_the_worker_really_holds():
+    """The old estimate priced the STFT per sample instead of per hop: an
+    8 s stereo file came out at 8.8 GiB and was never admitted."""
+    gib = scheduler.GiB
+    assert scheduler.estimate_analysis_ram(8 * 48000, 48000, 2) < 0.5 * gib
+    assert scheduler.estimate_analysis_ram(600 * 48000, 48000, 2) < 2 * gib
+    half_hour = scheduler.estimate_analysis_ram(1800 * 48000, 48000, 2)
+    assert half_hour < scheduler.WORKER_RAM_BUDGET
+    # The decoded float32 track itself is always part of the price.
+    assert half_hour > 1800 * 48000 * 2 * 4
+    # A render is priced by the cut, not by the track it is cut from.
+    assert scheduler.estimate_render_ram(48000, 2, 48000) < 0.2 * gib
+    assert scheduler.estimate_render_ram(300 * 48000, 2, 48000) < 2 * gib
+    assert scheduler.estimate_render_ram(48000, 2, 8000) > scheduler.estimate_render_ram(48000, 2, 48000)
 
 
 def test_release_prefers_exact_and_handles_kinds(tmp_path):

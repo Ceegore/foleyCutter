@@ -227,7 +227,7 @@ class IngestTests(unittest.TestCase):
         self.assertEqual(names, ["0_first.mkv", "a.mkv"])
 
     def test_partial_failure_isolated(self) -> None:
-        bogus = self.tmp / "z_unsupported.mp3"
+        bogus = self.tmp / "z_unsupported.mid"
         bogus.write_bytes(b"ID3" + b"\x00" * 128)
         res = _ingest.handle(
             self.p, self.tools, "import.commit",
@@ -239,11 +239,8 @@ class IngestTests(unittest.TestCase):
         self.assertEqual(len(res["items"]), 1)
         self.assertEqual(res["items"][0]["basename"], "a.mkv")
         self.assertEqual(len(res["errors"]), 1)
-        self.assertEqual(res["errors"][0]["basename"], "z_unsupported.mp3")
-        # Fehler-Code ist stabil und klein.
-        self.assertIn(res["errors"][0]["code"],
-                      {"UNSUPPORTED_SOURCE_FORMAT", "NO_AUDIO", "PROBE_JSON",
-                       "DECODE_FAILED", "STREAM_UNSUPPORTED"})
+        self.assertEqual(res["errors"][0]["basename"], "z_unsupported.mid")
+        self.assertEqual(res["errors"][0]["code"], "UNSUPPORTED_SOURCE_FORMAT")
 
     def test_mutation_receipt_replays(self) -> None:
         args = {"paths": [str(self.mkv_a)], "mutation_token": "tok-replay"}

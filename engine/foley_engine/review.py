@@ -23,13 +23,15 @@ liefert nur reine DB-Logik.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
 import re
 import uuid
-from typing import Any, Iterable, Mapping, Optional
+from typing import Any, Callable, Iterable, Mapping, Optional
 
+from .lib.i18n import Messages
 from .store import CLOCK, Project, StoreError
 
 METHODS = ("review.set", "review.bulk", "review.undo", "review.action")
@@ -41,6 +43,86 @@ _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 _DECISIONS = ("accepted", "rejected", "deferred", "undone")
 _QC_SEVERITY_ORDER = {"hard": 0, "review": 1, "info": 2, "not_checked": 3}
 _BULK_LIMIT = 200
+
+# Lesbare Meldungen; der Code bleibt der stabile Schluessel.
+MESSAGES = Messages({
+    "ACK_MISMATCH": (
+        "Vor dem Akzeptieren muss jede aktuelle Warnung bestätigt werden.",
+        "Every current warning must be confirmed before accepting."),
+    "ACTION_CORRUPT": (
+        "Die Sammelaktion ist beschädigt und kann nicht zurückgenommen werden.",
+        "The bulk action is damaged and cannot be undone."),
+    "ACTION_NOT_FOR_CANDIDATE": (
+        "Diese Sammelaktion betraf den Clip nicht.",
+        "This bulk action did not include the clip."),
+    "BAD_BULK_SCOPE": (
+        "Eine Sammelaktion umfasst 1 bis 200 Clips.",
+        "A bulk action can include 1 to 200 clips."),
+    "BAD_DECISION": (
+        "Unbekannte Entscheidung.",
+        "Unknown decision."),
+    "CANDIDATE_RETIRED": (
+        "Der Clip wurde entfernt.",
+        "The clip was removed."),
+    "DUP_ACK": (
+        "Eine Warnung wurde doppelt bestätigt.",
+        "A warning was confirmed twice."),
+    "HARD_FAIL": (
+        "Der Clip hat einen Fehler, der nicht bestätigt werden kann. Bitte neu schneiden.",
+        "The clip has an error that cannot be confirmed. Please cut it again."),
+    "NO_ACTIVE_REVISION": (
+        "Der Clip hat noch keine fertige Fassung.",
+        "The clip has no finished revision yet."),
+    "QC_MISSING": (
+        "Für diese Fassung liegt keine Prüfung vor.",
+        "This revision has not been checked."),
+    "QC_MIXED_SET": (
+        "Die Prüfergebnisse dieser Fassung sind widersprüchlich.",
+        "The check results of this revision contradict each other."),
+    "STALE_REVISION": (
+        "Der Clip hat inzwischen eine neue Fassung. Bitte die Liste neu laden.",
+        "The clip has a new revision in the meantime. Please reload the list."),
+    "STALE_STATE_VERSION": (
+        "Der Clip wurde inzwischen geändert. Bitte die Liste neu laden.",
+        "The clip has changed in the meantime. Please reload the list."),
+    "UNDO_QC_CHANGED": (
+        "Die frühere Annahme lässt sich nicht wiederherstellen, weil es neue Warnungen gibt. Bitte neu entscheiden.",
+        "The earlier acceptance cannot be restored because there are new warnings. Please decide again."),
+    "UNEXPECTED_ACK": (
+        "Es wurden Warnungen bestätigt, die es nicht gibt.",
+        "Warnings were confirmed that do not exist."),
+    "UNKNOWN_ACTION": (
+        "Die Sammelaktion ist nicht bekannt.",
+        "The bulk action is not known."),
+    "UNKNOWN_CANDIDATE": (
+        "Der Clip existiert nicht mehr.",
+        "The clip no longer exists."),
+    "UNKNOWN_REVISION": (
+        "Die Fassung existiert nicht mehr.",
+        "The revision no longer exists."),
+})
+
+
+def localized(messages: Mapping[str, str]) -> Callable:
+    """Ergaenzt ``ValueError("CODE")`` eines RPC-Handlers um lesbaren Text.
+
+    Der Controller reicht ``StoreError.code`` und den Text getrennt weiter.
+    Fehler mit eigenem Text und unbekannte Codes bleiben unveraendert.
+    """
+    def wrap(fn: Callable) -> Callable:
+        @functools.wraps(fn)
+        def inner(*args: Any, **kwargs: Any) -> Any:
+            try:
+                return fn(*args, **kwargs)
+            except StoreError:
+                raise
+            except ValueError as exc:
+                code = str(exc)
+                if code not in messages:
+                    raise
+                raise StoreError(code, f"{messages[code]} ({code})") from exc
+        return inner
+    return wrap
 
 
 # ---------------------------------------------------------------------------
@@ -369,6 +451,8 @@ def _bulk(conn, q: Mapping[str, Any]) -> dict:
                 raise ValueError("STALE_REVISION")
             if cand["state_version"] != expected:
                 raise ValueError("STALE_STATE_VERSION")
+            if cand["lifecycle"] != "active":
+                raise ValueError("CANDIDATE_RETIRED")
             artifact_row = conn.execute(
                 "SELECT id FROM artifact WHERE owner_type='revision' AND owner_id=? "
                 "AND artifact_role='pcm_master' AND state='published'",
@@ -385,6 +469,7 @@ def _bulk(conn, q: Mapping[str, Any]) -> dict:
                 "revision_id": rid,
                 "status": "skipped" if code in ("STALE_REVISION", "STALE_STATE_VERSION") else "conflict",
                 "code": code,
+                "message": MESSAGES.get(code, code),
             })
             if code in ("STALE_REVISION", "STALE_STATE_VERSION"):
                 skipped += 1
@@ -449,6 +534,34 @@ def _project_id(conn) -> str:
 # review.undo
 # ---------------------------------------------------------------------------
 
+def _prior_decision(conn, candidate_id: str, revision_id: str,
+                    prior: Optional[Mapping[str, Any]]) -> tuple[str, list[str]]:
+    """Entscheidung und bestaetigte Warnungen vor einer Sammelaktion."""
+    if not prior or not prior.get("decision_no"):
+        return "unreviewed", []
+    row = conn.execute(
+        "SELECT decision, acknowledged_warning_ids_json FROM review_decision "
+        "WHERE candidate_id=? AND revision_id=? AND decision_no=?",
+        (candidate_id, revision_id, prior["decision_no"]),
+    ).fetchone()
+    if row is None:
+        raise ValueError("ACTION_CORRUPT")
+    if row["decision"] == "undone":
+        return "unreviewed", []
+    ack = json.loads(row["acknowledged_warning_ids_json"])
+    if row["decision"] == "accepted" and _qc_sets(conn, revision_id):
+        # Eine Annahme darf keine Warnung ueberdecken, die nie bestaetigt wurde.
+        artifact = conn.execute(
+            "SELECT id FROM artifact WHERE owner_type='revision' AND owner_id=? "
+            "AND artifact_role='pcm_master' AND state='published'",
+            (revision_id,),
+        ).fetchone()
+        qc = _current_qc(conn, revision_id, artifact["id"] if artifact else None)
+        if qc["hard"] or not set(qc["reviewable"]) <= set(ack):
+            raise ValueError("UNDO_QC_CHANGED")
+    return row["decision"], ack
+
+
 def _undo(conn, q: Mapping[str, Any]) -> dict:
     action_id = _uuid(q.get("action_id"), "BAD_ACTION")
     expected = _int(q.get("expected_state_version"), "BAD_VERSION")
@@ -479,29 +592,27 @@ def _undo(conn, q: Mapping[str, Any]) -> dict:
     if prev is None or prev["decision_no"] != target.get("decision_no"):
         raise ValueError("STALE_STATE_VERSION")
 
-    # Undo als kompensierende Entscheidung fuer dieselbe Revision. Der
-    # vorherige Decision-No bleibt als Historie erhalten. Reaktiviert wird
-    # keine fruehere Annahme, sondern 'undone' als explizite Korrektur.
+    # Undo stellt als neue Entscheidung genau den Stand vor der Aktion her,
+    # samt damals bestaetigter Warnungen. Quelle ist die append-only Historie,
+    # nicht der Snapshot: so gelingt es auch fuer aeltere Aktionen. Gab es
+    # vorher keine Entscheidung, ist ``undone`` der Marker fuer "ungeprueft".
     before = payload.get("before") or []
     prior = next((b for b in before if b.get("candidate_id") == cid), None)
-    undo_for = prev["id"]
-    marker = _insert_decision(conn, cid, target["revision_id"], "undone", [],
-                              batch_action_id=action_id, undo_for=undo_for)
+    restored, ack = _prior_decision(conn, cid, target["revision_id"], prior)
+    marker = _insert_decision(
+        conn, cid, target["revision_id"],
+        "undone" if restored == "unreviewed" else restored, ack,
+        batch_action_id=action_id, undo_for=prev["id"])
     new_version = _bump_version(conn, cid, expected)
-    # "undone" ist ein Historienmarker, aber keine gueltige Vor-Entscheidung
-    # im RPC-Ergebnis (der Vertrag kennt dort nur unreviewed). Nach aussen
-    # entspricht eine zurueckgenommene Entscheidung wieder "unreviewed".
     previous_decision = prev["decision"]
     if previous_decision == "undone":
         previous_decision = "unreviewed"
-    prior_before = prior["decision"] if prior else "unreviewed"
-    if prior_before == "undone":
-        prior_before = "unreviewed"
     marker.update({
         "state_version": new_version,
         "previous_decision": previous_decision,
         "previous_decision_no": prev["decision_no"],
-        "prior_before_decision": prior_before,
+        "prior_before_decision": restored,
+        "restored_decision": restored,
     })
     return marker
 
@@ -553,6 +664,7 @@ _HANDLERS = {
 }
 
 
+@localized(MESSAGES)
 def handle(p: Project, tools: Mapping[str, str], method: str, q: Mapping[str, Any]) -> dict:
     if method not in _HANDLERS:
         raise ValueError("UNKNOWN_METHOD")
@@ -566,7 +678,18 @@ def handle(p: Project, tools: Mapping[str, str], method: str, q: Mapping[str, An
         params = {k: v for k, v in q.items() if k != "mutation_token"}
         fn = lambda: _HANDLERS[method](p.db, params)  # noqa: E731
         return p.mutate(method, token if isinstance(token, str) else "", params, fn)
-    if method in ("review.bulk", "review.undo"):
+    if method == "review.bulk":
+        token = q.get("mutation_token")
+        params = {k: v for k, v in q.items() if k != "mutation_token"}
+        out = p.mutate(method, token if isinstance(token, str) else "", params,
+                       lambda: _bulk(p.db, params))
+        # Ein wiederholter Aufruf liefert das gespeicherte Ergebnis; dessen
+        # Texte folgen der heutigen Sprache, der Code ist massgeblich.
+        for item in out["results"]:
+            if "message" in item:
+                item["message"] = MESSAGES.get(item["code"], item["code"])
+        return out
+    if method == "review.undo":
         token = q.get("mutation_token")
         params = {k: v for k, v in q.items() if k != "mutation_token"}
         fn = lambda: _HANDLERS[method](p.db, params)  # noqa: E731

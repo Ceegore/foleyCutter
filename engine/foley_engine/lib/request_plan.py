@@ -1,9 +1,16 @@
-"""P2 reference: strict request normalization, deterministic mapping and counts.
+"""P2 reference: request normalization, deterministic mapping and counts.
 No IO from prompts, no authorization, no LLM, no export decisions.
+
+Three kinds of names are kept apart:
+* ``filename`` is an OUTPUT name the user typed: strictly validated;
+* ``label`` is display text: kept verbatim, the name stem is derived from it;
+* names of existing sources are observations: never validated as if we were
+  about to create them. An odd one can at most stay unmatched.
 """
+import hashlib
 import re
 import unicodedata
-from .contracts import strict_json, canonical_hash, normalize_token, parse_filename_hint
+from .contracts import strict_json, canonical_hash, normalize_token, parse_filename_hint, safe_token
 
 FIELDS = {'id','filename','label','expected_count','scope','target_description','loop','prompt','source_names'}
 ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z')
@@ -18,6 +25,24 @@ def _strip_media_ext(value):
     for ext in MEDIA_EXT:
         if low.endswith(ext) and len(value)>len(ext): return value[:-len(ext)]
     return value
+
+
+LABEL_CHARS = 1024
+BASE_CHARS = 100
+OPTION_LIMIT = 200
+
+
+def stem_of(value):
+    """Tolerant name stem of an observed file name or label; ``None`` if empty."""
+    token=safe_token(_strip_media_ext(value))
+    return shorten(token) if token else None
+
+
+def shorten(token):
+    """Bound a stem like ``preview_name`` does: cut plus digest, never silent reuse."""
+    if len(token)<=BASE_CHARS: return token
+    digest=hashlib.sha256(token.encode('utf-8')).hexdigest()[:12]
+    return token[:BASE_CHARS-13].rstrip('_-')+'_'+digest
 
 
 def ident(value):
@@ -43,14 +68,23 @@ def basename(value):
     return value
 
 
+def observed(value):
+    """Name of an existing source file: any printable text."""
+    text(value,512,optional=False)
+    if any(unicodedata.category(c).startswith('C') for c in value): raise ValueError('BAD_SOURCE_NAMES')
+    return value
+
+
 def normalize(raw):
     if not isinstance(raw,dict) or 'id' not in raw: raise ValueError('BAD_REQUEST')
-    key=ident(raw['id']); filename=raw.get('filename'); label=text(raw.get('label'),1024)
+    key=ident(raw['id']); filename=raw.get('filename'); label=text(raw.get('label'),65536)
     if filename is not None: basename(filename)
     if filename is None and label is None: raise ValueError('NAME_REQUIRED')
     prompt=text(raw.get('prompt'),65536)
     # Structured filename wins. Lower-priority hint conflicts still visible.
-    warnings=[f'UNKNOWN_FIELD:{k}' for k in sorted(set(raw)-FIELDS)]
+    warnings=[f'UNKNOWN_FIELD:{k}'[:128] for k in sorted(set(raw)-FIELDS)]
+    if label is not None and len(label)>LABEL_CHARS:
+        label=label[:LABEL_CHARS].rstrip(); warnings.append('LABEL_TRUNCATED')
     hint=None
     if prompt is not None:
         try: hint=parse_filename_hint(prompt)
@@ -59,7 +93,15 @@ def normalize(raw):
             warnings.append('PROMPT_HINT_CONFLICT_OR_UNSAFE')
     if filename is not None and hint is not None and normalize_token(filename)!=normalize_token(hint):
         warnings.append('STRUCTURED_NAME_OVERRIDES_HINT')
-    base=normalize_token(_strip_media_ext(filename or hint or label))
+    if filename or hint: base=shorten(normalize_token(_strip_media_ext(filename or hint)))
+    else:
+        # A label is display text ("Tür: zu?"): derive the stem, never reject it.
+        base=stem_of(label)
+        if base is None:
+            base=shorten('request_'+(safe_token(key,strip_extension=False) or 'x')); warnings.append('NAME_FALLBACK')
+        else:
+            try: normalize_token(_strip_media_ext(label))
+            except ValueError: warnings.append('NAME_ADJUSTED')
     count=raw.get('expected_count'); scope=raw.get('scope','request'); loop=raw.get('loop',False)
     if count is not None and (type(count) is not int or not 1<=count<=100000): raise ValueError('BAD_EXPECTED_COUNT')
     if scope not in ('request','source') or type(loop) is not bool: raise ValueError('BAD_SCOPE_OR_LOOP')
@@ -67,7 +109,7 @@ def normalize(raw):
     if not isinstance(sources,list) or len(sources)>1000: raise ValueError('BAD_SOURCE_NAMES')
     unique={}
     for name in sources:
-        basename(name); folded=unicodedata.normalize('NFKC',name).casefold()
+        observed(name); folded=unicodedata.normalize('NFKC',name).casefold()
         if folded in unique and unique[folded]!=name: raise ValueError('AMBIGUOUS_SOURCE_NAMES')
         unique[folded]=name
     result={'id':key,'filename':filename,'label':label,'base':base,'expected_count':count,'scope':scope,
@@ -82,18 +124,37 @@ def parse(raw):
         raise ValueError('BAD_REQUEST_DOCUMENT')
     rows=document['requests']
     if not isinstance(rows,list) or not 1<=len(rows)<=2000: raise ValueError('REQUEST_LIMIT')
-    result=[]; warnings=[]; seen=set()
-    for row in rows:
-        item,issues=normalize(row)
-        if item['id'] in seen: raise ValueError('DUPLICATE_REQUEST_ID')
-        seen.add(item['id']); result.append(item)
-        warnings.extend({'id':item['id'],'code':i} for i in issues)
-    return {'requests':result,'warnings':warnings}
+    result=parse_rows(rows)
+    if not result['requests']: raise ValueError(result['issues'][0]['code'])
+    return result
+
+
+def parse_rows(rows, lines=None):
+    """Normalize every row on its own; one bad row never rejects the others.
+
+    ``issues`` names the row (1-based), its id and, when known, its line.
+    ``severity`` is ``error`` for a skipped row, ``warning`` otherwise.
+    """
+    result=[]; issues=[]; seen={}
+    for index,row in enumerate(rows):
+        rid=row.get('id') if isinstance(row,dict) and isinstance(row.get('id'),str) else None
+        where={'row':index+1,'id':rid[:128] if rid else None,
+               'line':lines[index] if lines and index<len(lines) else None}
+        try:
+            item,codes=normalize(row)
+            if item['id'] in seen: raise ValueError('DUPLICATE_REQUEST_ID')
+        except ValueError as exc:
+            issues.append({**where,'severity':'error','code':str(exc)}); continue
+        seen[item['id']]=index; result.append(item)
+        issues.extend({**where,'severity':'warning','code':c} for c in codes)
+    return {'requests':result,'issues':issues,
+            'warnings':[{'id':i['id'],'code':i['code']} for i in issues if i['severity']=='warning']}
 
 
 def source(row):
     if not isinstance(row,dict) or set(row)!={'alias_id','sha256','basename'}: raise ValueError('BAD_SOURCE')
-    ident(row['alias_id']); basename(row['basename'])
+    ident(row['alias_id'])
+    if not isinstance(row['basename'],str) or not row['basename']: raise ValueError('BAD_SOURCE')
     if not isinstance(row['sha256'],str) or not SHA.fullmatch(row['sha256']): raise ValueError('BAD_SHA')
     return row
 
@@ -119,9 +180,11 @@ def mapping(sources, requests, explicit=None):
         else:
             options=sorted(exact.get(unicodedata.normalize('NFKC',name).casefold(),()))
             rule='source_name'
-            if not options: options=sorted(stems.get(normalize_token(name),())); rule='stem'
+            if not options:
+                # Unusable name (no Latin letters or digits): only this source stays unmatched.
+                stem=stem_of(name); options=sorted(stems.get(stem,())) if stem else []; rule='stem'
         result.append({'alias_id':a,'source_sha256':s['sha256'],'basename':name,'rule':rule if options or rule=='manual' else 'unresolved',
-                       'request_id':options[0] if len(options)==1 else None,'options':options,
+                       'request_id':options[0] if len(options)==1 else None,'options':options[:OPTION_LIMIT],
                        'status':'matched' if len(options)==1 else 'ambiguous' if options else 'unassigned'})
     return result
 

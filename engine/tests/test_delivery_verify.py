@@ -64,7 +64,8 @@ def test_verify_folder_issue_paths(tmp_path, monkeypatch):
     folder, _, _ = _folder(tmp_path)
     (folder / "extra.bin").write_bytes(b"x")
     report = delivery.verify_export(folder)
-    assert any(i["code"] == "unexpected_member" for i in report["issues"])
+    assert report["status"] == "ok" and report["issues"] == []
+    assert report["warnings"] == [{"code": "unexpected_member", "name": "extra.bin"}]
 
     folder2 = tmp_path / "folder2"
     folder2.mkdir()

@@ -74,6 +74,11 @@ def _sha(seed: int) -> str:
     return hashlib.sha256(str(seed).encode()).hexdigest()
 
 
+def _code(exc: Exception) -> str:
+    """Stabiler Fehlercode; der Text daneben ist fuer Menschen."""
+    return getattr(exc, "code", None) or str(exc)
+
+
 def _valid_doc(rows: list[dict]) -> str:
     return json.dumps({"schema_version": 1, "requests": rows})
 
@@ -116,7 +121,7 @@ class RequestTests(unittest.TestCase):
                             "expected_count": 0}])
         with self.assertRaises(ValueError) as ctx:
             req.handle(self.p, self.tools, "request.parse", {"json": doc})
-        self.assertEqual(str(ctx.exception), "BAD_EXPECTED_COUNT")
+        self.assertEqual(_code(ctx.exception), "BAD_EXPECTED_COUNT")
 
     def test_parse_rejects_traversal(self) -> None:
         doc = _valid_doc([{"id": "X1", "filename": "../hit.wav"}])
@@ -127,7 +132,7 @@ class RequestTests(unittest.TestCase):
         doc = _valid_doc([{"id": "X1", "filename": "CON.wav"}])
         with self.assertRaises(ValueError) as ctx:
             req.handle(self.p, self.tools, "request.parse", {"json": doc})
-        self.assertEqual(str(ctx.exception), "UNSAFE_NAME")
+        self.assertEqual(_code(ctx.exception), "UNSAFE_NAME")
 
     def test_parse_txt_single_request(self) -> None:
         raw = "ID: PK-1\nDateiname: `Tür schließen.wav`\nSoll: 3\n"
@@ -139,7 +144,7 @@ class RequestTests(unittest.TestCase):
         doc = _valid_doc([{"id": "X1"}])
         with self.assertRaises(ValueError) as ctx:
             req.handle(self.p, self.tools, "request.parse", {"json": doc})
-        self.assertEqual(str(ctx.exception), "NAME_REQUIRED")
+        self.assertEqual(_code(ctx.exception), "NAME_REQUIRED")
 
     def test_parse_ast_wrapped_requests(self) -> None:
         ast = {"kind": "requests", "warnings": ["TABLE_OK"],
@@ -207,7 +212,7 @@ class RequestTests(unittest.TestCase):
                 "json": doc, "expected_catalog_hash": "0" * 64,
                 "mutation_token": "tok-stale",
             })
-        self.assertEqual(str(ctx.exception), "STALE_REQUEST_CATALOG")
+        self.assertEqual(_code(ctx.exception), "STALE_REQUEST_CATALOG")
 
     def test_commit_warning_ack_required(self) -> None:
         doc = _valid_doc([{"id": "PKX", "filename": "x.wav",
@@ -219,7 +224,7 @@ class RequestTests(unittest.TestCase):
                 "json": doc, "expected_catalog_hash": preview["catalog_hash"],
                 "mutation_token": "tok-1",
             })
-        self.assertEqual(str(ctx.exception),
+        self.assertEqual(_code(ctx.exception),
                          "IMPORT_WARNINGS_REQUIRE_CONFIRMATION")
 
     # -- Mapping / Request.Assign ---------------------------------------
@@ -232,6 +237,7 @@ class RequestTests(unittest.TestCase):
         req.handle(self.p, self.tools, "request.commit", {
             "json": doc, "expected_catalog_hash": preview["catalog_hash"],
             "mutation_token": "seed-" + key,
+            "confirmed_warnings": True,  # gleicher Stamm ist hier Absicht
         })
         return preview
 
@@ -249,7 +255,9 @@ class RequestTests(unittest.TestCase):
         # Assignment-Zustand fuer die UI-Zuordnung (B16).
         self.assertEqual(listing["preview_hash"], preview["preview_hash"])
         self.assertEqual(listing["mapping"][0]["assignment_id"], asg)
-        self.assertEqual(listing["mapping"][0]["state_version"], 0)
+        # Der eindeutige Treffer ist bereits gespeichert (Version 0 -> 1).
+        self.assertEqual(listing["mapping"][0]["state_version"], 1)
+        self.assertTrue(listing["mapping"][0]["applied"])
 
         out = req.handle(self.p, self.tools, "request.assign", {
             "alias_id": aid, "request_external_key": "PK-SFX",
@@ -276,7 +284,7 @@ class RequestTests(unittest.TestCase):
                 "preview_hash": "f" * 64,
                 "mutation_token": "assign-stale",
             })
-        self.assertEqual(str(ctx.exception), "STALE_MAPPING_PREVIEW")
+        self.assertEqual(_code(ctx.exception), "STALE_MAPPING_PREVIEW")
 
     def test_manual_assign_resolves_ambiguous_and_is_visible(self) -> None:
         self._seed_request("PK-A", "door")
@@ -333,7 +341,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(listing["mapping"][0]["rule"], "source_name")
         req.handle(self.p, self.tools, "request.assign", {
             "alias_id": aid, "request_external_key": "PK-B",
-            "expected_state_version": 0,
+            "expected_state_version": listing["mapping"][0]["state_version"],
             "preview_hash": listing["preview_hash"],
             "mutation_token": "assign-override",
         })
@@ -363,7 +371,7 @@ class RequestTests(unittest.TestCase):
                 "items": items, "preview_hash": preview["preview_hash"],
                 "mutation_token": "bulk-1",
             })
-        self.assertEqual(str(ctx.exception), "STALE_REVISION")
+        self.assertEqual(_code(ctx.exception), "STALE_REVISION")
         rows = self.p.db.execute(
             "SELECT request_id FROM assignment ORDER BY order_index"
         ).fetchall()
@@ -422,7 +430,7 @@ class RequestTests(unittest.TestCase):
                 }],
                 "mutation_token": "name-1",
             })
-        self.assertEqual(str(ctx.exception), "STALE_NAME")
+        self.assertEqual(_code(ctx.exception), "STALE_NAME")
 
         out = req.handle(self.p, self.tools, "naming.apply", {
             "preview_hash": preview["preview_hash"],
@@ -439,11 +447,11 @@ class RequestTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(row["canonical_name_key"], "pk_sfx_wood_v001")
 
-    def test_naming_locked_when_artifact_published(self) -> None:
+    def test_published_artifact_does_not_block_rename(self) -> None:
         self._seed_request("PK", "wood")
         sid, aid, _ = _seed_source(self.p, _sha(21), "wood.wav")
         asg = _seed_assignment(self.p, sid, aid)
-        cid = self._seed_candidate(asg, "wood")
+        cid = self._seed_candidate(asg, "wood_v001")
         # Publiziertes Revisionsartefakt.
         rev = str(uuid.uuid4())
         self.p.db.execute("PRAGMA defer_foreign_keys=ON")
@@ -478,20 +486,21 @@ class RequestTests(unittest.TestCase):
         )
         preview = req.handle(self.p, self.tools, "naming.preview",
                              {"prefix": "PK", "candidate_ids": [cid]})
-        # Gesperrte Kandidaten werden mit Status geliefert; die Endung folgt
-        # dem tatsaechlichen Format (B21/B22).
-        self.assertTrue(preview["items"][0]["locked"])
-        self.assertTrue(preview["items"][0]["proposed_name"].endswith(".flac"))
-        with self.assertRaises(ValueError) as ctx:
-            req.handle(self.p, self.tools, "naming.apply", {
-                "preview_hash": preview["preview_hash"],
-                "items": [{
-                    "candidate_id": cid, "expected_state_version": 0,
-                    "proposed_name": preview["items"][0]["proposed_name"],
-                }],
-                "mutation_token": "name-locked",
-            })
-        self.assertEqual(str(ctx.exception), "NAMED_ARTIFACT_LOCKED")
+        # Jeder Clip hat ein Artefakt; der Name steckt in der Reservierung.
+        # Die Endung folgt dem tatsaechlichen Format (B21/B22).
+        self.assertFalse(preview["items"][0]["locked"])
+        self.assertEqual(preview["items"][0]["proposed_name"], "pk_wood_v001.flac")
+        req.handle(self.p, self.tools, "naming.apply", {
+            "preview_hash": preview["preview_hash"],
+            "items": [{
+                "candidate_id": cid, "expected_state_version": 0,
+                "proposed_name": preview["items"][0]["proposed_name"],
+            }],
+            "mutation_token": "name-published",
+        })
+        self.assertEqual(self.p.db.execute(
+            "SELECT canonical_name_key FROM name_reservation WHERE candidate_id=?",
+            (cid,)).fetchone()[0], "pk_wood_v001")
 
     def test_naming_preview_paginates_above_200(self) -> None:
         _sid, aid, _ = _seed_source(self.p, _sha(22), "many.wav")

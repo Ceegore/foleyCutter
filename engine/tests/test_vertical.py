@@ -745,7 +745,10 @@ class TestReopenAndConcurrency(_Base):
                 "ack": dto["warnings"],
                 "mutation_token": "rev-stale-" + uuid.uuid4().hex,
             })
-        self.assertIn(str(ctx.exception),
+        # The handler raises a readable message that ends in the stable code;
+        # the controller splits the two for the RPC error.
+        from foley_engine.controller import _code_and_message
+        self.assertIn(_code_and_message(ctx.exception)[0],
                       ("STALE_STATE_VERSION", "STALE_REVISION"))
 
     def test_editor_creates_proposal_not_active_revision(self) -> None:
@@ -825,8 +828,10 @@ class TestReopenAndConcurrency(_Base):
         first = review.handle(self.project, self.tools, "review.set", params)
         second = review.handle(self.project, self.tools, "review.set", params)
         self.assertEqual(first, second)
-        # Same token, different payload -> receipt conflict.
-        params["ack"] = []
+        # Same token, different payload -> receipt conflict. (A clean clip has
+        # no warnings to acknowledge any more, so vary the decision instead of
+        # the acknowledgements.)
+        params["decision"] = "rejected"
         with self.assertRaises(StoreError) as ctx:
             review.handle(self.project, self.tools, "review.set", params)
         self.assertEqual(ctx.exception.code, "RECEIPT_CONFLICT")

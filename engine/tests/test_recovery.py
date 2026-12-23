@@ -40,7 +40,8 @@ class FakeProject:
                 attempt_uuid TEXT, controller_epoch INTEGER, state TEXT,
                 result_json TEXT, ended_at TEXT
             );
-            CREATE TABLE batch (id TEXT PRIMARY KEY, project_id TEXT, state TEXT);
+            CREATE TABLE batch (id TEXT PRIMARY KEY, project_id TEXT, state TEXT,
+                                finished_at TEXT);
             CREATE TABLE batch_item (
                 id TEXT PRIMARY KEY, batch_id TEXT, assignment_id TEXT,
                 state TEXT, error_code TEXT
@@ -576,3 +577,41 @@ def test_publish_lease_check_matrix(tmp_path):
     _add_attempt(p, "att-valid", job_id="job-valid", state="running")
     assert lease("att-valid") == {"valid": True}
     p.close()
+
+
+def test_restart_makes_paused_and_cancelling_batches_recoverable(tmp_path):
+    """After a close or crash no worker runs any more. A paused batch must not
+    keep 'running' items with no job behind them (it could then be neither
+    resumed, cancelled nor retried), and a cancel that the crash overtook is
+    finished, not 'cancelling' for ever."""
+    p = FakeProject(tmp_path)
+    p.db.executescript(
+        """
+        INSERT INTO batch(id, project_id, state) VALUES
+            ('b-paused', 'proj-1', 'paused'), ('b-cancel', 'proj-1', 'cancelling'),
+            ('b-run', 'proj-1', 'running'), ('b-done', 'proj-1', 'completed');
+        INSERT INTO batch_item(id, batch_id, assignment_id, state, error_code) VALUES
+            ('i1', 'b-paused', 'a1', 'running', NULL),
+            ('i2', 'b-paused', 'a2', 'queued', NULL),
+            ('i3', 'b-cancel', 'a3', 'running', NULL),
+            ('i4', 'b-cancel', 'a4', 'queued', NULL),
+            ('i5', 'b-cancel', 'a5', 'succeeded', NULL),
+            ('i6', 'b-run', 'a6', 'running', NULL),
+            ('i7', 'b-done', 'a7', 'succeeded', NULL);
+        """
+    )
+    rec.reconcile_after_crash(p)
+    batches = dict(p.db.execute("SELECT id, state FROM batch").fetchall())
+    items = {row[0]: (row[1], row[2]) for row in
+             p.db.execute("SELECT id, state, error_code FROM batch_item")}
+    assert batches == {"b-paused": "paused", "b-cancel": "cancelled",
+                       "b-run": "interrupted", "b-done": "completed"}
+    assert items["i1"] == ("interrupted", "INTERRUPTED")     # resumable
+    assert items["i2"] == ("queued", None)
+    assert items["i3"] == ("cancelled", "CANCELLED")
+    assert items["i4"] == ("cancelled", "CANCELLED")
+    assert items["i5"] == ("succeeded", None)
+    assert items["i6"] == ("interrupted", "INTERRUPTED")
+    assert items["i7"] == ("succeeded", None)
+    finished = p.db.execute("SELECT finished_at FROM batch WHERE id='b-cancel'").fetchone()[0]
+    assert finished

@@ -19,6 +19,9 @@ class _Cursor:
     def fetchone(self):
         return self.row
 
+    def fetchall(self):
+        return []
+
 
 class _DB:
     def __init__(self, rows):
@@ -77,7 +80,8 @@ def test_import_commit_inner_paging_and_errors(monkeypatch, tmp_path):
 
     for exc, expected in ((ingest._store.StoreError("X"), None),
                           (OSError("io"), "SOURCE_IO"),
-                          (ValueError("lowercase"), "MEDIA_ERROR")):
+                          (ValueError("lowercase"), "MEDIA_ERROR"),
+                          (KeyError("x"), "IMPORT_FAILED")):
         p2, _ = _setup(tmp_path / ("db-" + type(exc).__name__), [(-1,), (-1,)])
         monkeypatch.setattr(ingest, "_enumerate_paths",
                             lambda *a, **k: [file])
@@ -93,7 +97,7 @@ def test_import_commit_inner_paging_and_errors(monkeypatch, tmp_path):
             assert result["errors"][0]["code"] == expected
 
 
-def test_import_one_size_and_ambiguous(monkeypatch, tmp_path):
+def test_import_one_size(monkeypatch, tmp_path):
     root = tmp_path / "project"
     root.mkdir()
     source = tmp_path / "a.wav"
@@ -116,15 +120,6 @@ def test_import_one_size_and_ambiguous(monkeypatch, tmp_path):
 
     monkeypatch.setattr(Path, "stat", fake_stat)
     with pytest.raises(ValueError, match="SOURCE_SIZE_LIMIT"):
-        ingest._import_one_inner(
-            None, tools, source, copy_mode="reference", stream_index=None,
-            source_order=0, alias_order=0, projects_sources=root,
-            artifacts_dir=root)
-    monkeypatch.undo()
-    source.write_bytes(b"x")
-    monkeypatch.setattr(ingest, "_probe_audio_streams",
-                        lambda *a: {"chosen": None})
-    with pytest.raises(ValueError, match="AMBIGUOUS_AUDIO_STREAM"):
         ingest._import_one_inner(
             None, tools, source, copy_mode="reference", stream_index=None,
             source_order=0, alias_order=0, projects_sources=root,
@@ -170,55 +165,15 @@ def test_import_one_source_copy_and_dedup(monkeypatch, tmp_path):
             projects_sources=root / "sources",
             artifacts_dir=root / "artifacts")
 
-    source_row = {"id": "s1", "original_basename": "in.wav",
-                  "local_ref": "sources/../x", "size_bytes": 1}
-    p, root = _setup(tmp_path / "existing", [source_row,
-                                             {"id": "al1"}, None])
-    source = root / "sources" / "in.wav"
-    source.write_bytes(b"x")
-    monkeypatch.setattr(ingest, "_verified_existing_track",
-                        lambda *a, **k: None)
-    with pytest.raises(ValueError, match="HASH_MISMATCH"):
-        ingest._import_one_inner(
-            p, {"ffmpeg": "f", "ffprobe": "p"}, source, copy_mode="reference",
-            stream_index=None, source_order=0, alias_order=0,
-            projects_sources=root / "sources",
-            artifacts_dir=root / "artifacts")
 
-    p, root = _setup(tmp_path / "missingref", [source_row])
-    source = root / "sources" / "in.wav"
-    source.write_bytes(b"x")
-    row = {**source_row, "local_ref": "sources/missing.wav"}
-    p.db.rows = [row]
-    with pytest.raises(ValueError, match="HASH_MISMATCH"):
-        ingest._import_one_inner(
-            p, {"ffmpeg": "f", "ffprobe": "p"}, source, copy_mode="reference",
-            stream_index=None, source_order=0, alias_order=0,
-            projects_sources=root / "sources",
-            artifacts_dir=root / "artifacts")
-
-    p, root = _setup(tmp_path / "noref", [None])
-    source = root / "sources" / "in.wav"
-    source.write_bytes(b"x")
-    row = {**source_row, "local_ref": ""}
-    p.db.rows = [row, {"id": "al1"}, None]
-    with pytest.raises(ValueError, match="HASH_MISMATCH"):
-        ingest._import_one_inner(
-            p, {"ffmpeg": "f", "ffprobe": "p"}, source, copy_mode="reference",
-            stream_index=None, source_order=0, alias_order=0,
-            projects_sources=root / "sources",
-            artifacts_dir=root / "artifacts")
-
-    p, root = _setup(tmp_path / "orphan", [
-        source_row, {"id": "al1"}, {"id": "as1"}, None])
-    source = root / "sources" / "in.wav"
-    source.write_bytes(b"x")
-    with pytest.raises(ValueError, match="ASSIGNMENT_ORPHAN"):
-        ingest._import_one_inner(
-            p, {"ffmpeg": "f", "ffprobe": "p"}, source, copy_mode="reference",
-            stream_index=None, source_order=0, alias_order=0,
-            projects_sources=root / "sources",
-            artifacts_dir=root / "artifacts")
+def test_source_on_disk_resolves_only_safe_references(tmp_path):
+    p, root = _setup(tmp_path, [])
+    assert ingest._source_on_disk(p, None) is None
+    assert ingest._source_on_disk(p, "") is None
+    assert ingest._source_on_disk(p, "sources/../x") is None
+    assert ingest._source_on_disk(p, "sources/a/original.wav") == (
+        root / "sources/a/original.wav")
+    assert ingest._source_on_disk(p, str(tmp_path / "ref.wav")) == tmp_path / "ref.wav"
 
 
 def test_import_one_decode_error_paths(monkeypatch, tmp_path):

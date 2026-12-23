@@ -60,10 +60,21 @@ def test_t12_dc_is_reported_and_removed_without_audible_change():
 def test_t12_source_clip_over_fullscale_is_review_not_silent_clamp():
     x = noise_track(2400, seed=2, level=0.4)
     x[1000:1200, 0] = 1.0
-    with pytest.raises(ValueError, match="OVER_RANGE"):
-        apply(x, 48000, NATIVE)
+    # +1.0 is not representable. No clamp and no refusal: one constant gain
+    # for the whole clip, recorded in the trace and raised as a warning that
+    # has to be acknowledged (ADR-015).
+    q, trace = apply(x, 48000, NATIVE)
+    assert "SOURCE_PEAK_REVIEW" in trace["warnings"]
+    assert "OVER_RANGE_ATTENUATED" in trace["warnings"]
+    gain = ops(trace, "gain")[0]
+    assert gain["enabled"] is False and -1e-5 < float(gain["applied_db"]) < 0
+    assert q.max() == 2**23 - 1 and q.shape == x.shape
+    # Not a clamp: every other sample is scaled by the same factor.
+    factor = 10 ** (float(gain["applied_db"]) / 20)
+    assert np.array_equal(q, np.rint(x * factor * 2**23).astype(q.dtype))
     q, trace = apply(x, 48000, render_recipe.recipe(rate="native", peak_target_mdb=-3000))
     assert "SOURCE_PEAK_REVIEW" in trace["warnings"]
+    assert "OVER_RANGE_ATTENUATED" not in trace["warnings"]
     assert q.max() < 2**23 - 1
     assert q.shape == x.shape
 
@@ -120,9 +131,18 @@ def test_t13_attack_shorter_than_safe_pre_clamps_fade():
     q, trace = apply(x, 48000,
                      render_recipe.recipe(rate="native", fade_in=100,
                                           fade_out=0, safe_pre=3, safe_tail=0))
-    assert ops(trace, "fade")[0]["applied"] == [3, 0]
+    # The requested fade is applied in full and reaches past the 3 safe
+    # frames into the attack: that is what the warning is for (ADR-015). The
+    # automatic path never asks for more than its safe region.
+    assert ops(trace, "fade")[0] == {"type": "fade", "requested": [100, 0],
+                                     "applied": [100, 0], "safe_regions": [3, 0]}
     assert "ATTACK_TAIL_RISK" in trace["warnings"]
     assert q[0, 0] == 0
+    _, inside = apply(x, 48000,
+                      render_recipe.recipe(rate="native", fade_in=3,
+                                           fade_out=0, safe_pre=3, safe_tail=0))
+    assert ops(inside, "fade")[0]["applied"] == [3, 0]
+    assert "ATTACK_TAIL_RISK" not in inside["warnings"]
 
 
 # --- T14/T59: Resample-Formel, Kanaele, Gain, kein verstecktes Limiting ------
@@ -198,16 +218,27 @@ def test_t85_negative_fullscale_legal_but_overshoot_hard_blocks():
     assert q[0, 0] == -(2**23)
     assert "SOURCE_PEAK_REVIEW" in trace["warnings"]
     assert "CLIPPING" not in trace["warnings"]
+    # Overshoot is never clamped. The primitive still refuses it outright ...
     for bad in (-1.0000001, 1.0):
         with pytest.raises(ValueError, match="OVER_RANGE|QUANTIZATION"):
-            apply(np.array([[bad, 0.0], [0.1, 0.1]], dtype=np.float64), 48000, NATIVE)
+            dsp.quantize(np.array([[bad, 0.0], [0.1, 0.1]], dtype=np.float64), 24)
+    # ... and a render brings the clip into range with one documented gain.
+    for bad, edge in ((-1.0000001, -(2**23)), (1.0, 2**23 - 1)):
+        q, trace = apply(np.array([[bad, 0.0], [0.1, 0.1]], dtype=np.float64), 48000, NATIVE)
+        assert q[0, 0] == edge
+        assert "OVER_RANGE_ATTENUATED" in trace["warnings"]
+        assert float(ops(trace, "gain")[0]["applied_db"]) < 0
 
 
 def test_t85_pcm16_near_max_rounds_to_unrepresentable_and_blocks():
     # 32767.6 / 32768 wird von rint auf 32768 gerundet -> nicht darstellbar
     value = np.array([[32767.5 / 32768.0, 0.0]], dtype=np.float64)
     with pytest.raises(ValueError, match="QUANTIZATION_OVER_RANGE"):
-        apply(value, 48000, render_recipe.recipe(rate="native", bits=16))
+        dsp.quantize(value, 16)
+    # In a render the value is above the largest 16-bit step and is brought
+    # down to it by the documented gain instead of rounding out of range.
+    q, trace = apply(value, 48000, render_recipe.recipe(rate="native", bits=16))
+    assert q[0, 0] == 32767 and "OVER_RANGE_ATTENUATED" in trace["warnings"]
     value = np.array([[32767.0 / 32768.0, 0.0]], dtype=np.float64)
     q, _ = apply(value, 48000, render_recipe.recipe(rate="native", bits=16))
     assert q[0, 0] == 32767
@@ -285,7 +316,12 @@ def test_t42_loop_frame_count_and_seam_metrics():
     for key in ("wrap_jump_peak", "wrap_slope_change_peak", "internal_step_peak"):
         assert np.isfinite(float(trace["seam"][key]))
     assert "LOOP_SEAM_REVIEW" in trace["warnings"]
-    np.testing.assert_array_equal(q, dsp.quantize(dsp.loop(x, l), 24))
+    # The blend law follows the measured likeness of tail and head.
+    seam_r = dsp.seam_correlation(x, l)
+    np.testing.assert_array_equal(q, dsp.quantize(dsp.loop(x, l, seam_r), 24))
+    loop_op = next(op for op in trace["operations"] if op["type"] == "loop")
+    assert loop_op["algorithm"] == "power_compensated_v1"
+    assert float(loop_op["correlation"]) == seam_r
     for bad in (0.0, 1, 500, -1):
         with pytest.raises(ValueError):
             apply(x, 48000, render_recipe.recipe(rate="native", mode="loop", crossfade=bad))

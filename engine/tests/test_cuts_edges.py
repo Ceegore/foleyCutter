@@ -186,6 +186,9 @@ def _patch_rendering(monkeypatch, *, filename="test_v001.wav", stem="test",
     monkeypatch.setattr(cuts.rendering, "persist_render_artifact",
                         lambda *_a, **kw: {"artifact_id": kw["artifact_id"]})
     monkeypatch.setattr(cuts.rendering, "render_warnings", lambda _trace: [])
+    # The artifact row is not really written here (persist is stubbed), so no
+    # QC rows that would reference it.
+    monkeypatch.setattr(cuts.rendering, "render_qc", lambda _trace: [])
 
 
 def _cut_q(**overrides):
@@ -246,9 +249,14 @@ def test_candidate_name_errors_and_artifact_branch():
                              UUID1)
     cand = {"name_namespace": "ns", "variant_no": 1}
     stem = {"canonical_name_key": "custom_v001"}
-    art = {"relative_audio_path": "media/custom-name.wav"}
-    assert cuts._candidate_name(Conn([cand], [stem], [art]), UUID1) == "custom-name.wav"
+    # The name is the reservation plus the format of the current revision, not
+    # the file name inside the artifact folder: that is what lets a rename work.
     expected = cuts.preview_name("", "custom", 1, "wav")
+    art = {"relative_audio_path": "media/rendered-under-another-name.wav"}
+    assert cuts._candidate_name(Conn([cand], [stem], [art]), UUID1) == expected
+    flac = {"relative_audio_path": "media/rendered-under-another-name.FLAC"}
+    assert cuts._candidate_name(Conn([cand], [stem], [flac]), UUID1) == \
+        cuts.preview_name("", "custom", 1, "flac")
     assert cuts._candidate_name(Conn([cand], [stem], [None]), UUID1) == expected
 
 
@@ -320,11 +328,19 @@ def test_default_base_name_paths():
     assert cuts._default_base_name(
         Conn(assign_no_req, source), "p1"
     ) == cuts.normalize_token(source["original_basename"])
-    with pytest.raises(ValueError, match="BAD_BASE_NAME"):
-        cuts._default_base_name(Conn(assign_no_req), "p1")
-    with pytest.raises(ValueError, match="BAD_BASE_NAME"):
-        cuts._default_base_name(
-            Conn(assign_no_req, {"original_basename": " "}), "p1")
+    # No usable name anywhere: the clip is named after the source id instead
+    # of failing the cut.
+    assert cuts._default_base_name(Conn(assign_no_req), "p1") == "clip_s1"
+    assert cuts._default_base_name(
+        Conn(assign_no_req, {"original_basename": " "}), "p1") == "clip_s1"
+    # A source file name that is valid on disk but not as an output token is
+    # sanitised, not rejected.
+    assert cuts._default_base_name(
+        Conn(assign_no_req, {"original_basename": "take..2.wav"}), "p1") == "take_2"
+    assert cuts._default_base_name(
+        Conn(assign_no_req, {"original_basename": "T\u00fcr: zu?.mov"}), "p1") == "tuer_zu"
+    assert cuts._default_base_name(
+        Conn(assign_no_req, {"original_basename": "\u30c9\u30a2.wav"}), "p1") == "clip_s1"
 
 
 def test_namespace_for_assignment_paths():

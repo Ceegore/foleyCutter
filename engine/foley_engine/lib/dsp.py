@@ -1,7 +1,6 @@
 """Pure DSP reference; [frames,channels]; no I/O, no hidden processing."""
 import math
 import numpy as np
-from scipy.signal import resample_poly
 
 
 def signal(x):
@@ -17,6 +16,11 @@ def resample(x, in_rate, out_rate):
         raise ValueError('BAD_RATE')
     if in_rate == out_rate:
         return x.copy()
+    # Imported here, not at module level: SciPy's signal package pulls in most
+    # of SciPy (hundreds of files, >100 MB of native code). Loading that in
+    # every engine process cost seconds on a healthy machine and minutes on a
+    # busy one, although a 48 kHz source rendered at 48 kHz never resamples.
+    from scipy.signal import resample_poly
     gcd = math.gcd(in_rate, out_rate)
     y = resample_poly(x, out_rate//gcd, in_rate//gcd, axis=0, window=('kaiser',5.0), padtype='constant')
     if len(y) != (len(x)*out_rate+in_rate-1)//in_rate:
@@ -37,15 +41,49 @@ def fades(x, start_frames, end_frames):
     return y
 
 
-def loop(x, crossfade_frames):
+def seam_correlation(x, crossfade_frames):
+    """How alike the two stretches are that a loop crossfade blends: the last
+    ``crossfade_frames`` and the first ``crossfade_frames`` of ``x``.
+
+    1.0 = the same waveform (a hum, a tone), 0.0 = unrelated (rain, cloth,
+    room tone - most foley textures). Negative values are clamped to 0.
+    """
+    x = signal(x)
+    n, l = len(x), crossfade_frames
+    if type(l) is not int or l < 2 or 2*l >= n:
+        raise ValueError('LOOP_BOUNDS')
+    tail, head = x[n-l:], x[:l]
+    power = float(np.sum(tail*tail))*float(np.sum(head*head))
+    if power <= 0:
+        return 1.0
+    return float(min(1.0, max(0.0, float(np.sum(tail*head))/math.sqrt(power))))
+
+
+def loop(x, crossfade_frames, correlation=1.0):
+    """Loop by crossfading the tail into the head; output is ``n - l`` frames.
+
+    With ``correlation=1.0`` the blend is the plain linear crossfade. That is
+    right when tail and head are the same waveform. For unrelated material it
+    is not: two uncorrelated signals at half gain each add up to 3 dB less
+    power, so the loop dips audibly once per repeat. Passing the measured
+    ``seam_correlation`` divides the blend by the gain the mix would have for
+    that correlation, which keeps the level constant through the seam. The
+    weights are still 1 and 0 at the ends, so the wrap stays continuous.
+    """
     x = signal(x)
     n, l = len(x), crossfade_frames
     if type(l) is not int or l < 0 or l == 1 or (l and 2*l >= n):
         raise ValueError('LOOP_BOUNDS')
+    if not isinstance(correlation, (int, float)) or isinstance(correlation, bool) \
+            or not 0.0 <= float(correlation) <= 1.0:
+        raise ValueError('LOOP_CORRELATION')
     if not l:
         return x.copy()
     w = np.linspace(0,1,l)[:,None]
-    return np.concatenate([x[l:n-l], (1-w)*x[n-l:]+w*x[:l]], axis=0)
+    blend = (1-w)*x[n-l:]+w*x[:l]
+    if correlation < 1.0:
+        blend = blend/np.sqrt((1-w)**2+w**2+2*w*(1-w)*float(correlation))
+    return np.concatenate([x[l:n-l], blend], axis=0)
 
 
 def quantize(x, bits):

@@ -31,6 +31,7 @@ from typing import Any, Mapping, Optional
 
 from . import BUILD, CONTRACT_ID, PROTOCOL_VERSION
 from .controller import Controller, build_controller, verify_export_dir
+from .lib.i18n import load_language, tr
 from .lib.rpc import (ServiceError, TransportError, dispatch_request,
                       encode_message, read_message)
 
@@ -139,7 +140,7 @@ class _StdoutWriter:
             fallback = {
                 "v": 1, "type": "response", "id": rid,
                 "error": {"code": "RESPONSE_TOO_LARGE",
-                          "message": "Ergebnis zu gross",
+                          "message": tr("Ergebnis zu gross", "The result is too large"),
                           "retryable": False, "details": {}},
             }
             try:
@@ -194,9 +195,52 @@ class _ReaderFailure:
         self.exc = exc
 
 
+def _private_protocol_streams() -> tuple[Any, Any]:
+    """Moves the JSON-lines pipes off fds 0/1 and returns ``(reader, writer)``.
+
+    Why: the reader thread sits in a blocking read on the request pipe for the
+    whole life of the controller. On Windows a child process is handed the
+    parent's standard handles, and a pipe handle with a synchronous read
+    pending blocks every other operation on it. The analysis worker touches
+    its stdin while Python starts up, so it froze right there until the next
+    request arrived on the pipe: a batch only moved while something happened
+    to be polling, and stood still otherwise. The same sharing let any stray
+    ``print`` in a child process write into the response pipe and break the
+    protocol for the desktop app.
+
+    Afterwards the protocol pipes are private, non-inheritable descriptors;
+    fd 0 is the null device and fd 1 is stderr, which is all a child (or a
+    library that prints) can reach.
+    """
+    try:
+        # Only when the process really talks over its own fds 0 and 1. With
+        # replaced streams (embedding, tests) the descriptors are not ours to
+        # rearrange.
+        if sys.stdin.buffer.fileno() != 0 or sys.stdout.buffer.fileno() != 1:
+            return sys.stdin.buffer, sys.stdout.buffer
+    except (AttributeError, OSError, ValueError):
+        return sys.stdin.buffer, sys.stdout.buffer
+    try:
+        in_fd = os.dup(0)
+        out_fd = os.dup(1)
+        os.set_inheritable(in_fd, False)
+        os.set_inheritable(out_fd, False)
+        null_fd = os.open(os.devnull, os.O_RDWR)
+        try:
+            os.dup2(null_fd, 0)
+            os.dup2(2, 1)
+        finally:
+            os.close(null_fd)
+        return os.fdopen(in_fd, "rb"), os.fdopen(out_fd, "wb")
+    except (OSError, ValueError):
+        # No real descriptors (embedded interpreter, tests with fake streams):
+        # fall back to the standard streams.
+        return sys.stdin.buffer, sys.stdout.buffer
+
+
 def _run_controller_loop(controller: Controller, args: argparse.Namespace) -> int:
-    stdin = sys.stdin.buffer
-    writer = _StdoutWriter(sys.stdout.buffer)
+    stdin, stdout = _private_protocol_streams()
+    writer = _StdoutWriter(stdout)
     methods = _methods_map(controller)
 
     # Signale: sauberer Shutdown-Wunsch. Durch den Owner-Thread verarbeitet.
@@ -307,25 +351,31 @@ _BATCH_PROFILES = frozenset({"general", "event", "impulse", "texture"})
 
 def _load_batch_config(path: Path) -> dict[str, Any]:
     if not path.is_file():
-        raise ServiceError("BATCH_CONFIG_MISSING", "batch config fehlt")
+        raise ServiceError("BATCH_CONFIG_MISSING", tr("batch config fehlt",
+                                                      "Batch config is missing"))
     try:
         doc = json.loads(path.read_bytes())
     except (OSError, ValueError) as exc:
-        raise ServiceError("BATCH_CONFIG_INVALID", "batch config unlesbar") from exc
+        raise ServiceError("BATCH_CONFIG_INVALID", tr("batch config unlesbar",
+                                                      "Batch config cannot be read")) from exc
     if not isinstance(doc, dict):
-        raise ServiceError("BATCH_CONFIG_INVALID", "batch config kein Objekt")
+        raise ServiceError("BATCH_CONFIG_INVALID", tr("batch config kein Objekt",
+                                                      "Batch config is not an object"))
     ids = doc.get("assignment_ids")
     if not isinstance(ids, list) or not ids or len(ids) > 200:
-        raise ServiceError("BATCH_CONFIG_INVALID", "assignment_ids ungueltig")
+        raise ServiceError("BATCH_CONFIG_INVALID", tr("assignment_ids ungueltig",
+                                                      "assignment_ids is invalid"))
     for one in ids:
         if not isinstance(one, str) or not one:
-            raise ServiceError("BATCH_CONFIG_INVALID", "assignment_id ungueltig")
+            raise ServiceError("BATCH_CONFIG_INVALID", tr("assignment_id ungueltig",
+                                                          "assignment_id is invalid"))
     profile = doc.get("profile", "general")
     if not isinstance(profile, str) or profile not in _BATCH_PROFILES:
-        raise ServiceError("BATCH_CONFIG_INVALID", "profile ungueltig")
+        raise ServiceError("BATCH_CONFIG_INVALID", tr("profile ungueltig", "profile is invalid"))
     token = doc.get("mutation_token")
     if token is not None and (not isinstance(token, str) or not token):
-        raise ServiceError("BATCH_CONFIG_INVALID", "mutation_token ungueltig")
+        raise ServiceError("BATCH_CONFIG_INVALID", tr("mutation_token ungueltig",
+                                                      "mutation_token is invalid"))
     return {"assignment_ids": ids, "profile": profile, "mutation_token": token}
 
 
@@ -350,7 +400,8 @@ def _wait_batch_terminal(controller: Controller, batch_id: str,
         if state in {"completed", "completed_with_issues", "cancelled", "failed", "interrupted"}:
             return last
         if _time.monotonic() > deadline:
-            raise ServiceError("BATCH_TIMEOUT", "Batch hat Zeitlimit ueberschritten",
+            raise ServiceError("BATCH_TIMEOUT", tr("Batch hat Zeitlimit ueberschritten",
+                                                   "The batch exceeded its time limit"),
                                details={"state": state})
         _time.sleep(_TICK_INTERVAL_S)
 
@@ -435,27 +486,31 @@ def _parser() -> argparse.ArgumentParser:
     p_doc.set_defaults(func=cmd_doctor)
 
     p_ctl = sub.add_parser("controller")
-    p_ctl.add_argument("--stdio", action="store_true", help="JSONL auf stdin/stdout")
+    p_ctl.add_argument("--stdio", action="store_true", help=tr("JSONL auf stdin/stdout",
+                                                               "JSONL on stdin/stdout"))
     p_ctl.set_defaults(func=cmd_controller)
 
     p_bat = sub.add_parser("batch")
-    p_bat.add_argument("--project", required=True, help="Projektordner (absolut)")
-    p_bat.add_argument("--config", required=True, help="Batch-Konfiguration (JSON)")
+    p_bat.add_argument("--project", required=True, help=tr("Projektordner (absolut)",
+                                                           "Project folder (absolute path)"))
+    p_bat.add_argument("--config", required=True, help=tr("Batch-Konfiguration (JSON)",
+                                                          "Batch configuration (JSON)"))
     p_bat.set_defaults(func=cmd_batch)
 
     p_ver = sub.add_parser("verify")
-    p_ver.add_argument("--export", required=True, help="Ordner oder ZIP")
+    p_ver.add_argument("--export", required=True, help=tr("Ordner oder ZIP", "Folder or ZIP"))
     p_ver.set_defaults(func=cmd_verify)
 
     return parser
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    load_language()
     parser = _parser()
     args = parser.parse_args(argv)
     _setup_logging(args.verbose)
     if args.cmd == "controller" and not args.stdio:
-        parser.error("controller benoetigt --stdio")
+        parser.error(tr("controller benoetigt --stdio", "controller requires --stdio"))
     try:
         return int(args.func(args))
     except ServiceError as exc:
@@ -471,6 +526,19 @@ if __name__ == "__main__":
     # ist no-op im Entwicklungsmodus und verhindert Worker-Rekursion im
     # gefrorenen Build.
     multiprocessing.freeze_support()
-    sys.exit(main())
+    _code = main()
+    # Der Stdin-Leser ist ein Daemon-Thread, der in einem blockierenden Read
+    # haengt, solange die Gegenseite die Pipe offen haelt. Beim normalen
+    # Interpreter-Ende versucht Python, den Puffer von ``sys.stdin`` zu
+    # sperren, den dieser Thread haelt, und bricht mit "Fatal Python error:
+    # _enter_buffered_busy" ab: ein sauberer Shutdown sah nach aussen wie ein
+    # Absturz aus. Zu diesem Zeitpunkt ist das Projekt geschlossen und alles
+    # geschrieben; also Ausgaben leeren und den Prozess direkt beenden.
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.flush()
+        except Exception:  # noqa: BLE001 - Ausgabe kann bereits geschlossen sein
+            pass
+    os._exit(_code if isinstance(_code, int) else 1)
 
 

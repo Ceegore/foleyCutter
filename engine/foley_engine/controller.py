@@ -26,6 +26,7 @@ from typing import Any, Callable, Mapping, Optional
 
 from . import BUILD, CONTRACT_ID, FEATURES, PROTOCOL_VERSION, SCHEMA_VERSION
 from . import cuts, delivery, ingest, library, review
+from .lib.i18n import set_language, tr
 from .lib.rpc import ServiceError
 from .store import CLOCK, DB_NAME, META_NAME, Project, StoreError
 
@@ -69,6 +70,7 @@ _TOKEN_RE = re.compile(r"^[A-Za-z0-9_.:\-]{1,400}$")
 # erfordern. Alles andere laeuft ausschliesslich gegen ein geoeffnetes Projekt.
 _LIFECYCLE_METHODS = frozenset({
     "hello",
+    "ui.language",
     "doctor",
     "get_state",
     "project.create",
@@ -91,22 +93,26 @@ def _load_contract(path: Path = _CONTRACT_PATH) -> dict[str, Any]:
 
 def _load_contract_map(path: Path, *, shared_dir: Path) -> dict[str, Any]:
     if not path.is_file():
-        raise ServiceError("CONTRACT_MISSING", f"RPC-Vertrag fehlt: {path.name}")
+        raise ServiceError("CONTRACT_MISSING", tr(f"RPC-Vertrag fehlt: {path.name}",
+                                                  f"RPC contract missing: {path.name}"))
     try:
         raw = path.read_bytes()
     except OSError as exc:
-        raise ServiceError("CONTRACT_UNREADABLE", "RPC-Vertrag unlesbar") from exc
+        raise ServiceError("CONTRACT_UNREADABLE", tr("RPC-Vertrag unlesbar",
+                                                     "RPC contract cannot be read")) from exc
     try:
         doc = json.loads(raw)
     except ValueError as exc:
-        raise ServiceError("CONTRACT_INVALID", "RPC-Vertrag kein valides JSON") from exc
+        raise ServiceError("CONTRACT_INVALID", tr("RPC-Vertrag kein valides JSON",
+                                                  "RPC contract is not valid JSON")) from exc
     if not isinstance(doc, dict) or not doc:
-        raise ServiceError("CONTRACT_INVALID", "RPC-Vertrag leer")
+        raise ServiceError("CONTRACT_INVALID", tr("RPC-Vertrag leer", "RPC contract is empty"))
     shared = _load_shared_candidate(shared_dir)
     if _CANDIDATE_REF in raw.decode("utf-8", errors="ignore"):
         if shared is None:
             raise ServiceError("CONTRACT_INVALID",
-                               "Shared-DTO fehlt fuer Referenzaufloesung")
+                               tr("Shared-DTO fehlt fuer Referenzaufloesung",
+                                  "Shared DTO missing, references cannot be resolved"))
         _resolve_candidate_refs(doc, shared)
     return doc
 
@@ -120,9 +126,11 @@ def _load_shared_candidate(shared_dir: Path = _SHARED_DIR) -> Optional[dict[str,
     try:
         doc = json.loads(path.read_bytes())
     except (OSError, ValueError) as exc:
-        raise ServiceError("CONTRACT_INVALID", "Shared-DTO unlesbar") from exc
+        raise ServiceError("CONTRACT_INVALID", tr("Shared-DTO unlesbar",
+                                                  "Shared DTO cannot be read")) from exc
     if not isinstance(doc, dict):
-        raise ServiceError("CONTRACT_INVALID", "Shared-DTO nicht Objekt")
+        raise ServiceError("CONTRACT_INVALID", tr("Shared-DTO nicht Objekt",
+                                                  "Shared DTO is not an object"))
     return doc
 
 
@@ -176,20 +184,24 @@ def _ensure_dialect(schema: dict[str, Any]) -> dict[str, Any]:
 
 def _build_validators(contract: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     if Draft202012Validator is None:
-        raise ServiceError("JSONSCHEMA_MISSING", "jsonschema nicht installiert")
+        raise ServiceError("JSONSCHEMA_MISSING", tr("jsonschema nicht installiert",
+                                                    "jsonschema is not installed"))
     out: dict[str, dict[str, Any]] = {}
     for name, entry in contract.items():
         if not isinstance(entry, dict) or set(entry) != {"params", "result"}:
-            raise ServiceError("CONTRACT_INVALID", f"Eintrag {name} ungueltig")
+            raise ServiceError("CONTRACT_INVALID", tr(f"Eintrag {name} ungueltig",
+                                                      f"Entry {name} is invalid"))
         p_schema = entry["params"]
         r_schema = entry["result"]
         for label, schema in (("params", p_schema), ("result", r_schema)):
             if not isinstance(schema, dict):
-                raise ServiceError("CONTRACT_INVALID", f"{name}.{label} kein Objekt")
+                raise ServiceError("CONTRACT_INVALID", tr(f"{name}.{label} kein Objekt",
+                                                          f"{name}.{label} is not an object"))
             _ensure_dialect(schema)
             if schema.get("$schema") != \
                     "https://json-schema.org/draft/2020-12/schema":
-                raise ServiceError("CONTRACT_INVALID", f"{name}.{label} nicht 2020-12")
+                raise ServiceError("CONTRACT_INVALID", tr(f"{name}.{label} nicht 2020-12",
+                                                          f"{name}.{label} is not 2020-12"))
             _strip_local_ids(schema)
             cls = validator_for(schema, default=Draft202012Validator)  # type: ignore
             cls.check_schema(schema)
@@ -227,7 +239,8 @@ def _first_error(validator: Any, value: Any, label: str) -> None:
     pointer = ".".join(str(p) for p in err.absolute_path) or "/"
     raise ServiceError(
         "BAD_PARAMS" if label == "params" else "BAD_RESULT",
-        f"{label} ungueltig: {err.validator}@{pointer}",
+        tr(f"{label} ungueltig: {err.validator}@{pointer}",
+           f"{label} invalid: {err.validator}@{pointer}"),
     )
 
 
@@ -241,39 +254,63 @@ _OPTIONAL_TOOLS = ("python", "node", "electron")
 
 def _load_tools(path: Path) -> dict[str, str]:
     if not path.is_file():
-        raise ServiceError("TOOLS_CONFIG_MISSING", "tools.json fehlt")
+        raise ServiceError("TOOLS_CONFIG_MISSING", tr("tools.json fehlt", "tools.json is missing"))
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise ServiceError("TOOLS_CONFIG_INVALID", "tools.json unlesbar") from exc
+        raise ServiceError("TOOLS_CONFIG_INVALID", tr("tools.json unlesbar",
+                                                      "tools.json cannot be read")) from exc
     if not isinstance(doc, dict) or not isinstance(doc.get("tools"), dict):
-        raise ServiceError("TOOLS_CONFIG_INVALID", "tools.json Struktur")
+        raise ServiceError("TOOLS_CONFIG_INVALID", tr("tools.json Struktur",
+                                                      "tools.json has the wrong structure"))
     tools_in = doc["tools"]
     out: dict[str, str] = {}
     for key in _REQUIRED_TOOLS + _OPTIONAL_TOOLS:
         entry = tools_in.get(key)
         if entry is None:
             if key in _REQUIRED_TOOLS:
-                raise ServiceError("TOOLS_CONFIG_INVALID", f"Werkzeug {key} fehlt")
+                raise ServiceError("TOOLS_CONFIG_INVALID", tr(f"Werkzeug {key} fehlt",
+                                                              f"Tool {key} is missing"))
             continue
         if not isinstance(entry, dict):
-            raise ServiceError("TOOLS_CONFIG_INVALID", f"Werkzeug {key} ungueltig")
+            raise ServiceError("TOOLS_CONFIG_INVALID", tr(f"Werkzeug {key} ungueltig",
+                                                          f"Tool {key} is invalid"))
         path_str = entry.get("path")
         expected_sha = entry.get("sha256")
         if not isinstance(path_str, str) or not path_str:
-            raise ServiceError("TOOLS_CONFIG_INVALID", f"Werkzeug {key}.path fehlt")
+            raise ServiceError("TOOLS_CONFIG_INVALID", tr(f"Werkzeug {key}.path fehlt",
+                                                          f"Tool {key}.path is missing"))
         if not isinstance(expected_sha, str) or not _is_sha256(expected_sha.lower()):
-            raise ServiceError("TOOLS_CONFIG_INVALID", f"Werkzeug {key}.sha256 fehlt")
+            raise ServiceError("TOOLS_CONFIG_INVALID", tr(f"Werkzeug {key}.sha256 fehlt",
+                                                          f"Tool {key}.sha256 is missing"))
         resolved = Path(path_str)
         if not resolved.is_absolute():
-            raise ServiceError("TOOLS_CONFIG_INVALID", f"Werkzeug {key} nicht absolut")
+            raise ServiceError("TOOLS_CONFIG_INVALID", tr(f"Werkzeug {key} nicht absolut",
+                                                          f"Tool {key} has no absolute path"))
         if not resolved.is_file():
-            raise ServiceError("TOOLS_MISSING", f"Werkzeug {key} nicht vorhanden")
-        observed = _sha256_file(resolved)
+            raise ServiceError("TOOLS_MISSING", tr(f"Werkzeug {key} nicht vorhanden",
+                                                   f"Tool {key} not found"))
+        observed = _tool_digest(resolved)
         if observed != expected_sha.lower():
-            raise ServiceError("TOOLS_HASH_MISMATCH", f"Werkzeug {key} SHA256")
+            raise ServiceError("TOOLS_HASH_MISMATCH", tr(f"Werkzeug {key} SHA256",
+                                                         f"Tool {key} does not match its SHA256"))
         out[key] = str(resolved)
     return out
+
+
+def _tool_digest(path: Path) -> str:
+    """SHA-256 eines Werkzeugs ueber den gemeinsamen Identitaets-Cache.
+
+    Jeder Import und jeder Render fragt denselben Hash ueber
+    ``contracts.tool_sha256`` ab. Bisher rechnete der Start ihn mit einer
+    eigenen Funktion und der erste Import rechnete ihn noch einmal: bei den
+    "full build"-Binaries (je rund 240 MB) kostete das doppelt.
+    """
+    from .lib.contracts import tool_sha256
+    try:
+        return tool_sha256(path)
+    except (OSError, ValueError):
+        return _sha256_file(path)
 
 
 def _is_sha256(value: str) -> bool:
@@ -292,6 +329,32 @@ def _sha256_file(path: Path) -> str:
 # Controller
 # ---------------------------------------------------------------------------
 
+_CODE_ONLY = re.compile(r"^[A-Z][A-Z0-9_]*(?::[A-Za-z0-9_.-]+)?$")
+_CODE_SUFFIX = re.compile(r"^(?P<message>.*\S)\s*\((?P<code>[A-Z][A-Z0-9_]*)\)\s*$", re.S)
+
+
+def _code_and_message(exc: BaseException) -> tuple[str, str]:
+    """Stabiler Fehlercode und lesbare Meldung aus einer Handler-Ausnahme.
+
+    Die Handler melden Fehler als ``ValueError``. Frueher wurde der ganze
+    Ausnahmetext als *Code* gesendet; sobald ein Modul eine lesbare Meldung
+    ("... (STALE_STATE_VERSION)") statt des nackten Codes wirft, wuerde der
+    Satz zum Code und nichts auf der anderen Seite koennte ihn mehr zuordnen.
+    Reihenfolge: Attribut ``code``; reiner Code als Text; Code in Klammern am
+    Ende der Meldung; sonst ``INVALID`` mit dem Text als Meldung.
+    """
+    text = str(exc)
+    code = getattr(exc, "code", None)
+    if isinstance(code, str) and _CODE_ONLY.match(code):
+        return code, text or code
+    if _CODE_ONLY.match(text):
+        return text, text
+    hit = _CODE_SUFFIX.match(text)
+    if hit:
+        return hit.group("code"), hit.group("message")
+    return "INVALID", text or "INVALID"
+
+
 class Controller:
     """Haelt optional genau ein geoeffnetes Projekt und dispatcht Methoden."""
 
@@ -309,11 +372,13 @@ class Controller:
                 impl = (extra_modules or {}).get(name)
                 if impl is None:
                     raise ServiceError("CONTRACT_INVALID",
-                                       f"Map {name} ohne Dispatch-Modul")
+                                       tr(f"Map {name} ohne Dispatch-Modul",
+                                          f"Map {name} has no dispatch module"))
                 for method in sub.keys():
                     if method in self._contract:
                         raise ServiceError("CONTRACT_INVALID",
-                                           f"Methode {method} doppelt definiert")
+                                           tr(f"Methode {method} doppelt definiert",
+                                              f"Method {method} is defined twice"))
                     self._contract[method] = sub[method]
                     self._extra_impls[method] = impl
         self._validators = _build_validators(self._contract)
@@ -353,7 +418,8 @@ class Controller:
             - set(self._extra_impls)
         )
         if missing:
-            raise ServiceError("CONTRACT_INVALID", f"Kein Handler fuer: {','.join(missing)}")
+            raise ServiceError("CONTRACT_INVALID", tr(f"Kein Handler fuer: {','.join(missing)}",
+                                                      f"No handler for: {','.join(missing)}"))
         # Verweise auf Zusatz-Maps nur wo Schema unterstuetzt. Jede Methode
         # erhaelt einen eigenen Handler, der die Map plus Methodennamen kennt.
         for name, impl in self._extra_impls.items():
@@ -405,9 +471,9 @@ class Controller:
 
     def dispatch(self, method: str, params: Mapping[str, Any]) -> dict[str, Any]:
         if method not in self._contract:
-            raise ServiceError("UNKNOWN_METHOD", "Method not allowed")
+            raise ServiceError("UNKNOWN_METHOD", tr("Methode nicht erlaubt", "Method not allowed"))
         if not isinstance(params, Mapping):
-            raise ServiceError("BAD_PARAMS", "Expected object")
+            raise ServiceError("BAD_PARAMS", tr("Objekt erwartet", "Expected object"))
         if method == "shutdown" and self._shutdown:
             # idempotent
             return {"ok": True}
@@ -416,20 +482,34 @@ class Controller:
             result = self._handle_lifecycle(method, dict(params))
         else:
             if self._project is None:
-                raise ServiceError("NO_PROJECT", "Kein Projekt geoeffnet")
+                raise ServiceError("NO_PROJECT", tr("Kein Projekt geoeffnet", "No project is open"))
             handler = self._registry.get(method)
             if handler is None:
-                raise ServiceError("UNKNOWN_METHOD", "Method not allowed")
+                raise ServiceError("UNKNOWN_METHOD", tr("Methode nicht erlaubt", "Method not allowed"))
             try:
                 result = handler(method, dict(params))
             except StoreError as exc:
+                details = {"source": "store"}
+                extra = getattr(exc, "details", None)
+                if isinstance(extra, Mapping):
+                    # z. B. Exportfehler: welche Datei, welcher Vorschlag.
+                    details.update({str(k): v for k, v in extra.items()})
                 raise ServiceError(exc.code, str(exc) or exc.code,
-                                   details={"source": "store"}) from exc
+                                   details=details) from exc
             except ValueError as exc:
-                code = str(exc) or "INVALID"
-                raise ServiceError(code, code) from exc
+                code, message = _code_and_message(exc)
+                raise ServiceError(code, message) from exc
+            except subprocess.TimeoutExpired as exc:
+                # Ein Werkzeug (FFmpeg/FFprobe) hat nicht rechtzeitig
+                # geantwortet. Das ist ein benennbarer, wiederholbarer Fehler
+                # und kein interner Absturz.
+                raise ServiceError("TOOL_TIMEOUT",
+                                   tr("Ein Werkzeug hat nicht rechtzeitig geantwortet. "
+                                      "Bitte erneut versuchen.",
+                                      "A tool did not respond in time. Please try again.")) from exc
         if not isinstance(result, Mapping):
-            raise ServiceError("INTERNAL", "Handler lieferte kein Objekt")
+            raise ServiceError("INTERNAL", tr("Handler lieferte kein Objekt",
+                                              "Handler did not return an object"))
         _first_error(self._validators[method]["result"], dict(result), "result")
         return dict(result)
 
@@ -439,16 +519,20 @@ class Controller:
         if method == "hello":
             version = params.get("protocol_version")
             if not isinstance(version, int) or isinstance(version, bool):
-                raise ServiceError("BAD_PARAMS", "protocol_version muss integer sein")
+                raise ServiceError("BAD_PARAMS", tr("protocol_version muss integer sein",
+                                                    "protocol_version must be an integer"))
             if version != PROTOCOL_VERSION:
                 raise ServiceError("PROTOCOL_MISMATCH",
-                                   "Protokollversion nicht unterstuetzt")
+                                   tr("Protokollversion nicht unterstuetzt",
+                                      "Protocol version not supported"))
             return {
                 "protocol_version": PROTOCOL_VERSION,
                 "epoch": self.epoch,
                 "build": BUILD,
                 "features": list(FEATURES),
             }
+        if method == "ui.language":
+            return {"lang": set_language(params["lang"])}
         if method == "doctor":
             return self._doctor()
         if method == "get_state":
@@ -465,7 +549,7 @@ class Controller:
                 self._close_project_safely()
                 self._project = None
             return {"ok": True}
-        raise ServiceError("UNKNOWN_METHOD", "Method not allowed")
+        raise ServiceError("UNKNOWN_METHOD", tr("Methode nicht erlaubt", "Method not allowed"))
 
     def _close_project_safely(self) -> None:
         """Schliessen des Projekts mit Shutdown-Hook der Batch-Schicht.
@@ -535,9 +619,9 @@ class Controller:
             _add(f"tool.{key}.version", "ok", (head[0] if head else "")[:120])
 
         _add("contract", "ok" if self._contract else "fail",
-             f"{len(self._contract)} methoden")
+             tr(f"{len(self._contract)} methoden", f"{len(self._contract)} methods"))
         _add("extra_maps", "ok",
-             ",".join(sorted({m.split(".")[0] for m in self._extra_impls})) or "keine")
+             ",".join(sorted({m.split(".")[0] for m in self._extra_impls})) or tr("keine", "none"))
 
         return {"ok": not fatal, "checks": checks}
 
@@ -555,16 +639,19 @@ class Controller:
 
     def _project_create(self, params: Mapping[str, Any]) -> dict[str, Any]:
         if self._project is not None:
-            raise ServiceError("PROJECT_ALREADY_OPEN", "Projekt bereits geoeffnet")
+            raise ServiceError("PROJECT_ALREADY_OPEN", tr("Projekt bereits geoeffnet",
+                                                          "A project is already open"))
         root = _require_absolute_dir_path(params.get("root"))
-        name = params.get("name", "Projekt")
+        name = params.get("name", tr("Projekt", "Project"))
         if not isinstance(name, str) or not name.strip():
-            raise ServiceError("BAD_NAME", "Projektname fehlt")
+            raise ServiceError("BAD_NAME", tr("Projektname fehlt", "Project name is missing"))
         if root.exists():
             if not root.is_dir():
-                raise ServiceError("BAD_ROOT", "root ist keine Verzeichnis")
+                raise ServiceError("BAD_ROOT", tr("root ist keine Verzeichnis",
+                                                  "The project path is not a folder"))
             if any(root.iterdir()):
-                raise ServiceError("ROOT_NOT_EMPTY", "Projektordner ist nicht leer")
+                raise ServiceError("ROOT_NOT_EMPTY", tr("Projektordner ist nicht leer",
+                                                        "The project folder is not empty"))
         else:
             root.mkdir(parents=True, exist_ok=False)
         try:
@@ -582,12 +669,14 @@ class Controller:
 
     def _project_open(self, params: Mapping[str, Any]) -> dict[str, Any]:
         if self._project is not None:
-            raise ServiceError("PROJECT_ALREADY_OPEN", "Projekt bereits geoeffnet")
+            raise ServiceError("PROJECT_ALREADY_OPEN", tr("Projekt bereits geoeffnet",
+                                                          "A project is already open"))
         root = _require_absolute_dir_path(params.get("root"))
         if not root.is_dir():
-            raise ServiceError("BAD_ROOT", "root fehlt")
+            raise ServiceError("BAD_ROOT", tr("root fehlt", "The project folder is missing"))
         if not (root / DB_NAME).is_file() or not (root / META_NAME).is_file():
-            raise ServiceError("PROJECT_MISSING", "Kein Projekt im Ordner")
+            raise ServiceError("PROJECT_MISSING", tr("Kein Projekt im Ordner",
+                                                     "There is no project in this folder"))
         try:
             project = Project.open(root)
         except StoreError as exc:
@@ -648,7 +737,7 @@ class Controller:
         def _handler(_method: str, params: Mapping[str, Any]) -> dict[str, Any]:
             current = self._project
             if current is None:
-                raise ServiceError("NO_PROJECT", "Kein Projekt geoeffnet")
+                raise ServiceError("NO_PROJECT", tr("Kein Projekt geoeffnet", "No project is open"))
             return impl(current, tools, bound, params)
 
         return _handler
@@ -660,11 +749,13 @@ class Controller:
 
 def _require_absolute_dir_path(value: Any) -> Path:
     if not isinstance(value, str) or not value:
-        raise ServiceError("BAD_ROOT", "root fehlt")
+        raise ServiceError("BAD_ROOT", tr("root fehlt", "The project folder is missing"))
     if "\x00" in value:
-        raise ServiceError("BAD_ROOT", "root enthaelt NUL")
+        raise ServiceError("BAD_ROOT", tr("root enthaelt NUL",
+                                          "The project path contains a NUL character"))
     if not os.path.isabs(value):
-        raise ServiceError("BAD_ROOT", "root muss absolut sein")
+        raise ServiceError("BAD_ROOT", tr("root muss absolut sein",
+                                          "The project path must be absolute"))
     return Path(value)
 
 
@@ -699,22 +790,26 @@ def _discover_extra_contracts() -> tuple[
             if exc.name == module_path:
                 continue
             raise ServiceError("CONTRACT_INVALID",
-                               f"Modulabhaengigkeit fuer {map_name} fehlt") from exc
+                               tr(f"Modulabhaengigkeit fuer {map_name} fehlt",
+                                  f"A module needed by {map_name} is missing")) from exc
         except ImportError as exc:
             raise ServiceError("CONTRACT_INVALID",
-                               f"Module {module_path} fehlt fuer {map_name}") from exc
+                               tr(f"Module {module_path} fehlt fuer {map_name}",
+                                  f"Module {module_path} is missing for {map_name}")) from exc
         handle = getattr(mod, "handle", None)
         methods = getattr(mod, "METHODS", None)
         if not callable(handle) or not isinstance(methods,
                                                   (frozenset, tuple, list, set)):
             raise ServiceError("CONTRACT_INVALID",
-                               f"{module_path} ohne handle/METHODS")
+                               tr(f"{module_path} ohne handle/METHODS",
+                                  f"{module_path} has no handle/METHODS"))
         method_set = set(methods)
         # Jede Methode der Map muss vom Modul implementiert sein.
         missing = [m for m in sub.keys() if m not in method_set]
         if missing:
             raise ServiceError("CONTRACT_INVALID",
-                               f"{module_path} fehlt: {','.join(sorted(missing))}")
+                               tr(f"{module_path} fehlt: {','.join(sorted(missing))}",
+                                  f"{module_path} lacks: {','.join(sorted(missing))}"))
         contracts[map_name] = sub
         modules[map_name] = handle  # type: ignore[assignment]
     return contracts, modules

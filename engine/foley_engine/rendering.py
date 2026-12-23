@@ -31,6 +31,7 @@ from .lib.contracts import (
     normalize_token,
     preview_name,
     sha256_file,
+    stable_sha256,
     strict_json,
 )
 
@@ -40,9 +41,9 @@ from .lib.contracts import (
 
 DEFAULT_RECIPE_OVERRIDES: dict[str, Any] = {}
 
-# Maximale Ziel-Frames fuer den im Renderer erlaubten Bereich (Sicherheitsgrenze,
-# zusaetzlich zur lib.render_recipe-Pruefung).
-MAX_TRACK_SECONDS = 30
+# Maximale Laenge eines *Schnitts* (nicht des Quelltracks). Der Quelltrack darf
+# so lang sein, wie der Import zulaesst; gelesen wird nur der Schnitt.
+MAX_CLIP_SECONDS = render_recipe.MAX_CLIP_SECONDS
 
 _UUID4 = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -87,12 +88,47 @@ def _apply_render_to_array(
     return render_recipe.apply(x, rate, start, end, recipe)
 
 
+# Hinweise, die auf JEDEM Render stehen und deshalb nichts ueber diesen einen
+# Clip aussagen. Sie bleiben im Receipt (ehrliche Provenance), werden aber
+# nicht zu einer Annahmewarnung, die der Nutzer pro Clip abhaken muss: eine
+# Warnung auf allen Clips trainiert nur das blinde Wegklicken und entwertet
+# die echten (Pegel, DC, Ausloeschung, Fade im Klang).
+INFORMATIONAL_WARNINGS = frozenset({"SEMANTIC_QUALITY_NOT_CHECKED"})
+
+
+def render_qc(trace: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Alle Befunde eines Renders als ``(code, severity)`` fuer ``qc_result``.
+
+    Jeder Render bekommt mindestens einen QC-Eintrag: die Annahme verlangt,
+    dass fuer die Fassung eine Pruefung vorliegt (``QC_MISSING`` sonst).
+    Clip-spezifische Befunde sind ``review`` und muessen bestaetigt werden;
+    ``INFORMATIONAL_WARNINGS`` sind ``not_checked``: sichtbar und Teil der
+    Provenance, aber nichts zum Abhaken.
+    """
+    raw = trace.get("warnings", []) if isinstance(trace, Mapping) else []
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str) or not item or item in seen:
+            continue
+        seen.add(item)
+        out.append((item, "not_checked" if item in INFORMATIONAL_WARNINGS else "review"))
+    if not out:
+        out.append(("RENDER_VERIFIED", "info"))
+    return out
+
+
 def render_warnings(trace: Mapping[str, Any]) -> list[str]:
-    """Stabile Warnungscodes pro Revision aus dem Render-Trace."""
+    """Stabile, clip-spezifische Warnungscodes aus dem Render-Trace.
+
+    Liefert nur Codes, die eine Annahme tatsaechlich an eine Bestaetigung
+    binden sollen; ``INFORMATIONAL_WARNINGS`` sind ausgenommen.
+    """
     raw = trace.get("warnings", []) if isinstance(trace, Mapping) else []
     out: list[str] = []
     for item in raw:
-        if isinstance(item, str) and item and item not in out:
+        if isinstance(item, str) and item and item not in out \
+                and item not in INFORMATIONAL_WARNINGS:
             out.append(item)
     return out
 
@@ -130,8 +166,8 @@ def _check_track_for_render(x: np.ndarray, rate: int, start: int, end: int) -> N
         raise ValueError("INVALID_TRACK")
     if type(start) is not int or type(end) is not int or start < 0 or end <= start or end > len(x):
         raise ValueError("INVALID_BOUNDS")
-    if len(x) > rate * MAX_TRACK_SECONDS:
-        raise ValueError("TRACK_TOO_LONG")
+    if end - start > rate * MAX_CLIP_SECONDS:
+        raise ValueError("CLIP_TOO_LONG")
 
 
 # ---------------------------------------------------------------------------
@@ -179,7 +215,9 @@ def _load_track_parent(p: Any, track_id: str) -> dict[str, Any]:
     sidecar_path = _safe_relative(p, art["relative_sidecar_path"])
     if not audio_path.is_file() or not sidecar_path.is_file():
         raise ValueError("ARTIFACT_MISSING")
-    if sha256_file(audio_path) != art["audio_hash"]:
+    # Der Track ist ein einmal geschriebenes Projektartefakt; sein Hash wird
+    # pro unveraenderter Datei einmal berechnet statt bei jedem Schnitt.
+    if stable_sha256(audio_path) != art["audio_hash"]:
         raise ValueError("HASH_MISMATCH")
     if sha256_file(sidecar_path) != art["sidecar_hash"]:
         raise ValueError("SIDECAR_INVALID")
@@ -300,9 +338,29 @@ def _candidate_owns_variant(conn: Any, candidate_id: str, namespace: str, varian
 
 
 def _exportledger_taken(conn: Any, filename: str) -> bool:
+    """Wurde unter diesem Namen schon einmal ein Clip ausgeliefert?
+
+    Ein neuer Schnitt darf keinen Namen bekommen, unter dem bereits ein
+    anderer Clip in einem Exportziel liegt. Die tatsaechlichen Auslieferungen
+    stehen in ``delivery_baseline`` (``export_ledger`` wird von keinem Code
+    geschrieben und wurde hier bisher als einzige Quelle geprueft, die
+    Pruefung griff also nie).
+    """
     row = conn.execute(
         "SELECT 1 FROM export_ledger WHERE lower(relative_path)=lower(?) LIMIT 1",
         (filename,),
+    ).fetchone()
+    if row is not None:
+        return True
+    has_baseline = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='delivery_baseline'"
+    ).fetchone()
+    if has_baseline is None:
+        return False
+    row = conn.execute(
+        "SELECT 1 FROM delivery_baseline WHERE lower(logical_path)=lower(?) "
+        "OR lower(logical_path) LIKE lower(?) ESCAPE '\\' LIMIT 1",
+        (filename, "%/" + filename.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")),
     ).fetchone()
     return row is not None
 
@@ -420,6 +478,7 @@ def materialize_render(
             recipe,
             ff,
             fp,
+            verify=False,       # verified exactly once, just below
         )
     except FileExistsError as exc:
         raise ValueError("RENDER_STAGING_CONFLICT") from exc
@@ -492,6 +551,8 @@ def verify_artifact(p: Any, tools: Mapping[str, str], artifact_id: str) -> dict[
     if not ff or not fp:
         raise ValueError("TOOL_MISSING")
     try:
+        # Ein Artefakt aus einem aelteren Engine-Build bleibt pruefbar (Parent,
+        # Receipt, Format, PCM-Hash); nur der bitgenaue Replay entfaellt dort.
         status = render_media.verify_render(
             track["audio_path"],
             track["sidecar_path"],
@@ -499,6 +560,7 @@ def verify_artifact(p: Any, tools: Mapping[str, str], artifact_id: str) -> dict[
             sidecar_path,
             ff,
             fp,
+            allow_other_build=True,
         )
     except ValueError as exc:
         # Replay-Fehler sind immer ``ValueError``; Kategorie beibehalten.
@@ -509,7 +571,7 @@ def verify_artifact(p: Any, tools: Mapping[str, str], artifact_id: str) -> dict[
                         "PCM_OVER_RANGE", "OVER_RANGE"):
             raise
         raise ValueError("RENDER_VERIFY_FAILED") from exc
-    if status.get("recipe_replay") != "pass":
+    if status.get("recipe_replay") not in ("pass", "other_build"):
         raise ValueError("RENDER_VERIFY_FAILED")
     if status.get("output") == "pass" or status.get("audio") != "pass":
         raise ValueError("RENDER_VERIFY_FAILED")

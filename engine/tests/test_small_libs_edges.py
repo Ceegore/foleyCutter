@@ -20,7 +20,8 @@ def test_dsp_validation_paths(monkeypatch):
     with pytest.raises(ValueError, match="BAD_RATE"):
         dsp.resample(np.ones((10, 1)), True, 24000)
 
-    monkeypatch.setattr(dsp, "resample_poly",
+    import scipy.signal
+    monkeypatch.setattr(scipy.signal, "resample_poly",
                         lambda *a, **k: np.ones((1, 1)))
     with pytest.raises(ValueError, match="RESAMPLE_LENGTH"):
         dsp.resample(np.ones((10, 1)), 2, 3)

@@ -88,10 +88,10 @@ def test_rollback_manifest_conflicts(monkeypatch, tmp_path):
               "entries_before": [], "manifest_sha256": "new",
               "old_manifest_sha256": "old"}
     p, target, layout = _env(monkeypatch, tmp_path, intent)
-    with pytest.raises(em.ExportError) as caught:
-        em._recover_rollback(p, {}, {"mutation_token": "t"}, intent, layout,
-                             target)
-    assert caught.value.code == "FOREIGN_BYTES"
+    result = em._recover_rollback(p, {}, {"mutation_token": "t"}, intent,
+                                  layout, target)
+    assert result["foreign"] == ["manifest.json"]
+    assert (target / "manifest.json").read_bytes() == b"other"
 
     (target / "manifest.json").unlink()
     intent2 = {"run_id": "r1", "state": "rolling_back", "entries_new": [],
@@ -130,10 +130,10 @@ def test_rollback_live_foreign_and_target_exists(monkeypatch, tmp_path):
     p, target, layout = _env(
         monkeypatch, tmp_path, intent,
         expected={"a.wav": {"sha256": "0" * 64}})
-    with pytest.raises(em.ExportError) as caught:
-        em._recover_rollback(p, {}, {"mutation_token": "t"}, intent, layout,
-                             target)
-    assert caught.value.code == "FOREIGN_BYTES"
+    result = em._recover_rollback(p, {}, {"mutation_token": "t"}, intent,
+                                  layout, target)
+    assert result["foreign"] == ["a.wav"]
+    assert (target / "a.wav").read_bytes() == b"x"
 
     before = _before()
     (target / "a.wav").write_bytes(b"side")
@@ -143,10 +143,12 @@ def test_rollback_live_foreign_and_target_exists(monkeypatch, tmp_path):
     p, target, layout = _env(
         monkeypatch, tmp_path, intent2,
         expected={"a.wav": {"sha256": _sha(b"new")}})
-    with pytest.raises(em.ExportError) as caught:
-        em._recover_rollback(p, {}, {"mutation_token": "t"}, intent2, layout,
-                             target)
-    assert caught.value.code == "TARGET_EXISTS"
+    (layout["backup_sidecar"] / "a.wav.provenance.json").write_bytes(b"side")
+    result = em._recover_rollback(p, {}, {"mutation_token": "t"}, intent2,
+                                  layout, target)
+    assert result["foreign"] == ["a.wav"]
+    assert (target / "a.wav").read_bytes() == b"side"
+    assert (target / "a.wav.provenance.json").read_bytes() == b"side"
 
 
 def test_rollback_restore_errors(monkeypatch, tmp_path):
@@ -174,82 +176,57 @@ def test_rollback_restore_errors(monkeypatch, tmp_path):
     assert caught.value.code == "BACKUP_DRIFT"
 
 
-def test_rollback_final_manifest_paths(monkeypatch, tmp_path):
+def test_rollback_restores_old_manifest(monkeypatch, tmp_path):
     target = tmp_path / "target"
     target.mkdir()
-    (target / "manifest.json").write_bytes(b"old")
     old = _sha(b"old")
-    intent = {"run_id": "r1", "state": "rolling_back", "entries_new": [],
-              "entries_before": [], "manifest_sha256": "new",
-              "old_manifest_sha256": old}
-    real_sha = em._sha256_file
-    calls = []
 
-    def fake_sha(path):
-        if path == target / "manifest.json":
-            calls.append(path)
-            return old if len(calls) == 1 else "other"
-        return real_sha(path)
+    def intent():
+        (target / "manifest.json").write_bytes(b"new")
+        return {"run_id": "r1", "state": "rolling_back", "entries_new": [],
+                "entries_before": [], "manifest_sha256": _sha(b"new"),
+                "old_manifest_sha256": old}
 
-    p, target, layout = _env(monkeypatch, tmp_path, intent)
-    monkeypatch.setattr(em, "_sha256_file", fake_sha)
+    def roll(row, layout):
+        p, _target, layout = _env(monkeypatch, tmp_path, row, layout=layout)
+        return em._recover_rollback(p, {}, {"mutation_token": "t"}, row,
+                                    layout, target)
+
+    layout = _layout(tmp_path)
+    layout["backup_manifest"] = layout["base"] / "backup.json"
+    layout["backup_manifest"].write_bytes(b"wrong")
     with pytest.raises(em.ExportError) as caught:
-        em._recover_rollback(p, {}, {"mutation_token": "t"}, intent, layout,
-                             target)
-    assert caught.value.code == "FOREIGN_BYTES"
-
-    def delete_sha(path):
-        if path == target / "manifest.json":
-            path.unlink()
-            return old
-        return real_sha(path)
-
-    intent2 = {"run_id": "r1", "state": "rolling_back", "entries_new": [],
-               "entries_before": [], "manifest_sha256": "new",
-               "old_manifest_sha256": old}
-    (target / "manifest.json").write_bytes(b"old")
-    p, target, layout = _env(monkeypatch, tmp_path, intent2)
-    monkeypatch.setattr(em, "_sha256_file", delete_sha)
-    with pytest.raises(em.ExportError) as caught:
-        em._recover_rollback(p, {}, {"mutation_token": "t"}, intent2, layout,
-                             target)
-    assert caught.value.code == "BACKUP_MISSING"
-
-    intent3 = {"run_id": "r1", "state": "rolling_back", "entries_new": [],
-               "entries_before": [], "manifest_sha256": "new",
-               "old_manifest_sha256": old}
-    (target / "manifest.json").write_bytes(b"old")
-    backup = layout["base"] / "backup.json"
-    backup.write_bytes(b"wrong")
-    layout["backup_manifest"] = backup
-    p, target, layout2 = _env(monkeypatch, tmp_path, intent3, layout=layout)
-    with pytest.raises(em.ExportError) as caught:
-        em._recover_rollback(p, {}, {"mutation_token": "t"}, intent3, layout2,
-                             target)
+        roll(intent(), layout)
     assert caught.value.code == "BACKUP_DRIFT"
+    # Erst pruefen, dann bewegen: das Ziel ist unveraendert.
+    assert (target / "manifest.json").read_bytes() == b"new"
 
-    intent4 = {"run_id": "r1", "state": "rolling_back", "entries_new": [],
-               "entries_before": [], "manifest_sha256": "new",
-               "old_manifest_sha256": old}
-    (target / "manifest.json").write_bytes(b"old")
-    backup.write_bytes(b"old")
-    target4 = tmp_path / "target-final"
-    target4.mkdir()
-    layout3 = _layout(tmp_path)
-    layout3["backup_manifest"] = layout3["base"] / "backup-valid.json"
-    layout3["backup_manifest"].write_bytes(b"old")
-
-    def final_sha(path):
-        if path == target4 / "manifest.json":
-            path.unlink()
-            return old
-        return real_sha(path)
-
-    monkeypatch.setattr(em, "_sha256_file", final_sha)
+    layout["backup_manifest"].write_bytes(b"old")
+    real_copy = em._copy
     monkeypatch.setattr(em, "_copy", lambda *a, **k: "wrong")
-    p, target4, layout3 = _env(monkeypatch, tmp_path, intent4,
-                              layout=layout3)
     with pytest.raises(em.ExportError) as caught:
-        em._recover_rollback(p, {}, {"mutation_token": "t"}, intent4, layout3,
-                             target4)
+        roll(intent(), layout)
     assert caught.value.code == "BACKUP_DRIFT"
+    monkeypatch.setattr(em, "_copy", real_copy)
+    result = roll(intent(), layout)
+    assert result["foreign"] == [] and result["not_restored"] == []
+    assert (target / "manifest.json").read_bytes() == b"old"
+
+
+def test_rollback_without_work_data_frees_the_target(monkeypatch, tmp_path):
+    intent = {"run_id": "r1", "state": "publishing",
+              "manifest_sha256": "new", "old_manifest_sha256": "old",
+              "entries_new": [{"candidate_id": "c1", "name": "a.wav",
+                               "action": "changed",
+                               "audio_sha256": _sha(b"new"),
+                               "sidecar_sha256": _sha(b"new-side")}],
+              "entries_before": [{"candidate_id": "c1", "before": _before()}]}
+    p, target, layout = _env(monkeypatch, tmp_path, intent)
+    em.shutil.rmtree(layout["base"])
+    (target / "a.wav").write_bytes(b"new")
+    result = em._recover_rollback(p, {}, {"mutation_token": "t"}, intent,
+                                  layout, target)
+    assert result["status"] == "ok"
+    assert result["not_restored"] == ["a.wav", "a.wav.provenance.json",
+                                      "manifest.json"]
+    assert list(target.iterdir()) == []

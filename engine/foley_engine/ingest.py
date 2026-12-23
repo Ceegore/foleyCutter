@@ -11,7 +11,9 @@ Dieses Modul kapselt:
 Der Import ist idempotent gegenueber gleichen Bytes (Quell-SHA) innerhalb
 eines Projekts. Neue Beobachtungen desselben Bytes erzeugen einen Alias, aber
 keine zweite ``source``-Zeile. Fehler pro Datei (``errors[i].code``) sind
-stabil und klein; private Pfade werden nie in Antworten ausgegeben.
+stabil und klein; private Pfade werden nie in Antworten ausgegeben. Jede Datei
+laeuft in einem eigenen SAVEPOINT: schlaegt sie fehl, bleiben weder Zeilen noch
+Ordner von ihr zurueck, und die uebrigen Dateien werden trotzdem gespeichert.
 
 Der Datei-Worker ist als ``decode_one`` exportiert (ohne DB-Beruehrung);
 ``import_one`` ist der synchronisierende Wrapper, den P2 nutzt.
@@ -19,16 +21,22 @@ Der Datei-Worker ist als ``decode_one`` exportiert (ohne DB-Beruehrung);
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
 import re
+import shutil
+import sqlite3
 import stat
+import subprocess
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
+
+from jsonschema import ValidationError
 
 from . import store as _store
 from .lib import media as _media
@@ -39,7 +47,7 @@ from .lib.publication import regular as _regular
 # Vertrags-Konstanten
 # ---------------------------------------------------------------------------
 
-SCHEMA_SECONDS_LIMIT = 30 * 60                 # §6.1a Default 30 min/Quelle
+SCHEMA_SECONDS_LIMIT = 60 * 60                 # laengste Quelle (Analyse streamt)
 SIZE_LIMIT_BYTES = 16 * 1024 * 1024 * 1024     # 16 GiB harte Copy-/Ref-Grenze
 PROBE_SIZE_LIMIT = SIZE_LIMIT_BYTES
 MAX_FILES_PER_COMMIT = 500
@@ -47,7 +55,10 @@ PAGE_FILE_LIMIT_MAX = 32
 PAGE_OFFSET_MAX = MAX_FILES_PER_COMMIT - 1
 MAX_DEPTH = 16
 NAME_MAX = 255
-EXT_SUPPORTED = frozenset((".mp4", ".mov", ".mkv", ".webm", ".wav", ".m4a", ".avi"))
+EXT_SUPPORTED = frozenset(_media.SUPPORTED_EXTENSIONS)  # Quelle: lib/media.FORMATS
+
+MAX_STREAMS_REPORTED = 64
+MAX_ERRORS_REPORTED = 500                      # Vertragsgrenze der Antwort
 
 CP_MODES = frozenset(("copy", "reference"))
 
@@ -84,6 +95,7 @@ _STABLE_MEDIA_CODES = frozenset({
     "TOOL_MISSING",
     "FFMPEG_VERSION",
     "DECODE_TIMEOUT",
+    "TOOL_TIMEOUT",
     "SCHEMA_MISSING",
     "SIDECAR_INVALID",
     "SIDECAR_JSON",
@@ -488,6 +500,26 @@ def _media_err_code(exc: BaseException) -> str:
     return "MEDIA_ERROR"
 
 
+_CODE_RE = re.compile(r"([A-Z][A-Z0-9_]{1,63})(?::.*)?", re.S)
+
+
+def _file_error_code(exc: BaseException) -> str:
+    """Stabiler Code fuer den Fehler EINER Datei; nie Pfade oder Details."""
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "TOOL_TIMEOUT"
+    if isinstance(exc, ValidationError):
+        return "SIDECAR_INVALID"
+    if isinstance(exc, MemoryError):
+        return "OUT_OF_MEMORY"
+    if isinstance(exc, OSError):
+        full = exc.errno == errno.ENOSPC or getattr(exc, "winerror", None) in (39, 112)
+        return "DISK_FULL" if full else "SOURCE_IO"
+    if isinstance(exc, ValueError):
+        match = _CODE_RE.fullmatch(str(exc))
+        return match.group(1) if match else _media_err_code(exc)
+    return "IMPORT_FAILED"
+
+
 def _ensure_under(root: Path, child: Path) -> None:
     """Prueft, dass ``child`` unter ``root`` liegt (case-normalisiert)."""
     r = os.path.normcase(os.path.abspath(str(root)))
@@ -619,7 +651,8 @@ def _stage_and_publish(source: Path, final_target: Path, *, expected_size: int,
 
 def decode_one(tools: Mapping[str, str], source_path: Path, out_dir: Path,
                *, source_id: str, artifact_id: str,
-               stream_index: Optional[int]) -> dict:
+               stream_index: Optional[int],
+               original_basename: Optional[str] = None) -> dict:
     """Nativ-Dekodierung einer bereits verifizierten Quelle.
 
     Keine DB-Beruehrung; wird von ``import.commit`` sowie dem spaeteren
@@ -639,6 +672,8 @@ def decode_one(tools: Mapping[str, str], source_path: Path, out_dir: Path,
         source_id=source_id,
         artifact_id=artifact_id,
         stream_index=stream_index,
+        original_basename=original_basename,
+        limit_seconds=SCHEMA_SECONDS_LIMIT,
     )
 
 
@@ -648,41 +683,89 @@ def decode_one(tools: Mapping[str, str], source_path: Path, out_dir: Path,
 
 def _probe_audio_streams(fp: str, source: Path, suffix: str,
                          stream_index: Optional[int]) -> dict:
-    """Validiert die Wahl der Audiospur mittels FFprobe.
+    """Prueft eine Quelle mittels FFprobe und waehlt die Audiospur.
 
-    Nutzt das Medienmodul fuer exakt dieselbe Allowlist/Format-Optionen.
+    Ohne ``stream_index`` gilt die erste Audiospur; gibt es mehrere, sagt das
+    die Warnung ``FIRST_AUDIO_STREAM_USED``. Alles, was den Import spaeter
+    sicher scheitern liesse (Rate, Kanalzahl, Laenge), wird hier gemeldet,
+    also schon in der Vorschau und vor jedem Kopieren.
     """
-    from .lib import media as _media_mod
-    formats = _media_mod.FORMATS.get(suffix.lstrip("."))
+    formats = _media.FORMATS.get(suffix.lstrip("."))
     if formats is None:
         raise ValueError("UNSUPPORTED_SOURCE_FORMAT")
     try:
-        streams = _media_mod.streams(fp, source, formats)
+        probed = _media.probe(fp, source, formats)
     except Exception as exc:  # noqa: BLE001
         raise ValueError(_media_err_code(exc)) from exc
-    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    fmt = probed["format"]
+    total = len(probed["streams"])
+    audio = [s for s in probed["streams"] if s.get("codec_type") == "audio"]
     if not audio:
         raise ValueError("NO_AUDIO")
-    if stream_index is None:
-        if len(audio) == 1:
-            return {"audio_count": 1, "chosen": audio[0]}
-        # Der nativen Decode-Schicht ist ohne expliziten Index die Wahl
-        # verboten; wir lehnen hier konsistent ab, damit kein
-        # ``AMBIGUOUS``-Fehler erst im Worker auftaucht.
-        return {"audio_count": len(audio), "chosen": None}
-    chosen = None
-    for s in audio:
-        if int(s.get("index", -1)) == int(stream_index):
-            chosen = s
-            break
-    if chosen is None:
+    chosen = audio[0]
+    if stream_index is not None:
+        chosen = next((s for s in audio if int(s.get("index", -1)) == int(stream_index)), None)
+        if chosen is None:
+            raise ValueError("STREAM_UNSUPPORTED")
+    if not chosen.get("codec_name"):
         raise ValueError("STREAM_UNSUPPORTED")
-    return {"audio_count": len(audio), "chosen": chosen}
+    rate = int(chosen.get("sample_rate") or 0)
+    channels = int(chosen.get("channels") or 0)
+    if not _media.MIN_RATE <= rate <= _media.MAX_RATE \
+            or not _media.MIN_CHANNELS <= channels <= _media.MAX_CHANNELS:
+        raise ValueError("REFERENCE_PCM_LIMIT")
+    facts = _media.source_facts(source, chosen, fmt, formats, total)
+    if facts["duration"] is not None and not facts["estimated"] \
+            and facts["duration"] > SCHEMA_SECONDS_LIMIT:
+        raise ValueError("DECODE_LIMIT")
+    warnings = list(facts["warnings"])
+    if stream_index is None and len(audio) > 1:
+        warnings.insert(0, _media.WARN_FIRST_STREAM)
+    return {
+        "audio_count": len(audio),
+        "chosen": chosen,
+        "duration_seconds": facts["duration"],
+        "warnings": warnings,
+        "audio_streams": [
+            _stream_summary(source, s, fmt, formats, total) for s in audio
+        ][:MAX_STREAMS_REPORTED],
+    }
+
+
+def _stream_summary(source: Path, st: Mapping[str, Any], fmt: Mapping[str, Any],
+                    formats: str, total: int) -> dict:
+    """Angaben zu einer Audiospur fuer die Auswahl in der Oberflaeche."""
+    facts = _media.source_facts(source, st, fmt, formats, total)
+    layout = st.get("channel_layout")
+
+    def _text(name: str) -> Optional[str]:
+        value = _media._tag(st, name)
+        return value[:200] if value and value.lower() != "und" else None
+
+    return {
+        "index": int(st.get("index", 0)),
+        "codec": str(st.get("codec_name") or "unknown")[:64],
+        "channels": int(st.get("channels") or 0),
+        "channel_layout": str(layout)[:64] if layout and layout != "unknown" else None,
+        "sample_rate": int(st.get("sample_rate") or 0),
+        "duration_seconds": facts["duration"],
+        "start_time_seconds": facts["start_time"],
+        "language": _text("language"),
+        "title": _text("title"),
+    }
 
 
 # ---------------------------------------------------------------------------
 # Preview
 # ---------------------------------------------------------------------------
+
+def _parse_stream_index(q: Mapping[str, Any]) -> Optional[int]:
+    value = q.get("stream_index")
+    if value is not None and (isinstance(value, bool) or not isinstance(value, int)
+                              or value < 0):
+        raise ValueError("BAD_STREAM_INDEX")
+    return value
+
 
 def _preview(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict:
     raw_paths = q.get("paths")
@@ -699,6 +782,7 @@ def _preview(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict:
     recurse = q.get("recurse", False)
     if not isinstance(recurse, bool):
         raise ValueError("BAD_RECURSE")
+    stream_index = _parse_stream_index(q)
     errors: list[dict] = []
     candidates = _enumerate_paths(raw_paths, recurse=recurse, errors=errors)
     if len(candidates) > MAX_FILES_PER_COMMIT:
@@ -707,7 +791,7 @@ def _preview(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict:
     items: list[dict] = []
     fp = tools.get("ffprobe")
     if not candidates:
-        return {"items": items, "errors": errors}
+        return {"items": items, "errors": errors[:MAX_ERRORS_REPORTED]}
 
     if not fp:
         for c in candidates:
@@ -718,26 +802,29 @@ def _preview(p: Any, tools: Mapping[str, str], q: Mapping[str, Any]) -> dict:
 
     for c in candidates:
         try:
-            cstat = _check_no_reparse_components(str(c))
-            _ = cstat
-            st = c.stat()
-            size = st.st_size
+            _check_basename(c.name)
+            _check_no_reparse_components(str(c))
+            size = c.stat().st_size
             if size <= 0:
                 raise ValueError("SOURCE_EMPTY")
             if size > SIZE_LIMIT_BYTES:
                 raise ValueError("SOURCE_SIZE_LIMIT")
-            suffix = c.suffix.lower()
-            probe = _probe_audio_streams(fp, c, suffix, None)
-            if probe.get("chosen") is None:
-                raise ValueError("AMBIGUOUS_AUDIO_STREAM")
-        except ValueError as exc:
-            errors.append({"basename": c.name, "code": _media_err_code(exc)})
-            continue
+            probe = _probe_audio_streams(fp, c, c.suffix.lower(), stream_index)
         except OSError:
             errors.append({"basename": c.name, "code": "SOURCE_MISSING"})
             continue
-        items.append({"basename": c.name, "size_bytes": size})
-    return {"items": items, "errors": errors}
+        except Exception as exc:  # noqa: BLE001 - eine Datei stoppt nie die Vorschau
+            errors.append({"basename": c.name, "code": _file_error_code(exc)})
+            continue
+        items.append({
+            "basename": c.name,
+            "size_bytes": size,
+            "duration_seconds": probe["duration_seconds"],
+            "selected_stream_index": int(probe["chosen"]["index"]),
+            "audio_streams": probe["audio_streams"],
+            "warnings": probe["warnings"],
+        })
+    return {"items": items, "errors": errors[:MAX_ERRORS_REPORTED]}
 
 
 def _size_of(p: Path) -> int:
@@ -777,11 +864,7 @@ def _import_commit(p: Any, tools: Mapping[str, str], q: Mapping[str, Any],
     copy_mode = q.get("copy_mode", _ENUM_COPY_MODE)
     if copy_mode not in CP_MODES:
         raise ValueError("BAD_COPY_MODE")
-    stream_index = q.get("stream_index")
-    if stream_index is not None and (isinstance(stream_index, bool)
-                                     or not isinstance(stream_index, int)
-                                     or stream_index < 0):
-        raise ValueError("BAD_STREAM_INDEX")
+    stream_index = _parse_stream_index(q)
     _reject_stray_listing_id(q)
     paged, file_offset, file_limit, listing_id = _parse_paging(q)
 
@@ -801,15 +884,24 @@ def _import_commit(p: Any, tools: Mapping[str, str], q: Mapping[str, Any],
         params["file_limit"] = file_limit
         params["listing_id"] = listing_id
 
-    def _run() -> Mapping[str, Any]:
-        return _import_commit_inner(p, tools, params)
+    created_dirs: list[Path] = []
 
-    return dict(p.mutate("import.commit", token, params, _run))
+    def _run() -> Mapping[str, Any]:
+        return _import_commit_inner(p, tools, params, created_dirs)
+
+    try:
+        return dict(p.mutate("import.commit", token, params, _run))
+    except BaseException:
+        # Transaktion zurueckgerollt: auch die Dateien der bereits
+        # verarbeiteten Quellen haben keine Zeile mehr.
+        _discard_dirs(p, created_dirs)
+        raise
 
 
 def _import_commit_inner(p: Any, tools: Mapping[str, str],
-                         params: Mapping[str, Any]) -> Mapping[str, Any]:
-    """DB-Schreibvorgaenge innerhalb einer Transaktion (kein FS-Copy hier)."""
+                         params: Mapping[str, Any],
+                         created_dirs: Optional[list[Path]] = None) -> Mapping[str, Any]:
+    """DB-Schreibvorgaenge innerhalb einer Transaktion, ein SAVEPOINT je Datei."""
     errors: list[dict] = []
     projects_sources = _project_sources_dir(p)
     artifacts_dir = _project_artifacts_dir(p)
@@ -822,7 +914,7 @@ def _import_commit_inner(p: Any, tools: Mapping[str, str],
     )
     if not candidates:
         if not paged:
-            return {"items": [], "errors": own_errors}
+            return {"items": [], "errors": own_errors[:MAX_ERRORS_REPORTED]}
         if int(params["file_offset"]) > 0:
             # Leere Liste auf Folgeseite: Referenz-Listing muss nicht leer sein.
             requested_listing_id = params.get("listing_id")
@@ -830,7 +922,7 @@ def _import_commit_inner(p: Any, tools: Mapping[str, str],
                 raise ValueError("IMPORT_LIST_CHANGED")
         return {
             "items": [],
-            "errors": own_errors,
+            "errors": own_errors[:MAX_ERRORS_REPORTED],
             "file_total": 0,
             "listing_id": _list_empty_page_identity(),
         }
@@ -869,6 +961,8 @@ def _import_commit_inner(p: Any, tools: Mapping[str, str],
     next_alias_order = int(row[0]) + 1 if row and row[0] >= 0 else 0
 
     for cand in candidates:
+        own_dirs: list[Path] = []
+        conn.execute("SAVEPOINT import_file")
         try:
             result = _import_one_inner(
                 p, tools, cand, copy_mode=params["copy_mode"],
@@ -878,20 +972,24 @@ def _import_commit_inner(p: Any, tools: Mapping[str, str],
                 projects_sources=projects_sources,
                 artifacts_dir=artifacts_dir,
                 probe_memo=probe_memo,
+                created_dirs=own_dirs,
             )
-        except _store.StoreError:
+            conn.execute("RELEASE import_file")
+        except (_store.StoreError, sqlite3.Error):
+            # Datenbank selbst defekt/gesperrt: kein Fehler einer Datei.
+            _discard_dirs(p, own_dirs)
             raise
-        except (ValueError, OSError) as exc:
-            if isinstance(exc, ValueError):
-                code = str(exc) if str(exc) in _STABLE_MEDIA_CODES else _media_err_code(exc)
-                if not code or code == "MEDIA_ERROR" and str(exc) not in _STABLE_MEDIA_CODES:
-                    # lokaler, bereits stabiler Code (z.B. BAD_BASENAME) bleibt.
-                    if str(exc) and str(exc).isupper() and re.fullmatch(r"[A-Z0-9_]+", str(exc)):
-                        code = str(exc)
-            else:
-                code = "SOURCE_IO"
-            errors.append({"basename": cand.name, "code": code})
+        except Exception as exc:  # noqa: BLE001 - Isolation pro Datei
+            conn.execute("ROLLBACK TO import_file")
+            conn.execute("RELEASE import_file")
+            _discard_dirs(p, own_dirs)
+            errors.append({"basename": cand.name, "code": _file_error_code(exc)})
             continue
+        except BaseException:
+            _discard_dirs(p, own_dirs)
+            raise
+        if created_dirs is not None:
+            created_dirs.extend(own_dirs)
         created_source = bool(result.pop("_created_source", False))
         if created_source:
             next_source_order = max(next_source_order, result.pop("_source_order", next_source_order))
@@ -902,6 +1000,7 @@ def _import_commit_inner(p: Any, tools: Mapping[str, str],
         next_alias_order += 1
         items.append(result)
 
+    errors = errors[:MAX_ERRORS_REPORTED]
     if paged:
         return {
             "items": items,
@@ -924,7 +1023,9 @@ def _import_one_inner(
     projects_sources: Path,
     artifacts_dir: Path,
     probe_memo: Optional[dict] = None,
+    created_dirs: Optional[list[Path]] = None,
 ) -> dict:
+    created_dirs = [] if created_dirs is None else created_dirs
     ff = tools["ffmpeg"]
     fp = tools["ffprobe"]
 
@@ -949,12 +1050,11 @@ def _import_one_inner(
         probe = probe_memo[memo_key]
     else:
         probe = _probe_audio_streams(fp, source_path, suffix, stream_index)
-        if probe_memo is not None and probe.get("chosen") is not None:
+        if probe_memo is not None:
             probe_memo[memo_key] = probe
-    chosen = probe.get("chosen")
-    if chosen is None:
-        # Mehrere Audiospuren ohne explizite Wahl.
-        raise ValueError("AMBIGUOUS_AUDIO_STREAM")
+    chosen = probe["chosen"]
+    call_warnings = [w for w in probe.get("warnings", ())
+                     if w == _media.WARN_FIRST_STREAM]
 
     source_id = _uid()
     artifact_id = _uid()
@@ -966,62 +1066,49 @@ def _import_one_inner(
     # wiederverwendet werden kann. Die Bytes werden dafuer nicht kopiert;
     # Ein Bestandstreffer wird nach der Pruefung der Quellbytes bestaetigt.
     existing = p.db.execute(
-        "SELECT id, original_basename, local_ref, size_bytes FROM source "
+        "SELECT id, original_basename, local_ref, size_bytes, mode FROM source "
         "WHERE project_id=? AND sha256=?",
         (p.id, initial_sha),
     ).fetchone()
 
-    working: Optional[Path] = None
-    local_ref: Optional[str] = None
     if existing is None:
+        actual_sha = initial_sha
         if copy_mode == "copy":
-            src_dir = projects_sources / source_id
-            if src_dir.exists():
-                raise ValueError("SOURCE_ID_COLLISION")
-            src_dir.mkdir(parents=True, exist_ok=False)
-            final_ext = suffix if suffix else ".bin"
-            local = src_dir / f"original{final_ext}"
-            try:
-                actual_sha = _stage_and_publish(
-                    source_path, local,
-                    expected_size=size, max_bytes=SIZE_LIMIT_BYTES,
-                )
-            except Exception:
-                _remove_dir_if_empty(src_dir)
-                raise
-            working = local
-            local_ref = _relpath(p, local)
+            working = _copy_into_project(
+                projects_sources / source_id, source_path, suffix, size,
+                initial_sha, created_dirs)
+            source_local_ref = _relpath(p, working)
         else:
             # Referenzmodus: keine Hardlink-Kopie; Decode arbeitet auf Original.
-            actual_sha = initial_sha
             working = source_path
-            local_ref = _relpath_from_outside(p, source_path)
-        if actual_sha != initial_sha:
-            # Bytes haben sich waehrend des Kopierens/Verifizierens geaendert.
-            _remove_dir_if_empty(local.parent)
-            raise ValueError("SOURCE_CHANGED")
+            source_local_ref = str(source_path)
         created_source = True
-        source_local_ref = local_ref if copy_mode == "copy" else str(source_path)
     else:
-        # Bestehende Source: die Bytes der aktuellen Quelle muessen weiterhin
-        # identisch sein (Change-Erkennung vor Wiederverwendung).
         source_id = existing["id"]
         created_source = False
         source_local_ref = existing["local_ref"]
-        if source_local_ref:
-            try:
-                disk = _abs_from_rel(p, source_local_ref) \
-                    if source_local_ref.startswith(("sources", "artifacts")) \
-                    else Path(source_local_ref)
-            except ValueError:
-                disk = source_path
-            if not disk.is_file() or _sha256_file(disk) != initial_sha:
-                raise ValueError("HASH_MISMATCH")
-        # Fuer einen neuen Alias/Assignment braucht der Referenzmodus die
-        # aktuellen Quellbytes; der Decode ist bei einem verifizierten
-        # Bestandstrack jedoch nicht erneut noetig.
-        working = None
-        local_ref = None
+        disk = _source_on_disk(p, source_local_ref)
+        if disk is not None and disk.is_file() and _sha256_file(disk) == initial_sha:
+            working = disk
+        else:
+            # Gespeicherte Kopie/Referenz ist verschoben, geaendert oder weg.
+            # Die neue Datei hat nachweislich dieselben Bytes: neu verknuepfen.
+            if copy_mode == "copy" or existing["mode"] == "copy":
+                target_dir = projects_sources / source_id
+                if target_dir.exists():
+                    target_dir = projects_sources / _uid()
+                working = _copy_into_project(
+                    target_dir, source_path, suffix, size, initial_sha, created_dirs)
+                source_local_ref, mode = _relpath(p, working), "copy"
+            else:
+                working = source_path
+                source_local_ref, mode = str(source_path), "reference"
+            p.db.execute(
+                "UPDATE source SET local_ref=?, mode=?, status=? WHERE id=?",
+                (source_local_ref, mode,
+                 "copied" if mode == "copy" else "referenced", source_id),
+            )
+            call_warnings.append("SOURCE_RELINKED")
 
     # Persistenz fuer den Rest im Caller (transaktional).
     conn = p.db
@@ -1057,7 +1144,7 @@ def _import_one_inner(
             ") VALUES(?,?,?,?,?,?,?)",
             (
                 alias_id, source_id, basename,
-                str(source_path) if copy_mode == "reference" else local_ref,
+                str(source_path) if copy_mode == "reference" else source_local_ref,
                 alias_key, alias_order, now,
             ),
         )
@@ -1071,36 +1158,7 @@ def _import_one_inner(
         "SELECT id FROM assignment WHERE project_id=? AND logical_key=?",
         (project_id, logical_key),
     ).fetchone()
-    if existing_assignment is not None:
-        assignment_id = existing_assignment["id"]
-        # Wiederverwendung eines Assignments: existierenden Track/Artefakt
-        # zurueckgeben, keine Doppelanalyse.
-        artifact_row = conn.execute(
-            "SELECT a.id AS artifact_id, t.id AS track_id, t.frame_count, "
-            "       t.sample_rate, t.channel_count "
-            "FROM track t JOIN artifact a ON a.owner_id=t.id "
-            "WHERE t.source_id=? AND t.stream_index=? "
-            "AND a.owner_type='track' AND a.artifact_role='pcm_master' "
-            "AND a.state='published' ORDER BY t.created_at LIMIT 1",
-            (source_id, int(chosen["index"])),
-        ).fetchone()
-        if artifact_row is None:
-            raise ValueError("ASSIGNMENT_ORPHAN")
-        return {
-            "assignment_id": assignment_id,
-            "track_id": artifact_row["track_id"],
-            "artifact_id": artifact_row["artifact_id"],
-            "frames": int(artifact_row["frame_count"]),
-            "rate": int(artifact_row["sample_rate"]),
-            "channels": int(artifact_row["channel_count"]),
-            "basename": basename,
-            "source_id": source_id,
-            "_created_source": created_source,
-            "_source_order": source_order,
-            "_alias_order": alias_order,
-        }
-
-    assignment_id = _uid()
+    assignment_id = existing_assignment["id"] if existing_assignment is not None else _uid()
 
     # Wiederverwendung eines bereits verifizierten nativen Tracks fuer
     # (source, stream). Der Track/Artefakt kann nur uebernommen werden, wenn
@@ -1115,23 +1173,24 @@ def _import_one_inner(
         frames = reused["frames"]
         rate = reused["rate"]
         channels = reused["channels"]
+        facts = reused["facts"]
     else:
         # Native Decode. ``media.decode`` legt das Zielverzeichnis selbst
         # exklusiv an (``exist_ok=False``); wir duerfen es hier nicht
         # vorab erzeugen, sonst kollidiert das mkdir.
-        if working is None:
-            # Bestehende Source ohne nutzbaren Track und ohne Kopie:
-            # Dekodierung nur ueber eine verifizierte lokale Quelle.
-            raise ValueError("HASH_MISMATCH")
-        try:
-            decoded = decode_one(
-                tools, working, clone_artifact_dir,
-                source_id=source_id, artifact_id=artifact_id,
-                stream_index=int(chosen["index"]),
-            )
-        except Exception:
-            _remove_dir_if_empty(clone_artifact_dir)
-            raise
+        created_dirs.append(clone_artifact_dir)
+        _retire_broken_track(p, source_id, int(chosen["index"]))
+        decoded = decode_one(
+            tools, working, clone_artifact_dir,
+            source_id=source_id, artifact_id=artifact_id,
+            stream_index=int(chosen["index"]),
+            original_basename=basename,
+        )
+        facts = {
+            "start_time_seconds": float(decoded.get("start_time_seconds", 0.0)),
+            "source_channels": int(decoded.get("source_channels", decoded["channels"])),
+            "warnings": list(decoded.get("warnings", ())),
+        }
 
     if reused is None:
         # Sanity: Decode-Frames skalieren mit Rate.
@@ -1139,10 +1198,8 @@ def _import_one_inner(
         rate = int(decoded["rate"])
         channels = int(decoded["channels"])
         if frames <= 0 or rate <= 0 or channels <= 0:
-            _remove_dir_if_empty(clone_artifact_dir)
             raise ValueError("DECODE_EMPTY")
         if frames > rate * SCHEMA_SECONDS_LIMIT:
-            _remove_dir_if_empty(clone_artifact_dir)
             raise ValueError("DECODE_LIMIT")
 
         # Artefakt-Sidecar liegt bereits.
@@ -1171,6 +1228,7 @@ def _import_one_inner(
             "native_rate": rate,
             "native_frames": frames,
             "mapping": "native_decode",
+            **facts,
         }
         conn.execute(
             "INSERT INTO track("
@@ -1213,18 +1271,19 @@ def _import_one_inner(
         conn.execute("UPDATE track SET artifact_id=? WHERE id=?", (artifact_id, track_id))
 
     # Assignment + exception_code: kein NO_EVENTS, weil Analyse spaeter folgt.
-    conn.execute(
-        "INSERT INTO assignment("
-        "id,project_id,source_id,source_alias_id,request_id,stream_index,"
-        "logical_key,override_json,order_index,state_version,exception_code,"
-        "created_at"
-        ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        (
-            assignment_id, project_id, source_id, alias_id, None,
-            int(chosen["index"]), logical_key, None, int(alias_order), 0, None,
-            now,
-        ),
-    )
+    if existing_assignment is None:
+        conn.execute(
+            "INSERT INTO assignment("
+            "id,project_id,source_id,source_alias_id,request_id,stream_index,"
+            "logical_key,override_json,order_index,state_version,exception_code,"
+            "created_at"
+            ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                assignment_id, project_id, source_id, alias_id, None,
+                int(chosen["index"]), logical_key, None, int(alias_order), 0, None,
+                now,
+            ),
+        )
 
     return {
         "assignment_id": assignment_id,
@@ -1235,9 +1294,57 @@ def _import_one_inner(
         "channels": channels,
         "basename": basename,
         "source_id": source_id,
+        "stream_index": int(chosen["index"]),
+        "start_time_seconds": facts["start_time_seconds"],
+        "source_channels": facts["source_channels"],
+        "warnings": [*call_warnings, *facts["warnings"]],
         "_created_source": created_source,
         "_source_order": source_order,
         "_alias_order": alias_order,
+    }
+
+
+def _source_on_disk(p: Any, local_ref: Any) -> Optional[Path]:
+    """Gespeicherte Quelle: Projektkopie (relativ) oder Referenz (absolut)."""
+    if not isinstance(local_ref, str) or not local_ref:
+        return None
+    if os.path.isabs(local_ref):
+        return Path(local_ref)
+    try:
+        return _abs_from_rel(p, local_ref)
+    except ValueError:
+        return None
+
+
+def _copy_into_project(target_dir: Path, source: Path, suffix: str, size: int,
+                       expected_sha: str, created_dirs: list[Path]) -> Path:
+    """Verifizierte Projektkopie in einem neuen Ordner unter ``sources/``."""
+    if target_dir.exists():
+        raise ValueError("SOURCE_ID_COLLISION")
+    target_dir.mkdir(parents=True, exist_ok=False)
+    created_dirs.append(target_dir)
+    local = target_dir / f"original{suffix or '.bin'}"
+    actual = _stage_and_publish(source, local, expected_size=size,
+                                max_bytes=SIZE_LIMIT_BYTES)
+    if actual != expected_sha:
+        # Bytes haben sich waehrend des Kopierens/Verifizierens geaendert.
+        raise ValueError("SOURCE_CHANGED")
+    return local
+
+
+def _track_facts(raw: Any, channels: int) -> dict:
+    """Importangaben aus ``track.axis_mapping_json`` (Altbestand: Vorgaben)."""
+    try:
+        data = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    codes = data.get("warnings")
+    return {
+        "start_time_seconds": float(data.get("start_time_seconds") or 0.0),
+        "source_channels": int(data.get("source_channels") or channels),
+        "warnings": [str(c) for c in codes] if isinstance(codes, list) else [],
     }
 
 
@@ -1268,7 +1375,7 @@ def _verified_existing_track(
         "       t.channel_count, t.artifact_id AS track_artifact_id, "
         "       a.id AS artifact_id, a.relative_audio_path, "
         "       a.relative_sidecar_path, a.audio_hash, a.sidecar_hash, "
-        "       a.size_bytes, a.state "
+        "       a.size_bytes, a.state, t.axis_mapping_json "
         "FROM track t JOIN artifact a ON a.id=t.artifact_id "
         "WHERE t.source_id=? AND t.stream_index=? AND a.owner_type='track' "
         "AND a.artifact_role='pcm_master' AND a.state='published' "
@@ -1312,7 +1419,34 @@ def _verified_existing_track(
         "frames": int(row["frame_count"]),
         "rate": int(row["sample_rate"]),
         "channels": int(row["channel_count"]),
+        "facts": _track_facts(row["axis_mapping_json"], int(row["channel_count"])),
     }
+
+
+def _retire_broken_track(p: Any, source_id: str, stream_index: int) -> None:
+    """Legt einen nachweislich beschaedigten Track still, bevor neu dekodiert wird.
+
+    Sonst wuerde er den neuen Track verdecken. Eine nur voruebergehend
+    unlesbare Datei (``OSError``) ist kein Beweis und bricht den Import ab.
+    """
+    rows = p.db.execute(
+        "SELECT a.id, a.relative_audio_path, a.relative_sidecar_path, "
+        "a.audio_hash, a.sidecar_hash FROM track t JOIN artifact a ON a.id=t.artifact_id "
+        "WHERE t.source_id=? AND t.stream_index=? AND a.owner_type='track' "
+        "AND a.artifact_role='pcm_master' AND a.state='published'",
+        (source_id, stream_index),
+    ).fetchall()
+    for row in rows:
+        intact = True
+        for rel, sha in ((row["relative_audio_path"], row["audio_hash"]),
+                         (row["relative_sidecar_path"], row["sidecar_hash"])):
+            path = _abs_from_rel(p, rel)
+            if not path.exists() or _sha256_file(path) != sha:
+                intact = False
+        if intact:
+            # Track in Ordnung, also hat sich die Quelldatei bewegt.
+            raise ValueError("SOURCE_CHANGED")
+        p.db.execute("UPDATE artifact SET state='retired' WHERE id=?", (row["id"],))
 
 
 def _is_regular_no_reparse(path: Path) -> bool:
@@ -1337,21 +1471,18 @@ def _alias_key(name: str) -> str:
     return n
 
 
-def _relpath_from_outside(p: Any, source: Path) -> str:
-    """Fuer Referenzmodus: Pfad liegt ausserhalb der Projektwurzel.
+def _discard_dirs(p: Any, dirs: Iterable[Path]) -> None:
+    """Entfernt vom fehlgeschlagenen Import selbst angelegte Ordner.
 
-    Schema-Feld ``local_ref`` ist TEXT; im Referenzmodus speichern wir den
-    absoluten Pfad (vom Main-Prozess vorautorisiert); im Copy-Modus relative.
+    Nur direkte Unterordner von ``sources/`` und ``artifacts/`` des Projekts;
+    ein gesperrter Rest (Virenscanner) darf den eigentlichen Fehler nicht
+    verdecken.
     """
-    return str(source)
-
-
-def _remove_dir_if_empty(d: Path) -> None:
-    try:
-        if d.is_dir() and not any(d.iterdir()):
-            d.rmdir()
-    except OSError:
-        pass
+    allowed = {os.path.normcase(os.path.abspath(str(p.root / name)))
+               for name in ("sources", "artifacts")}
+    for d in dirs:
+        if os.path.normcase(os.path.abspath(str(d.parent))) in allowed:
+            shutil.rmtree(d, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1374,9 +1505,19 @@ def _tracks_list(p: Any, q: Mapping[str, Any]) -> dict:
         "       t.frame_count AS frames, t.sample_rate AS rate, "
         "       t.channel_count AS channels, "
         "       COALESCE(sa.observed_basename, s.original_basename) AS basename, "
-        "       s.id AS source_id, a.order_index AS order_index, "
-        "       a.created_at AS created_at "
+        "       s.id AS source_id, a.stream_index AS stream_index, "
+        "       t.axis_mapping_json AS facts_json, v.version AS version, "
+        "       v.versions AS versions "
         "FROM assignment a "
+        # Gleichnamige Quellen mit anderem Inhalt (Datei geaendert und erneut
+        # importiert) werden in Importreihenfolge durchgezaehlt.
+        "JOIN (SELECT a3.id AS id, "
+        "       ROW_NUMBER() OVER (PARTITION BY COALESCE(sa3.alias_key, a3.id), "
+        "           a3.stream_index ORDER BY a3.order_index, a3.created_at, a3.id) AS version, "
+        "       COUNT(*) OVER (PARTITION BY COALESCE(sa3.alias_key, a3.id), "
+        "           a3.stream_index) AS versions "
+        "    FROM assignment a3 LEFT JOIN source_alias sa3 ON sa3.id=a3.source_alias_id "
+        "    WHERE a3.project_id=?) v ON v.id=a.id "
         "JOIN track t ON t.id = ("
         "    SELECT t2.id FROM track t2 "
         "    JOIN artifact ar2 ON ar2.id=t2.artifact_id "
@@ -1390,7 +1531,7 @@ def _tracks_list(p: Any, q: Mapping[str, Any]) -> dict:
         "WHERE a.project_id=? AND ar.state='published' "
         "ORDER BY a.order_index, a.created_at, a.id "
         "LIMIT ? OFFSET ?",
-        (p.id, limit, offset),
+        (p.id, p.id, limit, offset),
     ).fetchall()
     items = [
         {
@@ -1402,6 +1543,10 @@ def _tracks_list(p: Any, q: Mapping[str, Any]) -> dict:
             "channels": int(r["channels"]),
             "basename": r["basename"],
             "source_id": r["source_id"],
+            "stream_index": int(r["stream_index"]),
+            "version": int(r["version"]),
+            "versions": int(r["versions"]),
+            **_track_facts(r["facts_json"], int(r["channels"])),
         }
         for r in rows
     ]
@@ -1457,5 +1602,5 @@ def handle(p: Any, tools: Mapping[str, str], method: str,
 
 __all__ = [
     "handle", "METHODS", "import_one", "decode_one",
-    "SIZE_LIMIT_BYTES", "MAX_FILES_PER_COMMIT",
+    "EXT_SUPPORTED", "SCHEMA_SECONDS_LIMIT", "SIZE_LIMIT_BYTES", "MAX_FILES_PER_COMMIT",
 ]

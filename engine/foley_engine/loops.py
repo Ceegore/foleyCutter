@@ -18,12 +18,12 @@ import json
 import math
 import uuid
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Optional
 
 import numpy as np
 
 from . import cuts, rendering
-from .lib import render_recipe
+from .lib import dsp, render_recipe
 from .lib.contracts import canonical_hash, normalize_token, preview_name
 
 METHODS = (
@@ -99,11 +99,20 @@ def _safe_artifact(p: Any, artifact_id: str) -> dict[str, Any]:
     }
 
 
-def _read_pcm(path: Path, rate: int, channels: int, frames: int) -> np.ndarray:
-    from .library import _read_pcm_view  # reuse exact WAV reader
+def _read_pcm(path: Path, rate: int, channels: int, frames: int) -> Any:
+    """Lazy view of the artifact's audio: only the parts that are looked at
+    are read. (The whole file used to be loaded as float64: an hour-long
+    source track meant several gigabytes just to propose a loop.)"""
+    from .lib.pcm_track import PcmTrack
     if frames <= 0 or rate <= 0 or channels <= 0:
         raise ValueError("SIDECAR_INVALID")
-    return _read_pcm_view(path, 0, frames, rate, channels)
+    try:
+        track = PcmTrack(path)
+    except (OSError, ValueError) as exc:
+        raise ValueError("SIDECAR_INVALID") from exc
+    if (track.rate, track.channels) != (rate, channels) or track.frames < frames:
+        raise ValueError("LAYOUT_MISMATCH")
+    return track
 
 
 def _stationary_windows(x: np.ndarray, rate: int, window: int) -> list[dict[str, Any]]:
@@ -134,55 +143,137 @@ def _stationary_windows(x: np.ndarray, rate: int, window: int) -> list[dict[str,
     return out
 
 
+_MAX_LOOP_SECONDS = render_recipe.MAX_CLIP_SECONDS
+_LEVEL_BLOCK_MS = 50          # resolution of the level curve used for the proposal
+_STEADY_RANGE_DB = 6.0        # a loop region may move this much in level
+_PROPOSED_CROSSFADE = (0.05, 0.5)   # seconds: lower and upper bound of the proposal
+
+
+def _block_energy(x: Any, rate: int) -> tuple[np.ndarray, int]:
+    """Mean energy per ``_LEVEL_BLOCK_MS`` block, read a few seconds at a time.
+
+    ``x`` is an array or a lazy track; either way memory stays bounded.
+    """
+    block = max(1, rate * _LEVEL_BLOCK_MS // 1000)
+    count = int(x.shape[0]) // block
+    energy = np.zeros(count)
+    step = max(1, (rate * 10) // block)                 # ten seconds per read
+    for first in range(0, count, step):
+        last = min(count, first + step)
+        part = np.asarray(x[first * block:last * block], dtype=np.float64)
+        energy[first:last] = (part ** 2).reshape(last - first, block, -1).mean(axis=(1, 2))
+    return energy, block
+
+
+def _steadiest_stretch(x: Any, rate: int,
+                       energy: Optional[np.ndarray] = None) -> tuple[int, int]:
+    """Longest stretch whose level stays within ``_STEADY_RANGE_DB``.
+
+    Returns ``(start_frame, end_frame_exclusive)``. A loop is made from
+    material that sounds the same throughout; the attack and the fade-out of a
+    recording do not belong in it. Runs in one pass (two pointers with
+    monotonic queues) over the block levels.
+    """
+    if energy is None:
+        energy, block = _block_energy(x, rate)
+    else:
+        block = max(1, rate * _LEVEL_BLOCK_MS // 1000)
+    count = len(energy)
+    if count < 2:
+        return 0, int(x.shape[0])
+    level = 10.0 * np.log10(np.maximum(energy, 1e-16))
+    lows: list[int] = []
+    highs: list[int] = []
+    best = (0, 1)
+    start = 0
+    for i in range(count):
+        while lows and level[lows[-1]] >= level[i]:
+            lows.pop()
+        lows.append(i)
+        while highs and level[highs[-1]] <= level[i]:
+            highs.pop()
+        highs.append(i)
+        while level[highs[0]] - level[lows[0]] > _STEADY_RANGE_DB:
+            start += 1
+            if lows[0] < start:
+                lows.pop(0)
+            if highs[0] < start:
+                highs.pop(0)
+        if i + 1 - start > best[1] - best[0]:
+            best = (start, i + 1)
+    return best[0] * block, best[1] * block
+
+
 def _pick_candidate(x: np.ndarray, rate: int, crossfade: int) -> dict[str, Any]:
-    n = x.shape[0]
-    # Der Vorschlag muss die Crossfade-Schranke 2*L < N selbst erfuellen:
-    # mit need=2*L waere N exakt 2*L und loop.propose wuerde immer
-    # BAD_CROSSFADE melden (z. B. beim UI-Default 25 ms = 1200 Frames).
+    """Loop region and crossfade length to propose for ``x``.
+
+    The region is the longest steady stretch of the clip. Without a requested
+    crossfade the proposal is one eighth of the region, between 50 ms and
+    500 ms. (The earlier proposal picked a single analysis window and
+    stretched it to twice the crossfade: with the UI default that was a 50 ms
+    loop, a buzz rather than a texture.)
+    """
+    n = int(x.shape[0])
     need = max(_MIN_LOOP_FRAMES, 2 * crossfade + 1 if crossfade > 0 else _MIN_LOOP_FRAMES)
     if n < need:
         raise ValueError("LOOP_TOO_SHORT")
-    stats = _stationary_windows(x, rate, max(_STAT_WINDOW, need // 4))
-    if not stats:
+    energy, block = _block_energy(x, rate)
+    if len(energy):
+        total_rms = float(np.sqrt(np.mean(energy)))
+    else:                                              # shorter than one block
+        whole = np.asarray(x[0:n], dtype=np.float64)
+        total_rms = float(np.sqrt(np.mean(whole * whole)))
+    if total_rms <= 1e-9:
         raise ValueError("NO_STATIONARY_REGION")
-    # Bestes Fenster: RMS nahe Gesamt-RMS, kleine Spektralvarianz.
-    total_rms = float(np.sqrt(np.mean(x * x)))
-    best = min(
-        stats,
-        key=lambda s: (abs(math.log(max(s["rms"], 1e-9) / max(total_rms, 1e-9))),
-                       s["spectral_variance"]),
-    )
-    start = best["start"]
-    end = min(n, start + max(need, best["end"] - best["start"]))
+    start, end = _steadiest_stretch(x, rate, energy)
+    # A loop is one cut: never longer than a cut may be.
+    limit = rate * _MAX_LOOP_SECONDS
+    if end - start > limit:
+        end = start + limit
     if end - start < need:
+        # The steady part is shorter than the requested crossfade needs:
+        # widen it symmetrically, as far as the clip allows.
+        grow = need - (end - start)
+        start = max(0, start - grow // 2)
+        end = min(n, start + need)
         start = max(0, end - need)
+    length = end - start
+    proposed = crossfade
+    if proposed == 0 and length >= 4 * _MIN_LOOP_FRAMES:
+        lo, hi = (int(rate * s) for s in _PROPOSED_CROSSFADE)
+        proposed = max(2, min(hi, max(lo, length // 8)))
+        proposed = min(proposed, (length - 1) // 2)
+        if proposed < 2:
+            proposed = 0
+    region = np.asarray(x[start:end], dtype=np.float64)
+    stats = _stationary_windows(region[:rate * 10], rate, _STAT_WINDOW)
+    variance = float(np.median([s["spectral_variance"] for s in stats])) if stats else 0.0
     return {
         "start_frame": start,
         "end_frame_exclusive": end,
-        "window_rms": best["rms"],
-        "window_spectral_variance": best["spectral_variance"],
+        "crossfade_frames": proposed,
+        "window_rms": float(np.sqrt(np.mean(region * region))),
+        "window_spectral_variance": variance,
         "total_rms": total_rms,
     }
 
 
 def _crossfade(x: np.ndarray, L: int) -> tuple[np.ndarray, dict[str, Any]]:
-    """Kit-Vertrag: y = concat(x[L:N-L], (1-w)x[N-L:N] + w*x[:L])."""
+    """Same loop as the render: ``dsp.loop`` with the measured seam likeness."""
     n = x.shape[0]
     if L == 0:
-        return x.copy(), {"crossfade_frames": 0, "input_frames": n, "output_frames": n}
-    # Vertrag (wie dsp.loop und loop.render): 2 <= L und 2*L < N. Die fruehere
-    # Pruefung L >= N//2 lehnte ungerade N = 2L+1 faelschlich ab.
+        return x.copy(), {"crossfade_frames": 0, "input_frames": n, "output_frames": n,
+                          "correlation": 1.0, "algorithm": "none"}
+    # Vertrag (wie dsp.loop und loop.render): 2 <= L und 2*L < N.
     if L < 2 or 2 * L >= n or n < 4:
         raise ValueError("BAD_CROSSFADE")
-    w = np.linspace(0.0, 1.0, L, dtype=np.float64)
+    two_d = x if x.ndim == 2 else x[:, None]
+    seam_r = dsp.seam_correlation(two_d, L)
+    y = dsp.loop(two_d, L, seam_r)
     if x.ndim == 1:
-        w2 = w
-    else:
-        w2 = w[:, None]
-    blend = (1.0 - w2) * x[n - L:n] + w2 * x[:L]
-    head = x[L:n - L]
-    y = np.concatenate([head, blend], axis=0)
-    return y, {"crossfade_frames": L, "input_frames": n, "output_frames": n - L}
+        y = y[:, 0]
+    return y, {"crossfade_frames": L, "input_frames": n, "output_frames": n - L,
+               "correlation": seam_r, "algorithm": "power_compensated_v1"}
 
 
 def _seam_metrics(x: np.ndarray) -> dict[str, Any]:
@@ -224,8 +315,11 @@ def _propose(p: Any, tools: Mapping[str, Any], q: Mapping[str, Any]) -> dict[str
     if audio.shape[0] < _MIN_LOOP_FRAMES:
         raise ValueError("LOOP_TOO_SHORT")
     candidate = _pick_candidate(audio, info["rate"], crossfade)
-    sliced = audio[candidate["start_frame"]:candidate["end_frame_exclusive"]]
+    sliced = np.asarray(
+        audio[candidate["start_frame"]:candidate["end_frame_exclusive"]], dtype=np.float64)
     N = sliced.shape[0]
+    # Without a requested length the proposal carries its own crossfade.
+    crossfade = int(candidate.pop("crossfade_frames"))
     if crossfade and not (2 <= crossfade and 2 * crossfade < N):
         raise ValueError("BAD_CROSSFADE")
     y, meta = _crossfade(sliced, crossfade)

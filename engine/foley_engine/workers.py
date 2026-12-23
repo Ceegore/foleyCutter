@@ -27,6 +27,26 @@ import time
 from pathlib import Path
 from typing import Any, Mapping
 
+def _trace(message: str) -> None:
+    """Optionale Zeitspur (``FOLEY_WORKER_TRACE=<Datei>``) fuer die Diagnose.
+
+    Ohne die Umgebungsvariable passiert nichts. Mit ihr schreiben Controller
+    und Worker je Schritt eine Zeile ``<zeit> <pid> <schritt>``; so laesst sich
+    belegen, ob Zeit im Prozessstart, im Import, im Lesen oder in der Analyse
+    verloren geht.
+    """
+    path = os.environ.get("FOLEY_WORKER_TRACE")
+    if not path:
+        return
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(f"{time.time():.3f} {os.getpid()} {message}\n")
+    except OSError:
+        pass
+
+
+_trace("workers module imported")
+
 # Begrenzung der gelieferten Nutzdaten pro Worker-Lauf (Bytes, UTF-8 JSON).
 RESULT_LIMIT = 4 * 1024 * 1024
 # Lesezugriff nur mit Filesize-Check.
@@ -56,22 +76,31 @@ def _load_signal(audio_path: Path, sidecar_path: Path, ff: str, fp: str,
     """
     # Import hier, damit ``spawn`` nicht den kompletten Engine-Import im
     # Child vor dem Fork ausfuehrt (Win nutzt spawn).
-    from .lib import media as lib_media  # local import
+    from .lib.pcm_track import PcmTrack  # local import
 
     if not audio_path.is_file():
         raise ValueError("ARTIFACT_MISSING")
     if not sidecar_path.is_file():
         raise ValueError("ARTIFACT_MISSING")
+    _trace("task: hashing track")
     if _sha256_file(audio_path) != expected_sha:
         raise ValueError("HASH_MISMATCH")
-    info, x = lib_media.inspect_pcm(ff, fp, audio_path)
-    if int(info["frames"]) != int(expected_frames):
+    _trace("task: hash ok")
+    # Der Hash beweist die Bytes; der Track wird direkt gelesen statt noch
+    # einmal durch FFmpeg in eine float64-Kopie dekodiert.
+    try:
+        view = PcmTrack(audio_path)
+    except (OSError, ValueError) as exc:
+        raise ValueError("FORMAT_MISMATCH") from exc
+    if view.frames != int(expected_frames):
         raise ValueError("HASH_MISMATCH")
-    if int(info["sample_rate"]) != int(expected_rate):
+    if view.rate != int(expected_rate):
         raise ValueError("FORMAT_MISMATCH")
-    if int(info["channels"]) != int(expected_channels):
+    if view.channels != int(expected_channels):
         raise ValueError("FORMAT_MISMATCH")
-    return x, int(info["sample_rate"])
+    # Die Analyse streamt den Track blockweise direkt aus der Datei: der
+    # Speicherbedarf haengt nicht mehr von der Laenge der Quelle ab.
+    return view, view.rate
 
 
 def _summarize_events(events: list) -> list[dict[str, Any]]:
@@ -111,9 +140,16 @@ def _summarize_events(events: list) -> list[dict[str, Any]]:
             score = float(score) if score is not None else None
         except (TypeError, ValueError):
             score = None
+        safe = {}
+        for key in ("safe_pre", "safe_tail"):
+            value = ev.get(key)
+            safe[key] = int(value) if isinstance(value, int) and not isinstance(value, bool) \
+                and 0 <= value <= end - start else 0
         out.append({
             "start_frame": start,
             "end_frame": end,
+            "safe_pre": safe["safe_pre"],
+            "safe_tail": safe["safe_tail"],
             "score": score,
             "flags": flags[:32],
             "diagnostics": {
@@ -215,9 +251,12 @@ def _run(payload: dict[str, Any], *, batch_result: dict[str, Any]) -> None:
                            expected_frames, expected_rate, expected_channels)
     # Lokaler Import: Segment haengt an scipy/numpy, das im spawn-Kind sowieso
     # geladen wird.
+    _trace("task: track loaded")
     from .lib import segment as lib_segment
+    _trace("task: detector imported")
     try:
         events = lib_segment.analyze(x, rate, profile)
+        _trace("task: analysed")
     except ValueError as exc:
         msg = str(exc)
         if msg in ("INVALID_SIGNAL", "UNSUPPORTED_PROFILE", "UNSUPPORTED_RATE"):
@@ -248,6 +287,9 @@ def _run(payload: dict[str, Any], *, batch_result: dict[str, Any]) -> None:
         "events": summaries,
         "profile": profile,
         "event_count": len(summaries),
+        # Mehr gefunden, als ein Lauf uebernimmt (``MAX_EVENTS``): die Zahl
+        # geht mit, damit der Stapel es melden kann statt still zu kappen.
+        "event_total": len(filtered),
         "engine": {"segment_version": getattr(lib_segment, "SEGMENT_VERSION", "unknown")},
     })
 
@@ -296,6 +338,7 @@ def worker_loop_main(conn, project_root: str, max_jobs: int, idle_timeout: float
     beendet sich der Worker selbst. Bei Pipe-EOF sofort.
     """
     _WORKER_STATE["conn"] = conn
+    _trace("worker loop started")
     counter = 0
     idle = float(idle_timeout)
     limit = max(1, int(max_jobs))
@@ -330,7 +373,9 @@ def worker_loop_main(conn, project_root: str, max_jobs: int, idle_timeout: float
             if counter >= limit:
                 break
             continue
+        _trace("task received")
         result = _run_task_safe(payload)
+        _trace("task finished kind=" + str(result.get("kind")) + " code=" + str(result.get("code")))
         # attempt_uuid aus dem Task immer in den Envelope spiegeln, damit der
         # Controller veraltete Antworten sicher verwerfen kann.
         if isinstance(payload.get("attempt_uuid"), str):
@@ -372,6 +417,15 @@ def _spawn_process(conn, project_root: str, *, max_jobs: int,
 
 def _worker_bootstrap(conn, project_root: str, max_jobs: int, idle_timeout: float) -> None:
     """Spawn-Ziel: setzt den Worker-Zustand und startet den Loop."""
+    trace = os.environ.get("FOLEY_WORKER_TRACE")
+    if trace:
+        # Diagnose: alle Thread-Stacks periodisch in eine Datei neben der Spur.
+        try:
+            import faulthandler
+            _dump = open(trace + f".stacks.{os.getpid()}", "w", encoding="utf-8")
+            faulthandler.dump_traceback_later(45, repeat=True, file=_dump)
+        except (OSError, RuntimeError):
+            pass
     _detect_worker_state(conn, project_root, max_jobs, idle_timeout)
     worker_loop_main(conn, project_root, max_jobs, idle_timeout)
 

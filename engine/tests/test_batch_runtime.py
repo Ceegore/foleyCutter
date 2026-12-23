@@ -510,6 +510,8 @@ def test_pause_and_cancel_transitions(project, tools, media, schemas) -> None:
 # ---------------------------------------------------------------------------
 
 def test_batch_waits_for_analysis_admission(project, tools, media) -> None:
+    """While one of our own jobs holds the memory budget the item waits; it is
+    started as soon as the budget is free again."""
     ids = _import_all(project, tools, media)
     created = batch.handle(project, tools, "batch.create", {
         "assignment_ids": [ids[media["transient"].name]],
@@ -520,7 +522,9 @@ def test_batch_waits_for_analysis_admission(project, tools, media) -> None:
         "mutation_token": "admit-s-" + uuid.uuid4().hex,
     })
     scheduler.reset_for_tests()
-    scheduler.set_ram_ceiling_for_tests(1)
+    scheduler._STATE.reservations.append(scheduler.Reservation(
+        ram_bytes=scheduler.WORKER_RAM_BUDGET, disk_bytes=1,
+        volume=str(project.root), kind="analysis"))
     try:
         result = batch.tick(project, tools)
         assert result["started"] == 0
@@ -534,6 +538,38 @@ def test_batch_waits_for_analysis_admission(project, tools, media) -> None:
         scheduler.reset_for_tests()
     final = _wait_for_terminal(project, tools, created["batch_id"])
     assert final["state"] == "completed"
+
+
+def test_item_that_can_never_be_admitted_fails_instead_of_waiting(project, tools, media) -> None:
+    """A source whose analysis does not fit the memory budget at all used to
+    stay 'queued' for ever with the batch 'running'. It now ends with the
+    reason, the batch reaches a terminal state, and a retry works once the
+    budget allows it."""
+    ids = _import_all(project, tools, media)
+    created = batch.handle(project, tools, "batch.create", {
+        "assignment_ids": [ids[media["transient"].name]],
+        "mutation_token": "never-c-" + uuid.uuid4().hex,
+    })
+    batch.handle(project, tools, "batch.start", {
+        "batch_id": created["batch_id"],
+        "mutation_token": "never-s-" + uuid.uuid4().hex,
+    })
+    scheduler.reset_for_tests()
+    scheduler.set_ram_ceiling_for_tests(1)
+    try:
+        final = _wait_for_terminal(project, tools, created["batch_id"])
+    finally:
+        scheduler.reset_for_tests()
+    assert final["state"] == "completed_with_issues"
+    assert final["items"][0]["state"] == "failed"
+    assert final["items"][0]["error_code"] == "RAM_BUDGET_EXCEEDED"
+    batch.handle(project, tools, "batch.retry", {
+        "batch_id": created["batch_id"],
+        "mutation_token": "never-r-" + uuid.uuid4().hex,
+    })
+    again = _wait_for_terminal(project, tools, created["batch_id"])
+    assert again["state"] == "completed"
+    assert again["items"][0]["candidate_count"] >= 1
 
 
 def test_batch_render_estimates_with_actual_channel_count(project, tools, monkeypatch) -> None:

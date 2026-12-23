@@ -22,25 +22,35 @@ def test_decode_and_probe_paths(monkeypatch, tmp_path):
                              artifact_id="a", stream_index=None) == {
         "ok": True}
 
-    monkeypatch.setattr(media, "FORMATS", {"wav": ("fmt",)})
+    audio = {"codec_type": "audio", "codec_name": "pcm_s16le",
+             "sample_rate": "48000", "channels": 1}
+
+    def probed(*streams):
+        monkeypatch.setattr(media, "probe",
+                            lambda *a: {"streams": list(streams), "format": {}})
+
+    monkeypatch.setattr(media, "FORMATS", {"wav": "wav"})
     with pytest.raises(ValueError, match="UNSUPPORTED_SOURCE_FORMAT"):
         ingest._probe_audio_streams("fp", tmp_path / "a.xyz", ".xyz", None)
-    monkeypatch.setattr(media, "streams", lambda *a: [])
+    probed()
     with pytest.raises(ValueError, match="NO_AUDIO"):
         ingest._probe_audio_streams("fp", tmp_path / "a.wav", ".wav", None)
-    monkeypatch.setattr(media, "streams",
-                        lambda *a: [{"codec_type": "audio", "index": 0}])
-    assert ingest._probe_audio_streams(
-        "fp", tmp_path / "a.wav", ".wav", None)["chosen"]["index"] == 0
-    monkeypatch.setattr(media, "streams", lambda *a: [
-        {"codec_type": "audio", "index": 0},
-        {"codec_type": "audio", "index": 1},
-        {"codec_type": "video", "index": 2},
-    ])
-    assert ingest._probe_audio_streams(
-        "fp", tmp_path / "a.wav", ".wav", None)["chosen"] is None
-    assert ingest._probe_audio_streams(
-        "fp", tmp_path / "a.wav", ".wav", 1)["chosen"]["index"] == 1
+    probed({**audio, "index": 0})
+    found = ingest._probe_audio_streams("fp", tmp_path / "a.wav", ".wav", None)
+    assert (found["chosen"]["index"], found["warnings"]) == (0, [])
+    for bad in ({"sample_rate": "4000"}, {"sample_rate": "384000"},
+                {"channels": 0}, {"channels": 99}):
+        probed({**audio, "index": 0, **bad})
+        with pytest.raises(ValueError, match="REFERENCE_PCM_LIMIT"):
+            ingest._probe_audio_streams("fp", tmp_path / "a.wav", ".wav", None)
+    probed({"codec_type": "video", "index": 0}, {**audio, "index": 1},
+           {**audio, "index": 2})
+    found = ingest._probe_audio_streams("fp", tmp_path / "a.wav", ".wav", None)
+    assert found["chosen"]["index"] == 1
+    assert found["warnings"] == ["FIRST_AUDIO_STREAM_USED"]
+    assert [s["index"] for s in found["audio_streams"]] == [1, 2]
+    found = ingest._probe_audio_streams("fp", tmp_path / "a.wav", ".wav", 2)
+    assert (found["chosen"]["index"], found["warnings"]) == (2, [])
     with pytest.raises(ValueError, match="STREAM_UNSUPPORTED"):
         ingest._probe_audio_streams("fp", tmp_path / "a.wav", ".wav", 9)
 
@@ -85,14 +95,7 @@ def test_preview_validation_and_size_paths(monkeypatch, tmp_path):
 
     monkeypatch.setattr(Path, "stat", fake_stat)
     result = ingest._preview(None, {"ffprobe": "fp"}, {"paths": [str(big)]})
-    assert result["errors"] and result["errors"][0]["basename"] == "big.wav"
-
-    monkeypatch.undo()
-    monkeypatch.setattr(ingest, "_enumerate_paths", lambda *a, **k: [big])
-    monkeypatch.setattr(ingest, "_probe_audio_streams",
-                        lambda *a: {"chosen": None})
-    result = ingest._preview(None, {"ffprobe": "fp"}, {"paths": [str(big)]})
-    assert result["errors"][0]["code"] == "AMBIGUOUS_AUDIO_STREAM"
+    assert result["errors"] == [{"basename": "big.wav", "code": "SOURCE_SIZE_LIMIT"}]
 
 
 def test_preview_tool_missing_and_oserror(monkeypatch, tmp_path):
@@ -102,7 +105,8 @@ def test_preview_tool_missing_and_oserror(monkeypatch, tmp_path):
     result = ingest._preview(None, {}, {"paths": [str(file)]})
     assert result["errors"][-1]["code"] == "TOOL_MISSING"
     monkeypatch.setattr(ingest, "_probe_audio_streams",
-                        lambda *a: {"chosen": {"index": 0}})
+                        lambda *a: {"chosen": {"index": 0}, "warnings": [],
+                                    "audio_streams": [], "duration_seconds": None})
     assert ingest._preview(None, {"ffprobe": "fp"},
                            {"paths": [str(file)]})["items"][0]["basename"] == (
         "a.wav")

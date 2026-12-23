@@ -11,9 +11,19 @@
 
 Öffentliche API::
 
-    decode(source, out, ff, fp, *, source_id, artifact_id, stream_index=None)
+    decode(source, out, ff, fp, *, source_id, artifact_id, stream_index=None,
+           original_basename=None, limit_seconds=LIMIT_SECONDS)
         -> dict mit Keys: audio, sidecar, frames, rate, channels,
-           sha256, stream_index, source_sha256, container, codec
+           sha256, stream_index, source_sha256, container, codec,
+           start_time_seconds, source_channels, warnings
+
+    SUPPORTED_EXTENSIONS: einzige massgebliche Liste importierbarer Endungen.
+
+Zeitachse: Frame 0 der dekodierten Spur ist das erste Sample des
+Audiostreams. Beginnt der Stream spaeter als die Datei, steht der Versatz in
+``start_time_seconds`` (Warnung ``AUDIO_STARTS_LATE``). Zeitstempel-LUECKEN
+innerhalb des Streams bleiben als Stille erhalten
+(``TIMESTAMP_GAPS_FILLED``), sonst wuerde alles danach verrutschen.
 
 Alle Pfade müssen bereits autorisiert sein; ``out`` wird neu angelegt
 (``exist_ok=False``). ``source`` muss eine bereits verifizierte lokale
@@ -41,14 +51,17 @@ import re
 import stat
 import subprocess
 import sys
+import threading
 import uuid
+from importlib import metadata as _metadata
 from pathlib import Path
 
 import numpy as np
-import scipy
 
 from . import provenance_p1
-from .contracts import canonical_hash, sha256_file, strict_json, tool_sha256
+from .contracts import (_tool_identity, canonical_hash, sha256_file, strict_json,
+                        tool_sha256)
+from .pcm_track import PcmTrack
 from .publication import regular
 
 # ---------------------------------------------------------------------------
@@ -64,23 +77,65 @@ LIMIT_PROBE_BYTES = 32 * 1024 * 1024 * 1024   # Probe-Ausgabe pro Stream
 MIN_RATE = 8000
 MAX_RATE = 192000
 MIN_CHANNELS = 1
-MAX_CHANNELS = 8                              # bis 7.1 (7.1 reicht breit)
-PROBE_TIMEOUT_SECONDS = 30
-DECODE_TIMEOUT_SECONDS = 4 * 3600             # langlaufender Decode
+MAX_CHANNELS = 64                             # Quelle; > 2 wird auf Stereo gemischt
+OUTPUT_CHANNELS_MAX = 2                       # Projektspuren sind mono oder stereo
+PROBE_TIMEOUT_SECONDS = 600                   # Grundwert, siehe tool_timeout()
+DECODE_TIMEOUT_SECONDS = 4 * 3600             # Obergrenze fuer jeden Toolaufruf
+VERIFY_BLOCK_FRAMES = 1 << 18
+START_OFFSET_WARN_SECONDS = 0.04              # ein Videobild; darunter: Encoder-Priming
+GAP_SECONDS = 0.04                            # kuerzere Spruenge sind Rundung/Jitter
+SHORTFALL_SECONDS = 0.1
 STDERR_LIMIT = 256 * 1024
 WARN_SEMANTIC = "SEMANTIC_QUALITY_NOT_CHECKED"
 
+WARN_FIRST_STREAM = "FIRST_AUDIO_STREAM_USED"
+WARN_DOWNMIX = "MULTICHANNEL_DOWNMIXED"
+WARN_STARTS_LATE = "AUDIO_STARTS_LATE"
+WARN_GAPS_FILLED = "TIMESTAMP_GAPS_FILLED"
+WARN_GAPS_KEPT = "TIMESTAMP_GAPS_NOT_FILLED"
+WARN_SHORT = "AUDIO_SHORTER_THAN_EXPECTED"
+WARN_DAMAGED = "DECODE_ERRORS_SKIPPED"
+WARN_WAV_HEADER = "WAV_HEADER_INCOMPLETE"
+
 # Format-Allowlist. Nur getestete Demuxer, keine Playlists/Concat/Netzwerk.
+# EINZIGE massgebliche Liste: Endung -> erlaubte Demuxer. Dialoge und andere
+# Schichten spiegeln ``SUPPORTED_EXTENSIONS``.
+_MOV = "mov,mp4,m4a,3gp,3g2,mj2"
 FORMATS = {
-    "mp4": "mov,mp4,m4a,3gp,3g2,mj2",
-    "m4v": "mov,mp4,m4a,3gp,3g2,mj2",
-    "mov": "mov,mp4,m4a,3gp,3g2,mj2",
-    "m4a": "mov,mp4,m4a,3gp,3g2,mj2",
+    # Video-Container
+    "mp4": _MOV,
+    "m4v": _MOV,
+    "mov": _MOV,
     "mkv": "matroska,webm",
     "webm": "matroska,webm",
     "avi": "avi",
+    "mts": "mpegts",
+    "m2ts": "mpegts",
+    # Audio
     "wav": "wav",
+    "flac": "flac",
+    "mp3": "mp3",
+    "ogg": "ogg",
+    "opus": "ogg",
+    "m4a": _MOV,
+    "aac": "aac",
+    "aif": "aiff",
+    "aiff": "aiff",
 }
+SUPPORTED_EXTENSIONS = tuple(sorted("." + ext for ext in FORMATS))
+
+# Container mit echten Paket-Zeitstempeln (nur dort gibt es Luecken).
+_TIMED = frozenset((_MOV, "matroska,webm", "mpegts"))
+
+# Layouts, fuer die FFmpeg eine Standard-Stereomatrix kennt. Alles andere
+# (Polywav vom Fieldrecorder ohne Kanalmaske) wird gleichgewichtet gemischt,
+# damit kein Mikrofonkanal als vermeintlicher LFE verschwindet.
+_STANDARD_LAYOUTS = frozenset((
+    "2.1", "3.0", "3.0(back)", "4.0", "quad", "quad(side)", "3.1", "4.1",
+    "5.0", "5.0(side)", "5.1", "5.1(side)", "6.0", "6.0(front)", "hexagonal",
+    "6.1", "6.1(back)", "6.1(front)", "7.0", "7.0(front)", "7.1", "7.1(wide)",
+    "7.1(wide-side)", "octagonal",
+))
 
 _UUID4 = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -95,14 +150,28 @@ def uid() -> str:
     return str(uuid.uuid4())
 
 
-def run(tool: str, *args, timeout: int = PROBE_TIMEOUT_SECONDS) -> bytes:
+def tool_timeout(size_bytes: int = 0, seconds: float = 0.0) -> int:
+    """Zeitlimit eines Toolaufrufs, skaliert mit Dateigroesse und Dauer.
+
+    Grosszuegig (10 min Grundwert, 4 MB/s, halbe Echtzeit), weil das Limit
+    nur haengende Prozesse beenden soll und nicht eine ausgelastete Maschine:
+    dort wurden schon fuer 0,1 s Audio ueber 2 min gemessen.
+    """
+    want = PROBE_TIMEOUT_SECONDS + size_bytes / (4 * 1024 * 1024) + 2.0 * seconds
+    return int(min(DECODE_TIMEOUT_SECONDS, want))
+
+
+def run(tool: str, *args, timeout: int | None = None) -> bytes:
     """Startet ein externes Tool mit ``argv`` und ohne Shell."""
-    proc = subprocess.run(
-        [str(tool), *map(str, args)],
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            [str(tool), *map(str, args)],
+            capture_output=True,
+            timeout=PROBE_TIMEOUT_SECONDS if timeout is None else timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("TOOL_TIMEOUT") from exc
     if len(proc.stderr) > STDERR_LIMIT:
         raise ValueError("TOOL_STDERR_LIMIT")
     if proc.returncode != 0:
@@ -117,23 +186,302 @@ def write_json(path: Path, meta: dict) -> None:
         f.write("\n")
 
 
-def streams(fp: str, path: Path, formats: str) -> list:
-    """Liest FFprobe-Streams mit Format-Allowlist und Größenlimit."""
+def _path_size(path) -> int:
+    try:
+        return int(Path(path).stat().st_size)
+    except OSError:
+        return 0
+
+
+def probe(fp: str, path: Path, formats: str) -> dict:
+    """FFprobe-Streams und Formatangaben mit Format-Allowlist und Größenlimit."""
     raw = run(
         fp,
         "-v", "error",
         "-protocol_whitelist", "file",
         "-format_whitelist", formats,
-        "-show_streams",
+        "-show_streams", "-show_format",
         "-of", "json",
         str(path),
+        timeout=tool_timeout(_path_size(path)),
     )
     if len(raw) > LIMIT_PROBE_BYTES:
         raise ValueError("PROBE_BYTES_LIMIT")
     try:
-        return json.loads(raw.decode("utf-8"))["streams"]
-    except (UnicodeError, KeyError, json.JSONDecodeError) as exc:
+        data = json.loads(raw.decode("utf-8", errors="replace"))
+        return {"streams": data["streams"], "format": data.get("format") or {}}
+    except (KeyError, TypeError, json.JSONDecodeError) as exc:
         raise ValueError("PROBE_JSON") from exc
+
+
+def streams(fp: str, path: Path, formats: str) -> list:
+    """Nur die Streamliste von :func:`probe`."""
+    return probe(fp, path, formats)["streams"]
+
+
+# ---------------------------------------------------------------------------
+# Quellfakten: Dauer, Startversatz, WAV-Header
+# ---------------------------------------------------------------------------
+
+def _seconds(value) -> float | None:
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    return f if -1e9 <= f <= 1e9 else None
+
+
+def _tag(st: dict, name: str) -> str | None:
+    tags = st.get("tags")
+    if not isinstance(tags, dict):
+        return None
+    for key, value in tags.items():
+        if str(key).lower() == name.lower() and isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _clock_seconds(value: str | None) -> float | None:
+    m = re.fullmatch(r"(\d{1,4}):(\d{2}):(\d{2}(?:\.\d+)?)", value or "")
+    if m is None:
+        return None
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+
+def start_time_seconds(st: dict, fmt: dict, formats: str) -> float:
+    """Beginn der Audiospur auf der Zeitachse der Datei (>= 0).
+
+    MPEG-TS beginnt bei einem beliebigen Zeitstempel; dort zaehlt der Abstand
+    zum Dateianfang. Formate ohne Zeitstempel (MP3, WAV, ...) melden als
+    ``start_time`` hoechstens das bereits entfernte Encoder-Priming: 0.
+    """
+    if formats not in _TIMED:
+        return 0.0
+    start = _seconds(st.get("start_time"))
+    if start is None:
+        return 0.0
+    if formats == "mpegts":
+        start -= _seconds(fmt.get("start_time")) or 0.0
+    return round(max(0.0, start), 6)
+
+
+def _mp3_has_length(path: Path) -> bool:
+    """Xing/Info/VBRI-Header vorhanden? Sonst ist die Dauer nur geschaetzt."""
+    try:
+        with Path(path).open("rb") as fh:
+            head = fh.read(10)
+            skip = 0
+            if len(head) == 10 and head[:3] == b"ID3":
+                skip = 10 + sum((b & 0x7F) << (7 * (3 - i)) for i, b in enumerate(head[6:10]))
+            fh.seek(skip)
+            block = fh.read(8192)
+    except OSError:
+        return False
+    return any(mark in block for mark in (b"Xing", b"Info", b"VBRI"))
+
+
+def _wav_layout(path: Path) -> dict | None:
+    """Datenchunk eines WAV: deklarierte und tatsaechlich vorhandene Bytes."""
+    try:
+        size = Path(path).stat().st_size
+        with Path(path).open("rb") as fh:
+            head = fh.read(12)
+            if head[:4] not in (b"RIFF", b"RF64") or head[8:12] != b"WAVE":
+                return None
+            pos, fmt, ds64 = 12, None, None
+            for _ in range(4096):
+                fh.seek(pos)
+                hdr = fh.read(8)
+                if len(hdr) < 8:
+                    return None
+                cid, csize = hdr[:4], int.from_bytes(hdr[4:8], "little")
+                if cid == b"ds64":
+                    ds64 = int.from_bytes(fh.read(16)[8:16], "little")
+                elif cid == b"fmt ":
+                    raw = fh.read(16)
+                    if len(raw) < 16:
+                        return None
+                    fmt = (int.from_bytes(raw[0:2], "little"),
+                           int.from_bytes(raw[4:8], "little"),
+                           int.from_bytes(raw[12:14], "little"))
+                elif cid == b"data":
+                    if fmt is None:
+                        return None
+                    available = size - pos - 8
+                    follow = fh.read(8)
+                    declared = csize
+                    if head[:4] == b"RF64" and ds64 is not None and csize == 0xFFFFFFFF:
+                        declared = ds64
+                    break
+                pos += 8 + csize + (csize & 1)
+            else:
+                return None
+    except OSError:
+        return None
+    # Ein leerer Datenchunk, dem ein weiterer gueltiger Chunk folgt, ist
+    # wirklich leer und kein abgebrochener Aufnahmeheader.
+    empty = (declared == 0 and len(follow) == 8
+             and all(32 <= b < 127 for b in follow[:4])
+             and int.from_bytes(follow[4:8], "little") + 8 in (available, available - 1))
+    tag, rate, block = fmt
+    block = max(1, block)
+    incomplete = declared in (0, 0xFFFFFFFF) and available >= block and not empty
+    return {
+        "declared": declared, "available": available, "incomplete": incomplete,
+        "truncated": not incomplete and declared - available >= block,
+        "pcm": tag in (1, 3, 0xFFFE) and rate > 0,
+        "bytes_per_second": rate * block,
+    }
+
+
+def source_facts(path: Path, st: dict, fmt: dict, formats: str,
+                 stream_count: int = 1) -> dict:
+    """Belastbare Angaben zu einer gewaehlten Spur vor dem Decode.
+
+    ``duration`` ist die wahrscheinliche Laenge (Anzeige, Limit), ``expected``
+    die Laenge, die der Container verspricht und an der ein zu kurzer Decode
+    gemessen wird (``None``, wenn nur geschaetzt). ``tolerance`` ist der
+    Spielraum des Vergleichs in Sekunden.
+    """
+    start = start_time_seconds(st, fmt, formats)
+    warnings: list[str] = []
+    tolerance = SHORTFALL_SECONDS
+    input_args: tuple[str, ...] = ()
+    duration = _seconds(st.get("duration"))
+    if duration is None:
+        end = _clock_seconds(_tag(st, "DURATION"))
+        if end is not None:
+            duration = end - start
+    if duration is None:
+        end = _seconds(fmt.get("duration"))
+        if end is not None:
+            # Containerdauer umfasst auch das Bild; der Ton darf kuerzer sein.
+            duration = end - (0.0 if formats == "mpegts" else start)
+            if stream_count > 1:
+                tolerance = 0.5
+    expected = duration
+    estimated = formats == "aac" or (formats == "mp3" and not _mp3_has_length(path))
+    if estimated:
+        expected = None
+    if formats == "wav":
+        wav = _wav_layout(path)
+        if wav is not None and wav["incomplete"]:
+            warnings.append(WARN_WAV_HEADER)
+            input_args = ("-ignore_length", "1")
+            duration = expected = (wav["available"] / wav["bytes_per_second"]
+                                   if wav["pcm"] and wav["bytes_per_second"] else None)
+        elif wav is not None and wav["truncated"] and wav["pcm"] and wav["bytes_per_second"]:
+            expected = wav["declared"] / wav["bytes_per_second"]
+    if duration is not None and duration <= 0:
+        duration = expected = None
+    if start >= START_OFFSET_WARN_SECONDS:
+        warnings.append(WARN_STARTS_LATE)
+    if int(st.get("channels") or 0) > OUTPUT_CHANNELS_MAX:
+        warnings.append(WARN_DOWNMIX)
+    return {"start_time": start, "duration": duration, "expected": expected,
+            "estimated": estimated, "tolerance": tolerance,
+            "input_args": input_args, "warnings": warnings}
+
+
+def scan_gaps(fp: str, source: Path, formats: str, index: int,
+              codec: str = "") -> list[float]:
+    """Laengen (s) der Zeitstempel-Luecken einer Spur; liest nur Pakete.
+
+    Gemessen wird der Sprung zwischen Ende eines Pakets und Beginn des
+    naechsten. Ein langsamer Uhren-Drift ist damit keine Luecke. MP4/MOV
+    speichert nur Abstaende: dort steckt die Luecke in der Dauer des Pakets
+    davor, die deshalb an der Dauer seines Vorgaengers gemessen wird. Fuer PCM
+    gilt das nicht, dort sind verschieden grosse Pakete normal.
+    """
+    proc = subprocess.Popen(
+        [str(fp), "-v", "error", "-protocol_whitelist", "file",
+         "-format_whitelist", formats, "-select_streams", str(index),
+         "-show_entries", "packet=pts_time,duration_time,flags",
+         "-of", "compact=p=0", str(source)],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    expired = threading.Event()
+
+    def _expire() -> None:
+        expired.set()
+        proc.kill()
+
+    timer = threading.Timer(tool_timeout(_path_size(source)), _expire)
+    timer.daemon = True
+    timer.start()
+    gaps: list[float] = []
+    end = previous = step = nominal = None
+    try:
+        for line in proc.stdout:
+            entry = dict(part.split("=", 1) for part in
+                         line.decode("ascii", "replace").strip().split("|") if "=" in part)
+            pts = _seconds(entry.get("pts_time"))
+            if pts is None or "D" in entry.get("flags", ""):
+                continue
+            if end is not None and pts - end >= GAP_SECONDS:
+                gaps.append(pts - end)
+            elif previous is not None and pts > previous:
+                step = pts - previous
+            length = _seconds(entry.get("duration_time")) or step
+            if formats == _MOV and length and not codec.startswith("pcm_"):
+                if nominal is not None and length - nominal >= GAP_SECONDS:
+                    length = nominal
+                else:
+                    nominal = length
+            previous = pts
+            end = pts + length if length else None
+        proc.wait()
+    finally:
+        timer.cancel()
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        proc.stdout.close()
+    if expired.is_set():
+        raise ValueError("TOOL_TIMEOUT")
+    return gaps
+
+
+def downmix_filter(channels: int, layout: str | None) -> tuple[str, str]:
+    """(Name, FFmpeg-Filter) fuer die Stereomischung einer Mehrkanalspur.
+
+    Bekannte Layouts nutzen FFmpegs Standardmatrix, normiert auf Summe 1:
+    ohne Normierung uebersteuert ein lauter 5.1-Mix als Float um bis zu 7 dB.
+    """
+    if layout in _STANDARD_LAYOUTS:
+        return "standard_normalized", ("aresample=rematrix_maxval=1.0,"
+                                       "aformat=channel_layouts=stereo")
+    mix = "+".join(f"{1.0 / channels:.9f}*c{i}" for i in range(channels))
+    return "equal_mix", f"pan=stereo|c0={mix}|c1={mix}"
+
+
+# ---------------------------------------------------------------------------
+# PCM-Pruefung
+# ---------------------------------------------------------------------------
+
+def pcm_structure(path: Path) -> dict:
+    """Struktur eines PCM-WAV aus Header und Dateigroesse (kein Signal)."""
+    path = Path(path)
+    if regular(path).st_size > LIMIT_BYTES:
+        raise ValueError("REFERENCE_FILE_LIMIT")
+    track = PcmTrack(path)
+    return {"container": "wav", "codec": track.codec(), "sample_rate": track.rate,
+            "channels": track.channels, "frames": track.frames}
+
+
+def verify_pcm(path: Path) -> dict:
+    """Prueft ein dekodiertes WAV blockweise; Speicherbedarf ist konstant."""
+    observed = pcm_structure(path)
+    rate, channels = observed["sample_rate"], observed["channels"]
+    if not MIN_RATE <= rate <= MAX_RATE or not MIN_CHANNELS <= channels <= MAX_CHANNELS:
+        raise ValueError("REFERENCE_PCM_LIMIT")
+    track = PcmTrack(path)
+    for lo in range(0, track.frames, VERIFY_BLOCK_FRAMES):
+        block = track.read_native(lo, min(track.frames, lo + VERIFY_BLOCK_FRAMES))
+        if not np.isfinite(block).all():
+            raise ValueError("REFERENCE_DURATION_OR_SIGNAL_LIMIT")
+    return observed
 
 
 def inspect_pcm(ff: str, fp: str, path: Path) -> tuple[dict, np.ndarray]:
@@ -141,7 +489,8 @@ def inspect_pcm(ff: str, fp: str, path: Path) -> tuple[dict, np.ndarray]:
 
     Wird nur für kurze Referenztracks und Test-Verifikation genutzt.
     Längenlimit ist das Produktbudget aus §6.1a (nicht 30 s) und wird
-    zusätzlich gegen das tatsächliche Shapes geprüft.
+    zusätzlich gegen das tatsächliche Shapes geprüft. Der Import selbst
+    nutzt :func:`verify_pcm`.
     """
     path = Path(path)
     if regular(path).st_size > LIMIT_BYTES:
@@ -165,6 +514,7 @@ def inspect_pcm(ff: str, fp: str, path: Path) -> tuple[dict, np.ndarray]:
         "-c:a", "pcm_f32le",
         "-f", "f32le",
         "pipe:1",
+        timeout=tool_timeout(regular(path).st_size),
     )
     frame_bytes = 4 * channels
     if not raw or len(raw) % frame_bytes != 0:
@@ -294,23 +644,37 @@ def _ffmpeg_to_wav(
     stream_index: int,
     rate: int,
     channels: int,
+    filters: str | None = None,
+    input_args: tuple[str, ...] = (),
+    limit_seconds: int | None = None,
+    tolerant: bool = False,
+    timeout: int | None = None,
 ) -> dict:
-    """Dekodiert eine gewählte Audiospur nach Float32-WAV (Streaming)."""
+    """Dekodiert eine gewählte Audiospur nach Float32-WAV (Streaming).
+
+    ``tolerant`` ueberspringt unlesbare Pakete, statt abzubrechen.
+    """
     target = Path(target)
     if target.exists() or target.is_symlink():
         raise FileExistsError(str(target))
-    max_frames = int(rate) * LIMIT_SECONDS
+    limit = LIMIT_SECONDS if limit_seconds is None else int(limit_seconds)
+    max_frames = int(rate) * limit
+    if timeout is None:
+        timeout = DECODE_TIMEOUT_SECONDS
     stderr_bytes = bytearray()
     proc = subprocess.Popen(
         [
             ff,
-            "-nostdin", "-hide_banner", "-v", "error", "-xerror", "-n",
+            "-nostdin", "-hide_banner",
+            *(("-v", "fatal") if tolerant else ("-v", "error", "-xerror")), "-n",
             "-protocol_whitelist", "file",
             "-format_whitelist", formats,
+            *input_args,
             "-i", str(source),
             "-map", f"0:{stream_index}",
             "-vn", "-sn", "-dn",
-            "-t", str(LIMIT_SECONDS + 1),
+            *(("-af", filters) if filters else ()),
+            "-t", str(limit + 1),
             "-c:a", "pcm_f32le",
             "-rf64", "auto",
             "-f", "wav",
@@ -320,6 +684,17 @@ def _ffmpeg_to_wav(
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
     )
+    expired = threading.Event()
+
+    def _expire() -> None:
+        expired.set()
+        proc.kill()
+
+    # Das Lesen von stderr blockiert, solange FFmpeg laeuft: das Zeitlimit
+    # muss deshalb unabhaengig davon greifen.
+    timer = threading.Timer(timeout, _expire)
+    timer.daemon = True
+    timer.start()
     try:
         assert proc.stderr is not None
         while True:
@@ -331,12 +706,13 @@ def _ffmpeg_to_wav(
                 proc.kill()
                 raise ValueError("TOOL_STDERR_LIMIT")
         try:
-            code = proc.wait(timeout=DECODE_TIMEOUT_SECONDS)
+            code = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
             raise ValueError("DECODE_TIMEOUT")
     finally:
+        timer.cancel()
         if proc.poll() is None:
             proc.kill()
             try:
@@ -344,6 +720,8 @@ def _ffmpeg_to_wav(
             except subprocess.TimeoutExpired:
                 pass
         proc.stderr.close()
+    if expired.is_set():
+        raise ValueError("DECODE_TIMEOUT")
     if code != 0:
         # Teilausgabe bleibt als Diagnose; niemals als gültige Quelle melden.
         raise ValueError("DECODE_FAILED")
@@ -352,7 +730,7 @@ def _ffmpeg_to_wav(
     if regular(target).st_size > LIMIT_BYTES:
         raise ValueError("DECODE_FILE_LIMIT")
 
-    observed, _ = inspect_pcm(ff, fp, target)
+    observed = verify_pcm(target)
     if observed["codec"] != "pcm_f32le":
         raise ValueError("DECODE_CODEC_MISMATCH")
     if observed["sample_rate"] != rate or observed["channels"] != channels:
@@ -393,13 +771,32 @@ def _safe_basename(name: str) -> str:
     return name
 
 
+_VERSION_CACHE: dict[str, tuple] = {}
+
+
 def _ffver(ff: str) -> str:
-    proc = subprocess.run([ff, "-version"], capture_output=True, timeout=10, check=False)
+    """Erste Zeile von ``ffmpeg -version``; je Tool-Identitaet einmal."""
+    try:
+        key = str(Path(ff).resolve())
+        identity = _tool_identity(Path(ff).stat())
+    except OSError:
+        key = identity = None
+    if key is not None:
+        hit = _VERSION_CACHE.get(key)
+        if hit is not None and hit[0] == identity:
+            return hit[1]
+    try:
+        proc = subprocess.run([ff, "-version"], capture_output=True,
+                              timeout=PROBE_TIMEOUT_SECONDS, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError("TOOL_TIMEOUT") from exc
     if proc.returncode != 0 or not proc.stdout:
         raise ValueError("FFMPEG_VERSION")
     first = proc.stdout.decode("utf-8", errors="strict").splitlines()[0]
     if not first:
         raise ValueError("FFMPEG_VERSION")
+    if key is not None:
+        _VERSION_CACHE[key] = (identity, first)
     return first
 
 
@@ -411,7 +808,7 @@ def _engine_build(ff: str, fp: str) -> str:
             "media_module": sha256_file(Path(__file__)),
             "provenance": sha256_file(Path(provenance_p1.__file__)),
             "numpy": np.__version__,
-            "scipy": scipy.__version__,
+            "scipy": _metadata.version("scipy"),
             "python": sys.version.split()[0],
         }
     )
@@ -456,6 +853,8 @@ def decode(
     source_id: str,
     artifact_id: str,
     stream_index: int | None = None,
+    original_basename: str | None = None,
+    limit_seconds: int | None = None,
 ) -> dict:
     """Dekodiert eine verifizierte lokale Quelle zu nativem Float32-WAV.
 
@@ -474,7 +873,13 @@ def decode(
     stream_index
         Optionaler Audio-Stream-Index. Bei ``None`` muss die Quelle
         genau eine Audiospur besitzen.
+    original_basename
+        Dateiname der Quelle beim Nutzer; Projektkopien heissen intern
+        ``original.<ext>``. Ohne Angabe gilt der Name von ``source``.
+    limit_seconds
+        Laengste zulaessige Spur; darueber ``DECODE_LIMIT``.
     """
+    limit = LIMIT_SECONDS if limit_seconds is None else int(limit_seconds)
     source = Path(source).absolute()
     out = Path(out).absolute()
     ff_p = Path(ff).absolute()
@@ -497,31 +902,38 @@ def decode(
     formats = FORMATS[suffix]
 
     info = _verify_source(source)
+    if original_basename is not None:
+        info["original_basename"] = original_basename
 
     validator = _load_validator()
     build = _engine_build(ff, fp)
     ffver = _ffver(ff)
 
-    probe_list = streams(fp, source, formats)
-    chosen = _select_audio_stream(probe_list, stream_index)
+    probed = probe(fp, source, formats)
+    chosen = _select_audio_stream(probed["streams"], stream_index)
     index = int(chosen["index"])
-    rate = int(chosen["sample_rate"])
-    channels = int(chosen["channels"])
+    rate = int(chosen.get("sample_rate") or 0)
+    source_channels = int(chosen.get("channels") or 0)
     if not MIN_RATE <= rate <= MAX_RATE:
         raise ValueError("REFERENCE_PCM_LIMIT")
-    if not MIN_CHANNELS <= channels <= MAX_CHANNELS:
+    if not MIN_CHANNELS <= source_channels <= MAX_CHANNELS:
         raise ValueError("REFERENCE_PCM_LIMIT")
     if not chosen.get("codec_name"):
         raise ValueError("STREAM_UNSUPPORTED")
+    channels = min(source_channels, OUTPUT_CHANNELS_MAX)
 
     # Budget-Vorabschätzung: PCM-Bytes ≤ Plan; bei aufgeblähter Duration
     # früh abbrechen, statt später nach 30+ Minuten Decode zu scheitern.
-    expected = _expected_frames(chosen, rate)
-    if expected is not None:
-        if expected > rate * LIMIT_SECONDS:
-            raise ValueError("DECODE_LIMIT")
-        if expected * channels * 4 > LIMIT_BYTES:
-            raise ValueError("DECODE_LIMIT")
+    facts = source_facts(source, chosen, probed["format"], formats,
+                         len(probed["streams"]))
+    warnings = list(facts["warnings"])
+    if not facts["estimated"] and not facts["input_args"]:
+        expected = _expected_frames(chosen, rate)
+        if expected is not None:
+            if expected > rate * (limit + 1):
+                raise ValueError("DECODE_LIMIT")
+            if expected * channels * 4 > LIMIT_BYTES:
+                raise ValueError("DECODE_LIMIT")
 
     if len(info["original_basename"]) > 255:
         raise ValueError("BAD_BASENAME")
@@ -530,16 +942,64 @@ def decode(
     out.mkdir(parents=True, exist_ok=False)
     audio_path = out / "audio.wav"
 
-    observed = _ffmpeg_to_wav(
-        ff,
-        fp,
-        source,
-        audio_path,
-        formats=formats,
-        stream_index=index,
-        rate=rate,
-        channels=channels,
-    )
+    filters: list[str] = []
+    fill = f"aresample=async=1:min_hard_comp={GAP_SECONDS}"
+    timed = formats in _TIMED
+    gaps = scan_gaps(
+        fp, source, formats, index, str(chosen["codec_name"])) if timed else []
+    # FFmpeg wertet TS-Spruenge ueber 10 s als neue Zeitbasis, nicht als
+    # Luecke; und eine Luecke darf die Spur nicht ueber das Limit treiben.
+    fillable = [g for g in gaps if formats != "mpegts" or g < 10.0]
+    if sum(fillable) >= limit:
+        fillable = []
+    if len(fillable) < len(gaps):
+        warnings.append(WARN_GAPS_KEPT)
+    if fillable:
+        warnings.append(WARN_GAPS_FILLED)
+        filters.append(fill)
+    downmix = None
+    if source_channels > OUTPUT_CHANNELS_MAX:
+        downmix, mix = downmix_filter(source_channels, chosen.get("channel_layout"))
+        filters.append(mix)
+
+    def _attempt(chain: list[str], tolerant: bool) -> dict:
+        return _ffmpeg_to_wav(
+            ff,
+            fp,
+            source,
+            audio_path,
+            formats=formats,
+            stream_index=index,
+            rate=rate,
+            channels=channels,
+            filters=",".join(chain) or None,
+            input_args=facts["input_args"],
+            limit_seconds=limit,
+            tolerant=tolerant,
+            timeout=tool_timeout(int(info["size_bytes"]), facts["duration"] or 0.0),
+        )
+
+    # Mit -ignore_length meldet FFmpeg das Dateiende immer als defektes Paket.
+    unbounded = bool(facts["input_args"])
+    try:
+        observed = _attempt(filters, unbounded)
+    except ValueError as exc:
+        if str(exc) != "DECODE_FAILED" or unbounded:
+            raise
+        # Einzelne defekte Pakete (abgebrochene Aufnahme, Muell am Ende eines
+        # MP3) machen den Rest nicht wertlos: lesbares Audio retten und melden.
+        # Verlorene Pakete werden, wo Zeitstempel vorliegen, durch Stille ersetzt.
+        audio_path.unlink(missing_ok=True)
+        chain = filters if not timed or fill in filters else [fill, *filters]
+        observed = _attempt(chain, True)
+        if observed["frames"] < rate // 20:
+            raise ValueError("DECODE_FAILED") from exc
+        filters = chain
+        warnings.append(WARN_DAMAGED)
+
+    if facts["expected"] is not None and WARN_GAPS_KEPT not in warnings and (
+            facts["expected"] - observed["frames"] / rate > facts["tolerance"]):
+        warnings.append(WARN_SHORT)
 
     audio_sha = sha256_file(audio_path)
     audio_size = regular(audio_path).st_size
@@ -567,8 +1027,17 @@ def decode(
         "native_rate": rate,
         "channels": channels,
         "format_whitelist": formats,
-        "limit_seconds": LIMIT_SECONDS,
+        "limit_seconds": limit,
+        "source_channels": source_channels,
+        "start_time_ms": int(round(facts["start_time"] * 1000)),
+        "filled_gap_count": len(fillable),
+        "filled_gap_ms": int(round(sum(fillable) * 1000)),
     }
+    if downmix is not None:
+        decode_params["source_channel_layout"] = str(chosen.get("channel_layout") or "unknown")
+        decode_params["downmix"] = downmix
+    if filters:
+        decode_params["filters"] = ",".join(filters)
     decode_op = _op("decode", "ffmpeg", ffver, decode_params)
 
     frame_count = int(observed["frames"])
@@ -593,7 +1062,7 @@ def decode(
     qc = {
         "structural": "pass",
         "semantic": "not_checked",
-        "warnings": [WARN_SEMANTIC],
+        "warnings": [WARN_SEMANTIC, *warnings],
         "tests": [
             {"code": "actual_pcm_structure", "status": "pass"},
             {"code": "semantic_quality", "status": "not_checked"},
@@ -632,7 +1101,7 @@ def decode(
     persisted = strict_json(sidecar_path.read_bytes())
     if not isinstance(persisted, dict):
         raise ValueError("SIDECAR_JSON")
-    observed2, _x = inspect_pcm(ff, fp, audio_path)
+    observed2 = pcm_structure(audio_path)
     provenance_p1.verify(
         persisted,
         validator,
@@ -658,4 +1127,7 @@ def decode(
         "codec": observed["codec"],
         "engine_build": build,
         "ffmpeg_version": ffver,
+        "start_time_seconds": facts["start_time"],
+        "source_channels": source_channels,
+        "warnings": warnings,
     }

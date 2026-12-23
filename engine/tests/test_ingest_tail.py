@@ -35,6 +35,7 @@ def _row(tmp_path, audio, sidecar, source, **over):
         "relative_sidecar_path": "artifacts/a.wav.provenance.json",
         "audio_hash": _sha(audio), "sidecar_hash": _sha(sidecar),
         "size_bytes": len(audio), "state": "published",
+        "axis_mapping_json": None,
     }
     row.update(over)
     return row
@@ -95,7 +96,7 @@ def test_verified_existing_track_paths(monkeypatch, tmp_path):
     assert ingest._verified_existing_track(p, "s1", 0, **args) is None
 
 
-def test_regular_check_and_remove_dir(monkeypatch, tmp_path):
+def test_regular_check(monkeypatch, tmp_path):
     assert ingest._is_regular_no_reparse(tmp_path / "missing") is False
     assert ingest._is_regular_no_reparse(tmp_path) is False
     file = tmp_path / "f"
@@ -105,18 +106,19 @@ def test_regular_check_and_remove_dir(monkeypatch, tmp_path):
     assert ingest._is_regular_no_reparse(file) is False
     monkeypatch.undo()
 
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    ingest._remove_dir_if_empty(empty)
-    assert not empty.exists()
-    full = tmp_path / "full"
-    full.mkdir()
-    (full / "x").write_bytes(b"x")
-    ingest._remove_dir_if_empty(full)
-    assert full.exists()
-    monkeypatch.setattr(type(empty), "is_dir",
-                        lambda self: (_ for _ in ()).throw(OSError("x")))
-    ingest._remove_dir_if_empty(empty)
+
+def test_discard_removes_only_own_project_folders(tmp_path):
+    root = tmp_path / "project"
+    own = root / "sources" / "u1"
+    foreign = tmp_path / "elsewhere"
+    nested = root / "artifacts" / "u2" / "deep"
+    for d in (own, foreign, nested):
+        d.mkdir(parents=True)
+        (d / "x").write_bytes(b"x")
+    ingest._discard_dirs(SimpleNamespace(root=root),
+                         [own, foreign, nested, root / "artifacts" / "missing"])
+    assert not own.exists()
+    assert (foreign / "x").exists() and (nested / "x").exists()
 
 
 def test_tracks_list_import_one_and_dispatch(monkeypatch):

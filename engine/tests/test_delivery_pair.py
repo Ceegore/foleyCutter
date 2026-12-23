@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,8 @@ def _pair(monkeypatch, tmp_path, *, audio_name="a_v001.wav",
                                          "sidecar": str(sidecar_path)})
     monkeypatch.setattr(delivery, "_read_sidecar",
                         lambda *a, **k: {"output": output or _output()})
+    # Der Exportname kommt aus der Reservierung, nicht aus dem Artefaktordner.
+    monkeypatch.setattr(delivery, "_export_name", lambda *a: audio_name)
     return artifact, {"revision_id": "rev1"}, {"candidate_id": "cand1"}
 
 
@@ -165,16 +168,27 @@ def test_resolve_baseline_state(monkeypatch, tmp_path):
     (root / "ref").mkdir(parents=True)
     audio = root / "ref" / "a.wav"
     audio.write_bytes(b"audio")
+    sidecar = root / "ref" / "a.wav.provenance.json"
+    sidecar.write_bytes(b"side")
     baseline = {"c1": {"run_id": "r1", "logical_path": "a.wav",
-                       "audio_sha256": _sha(b"audio")}}
+                       "audio_sha256": _sha(b"audio"),
+                       "sidecar_sha256": _sha(b"side")}}
     monkeypatch.setattr(delivery.ledger, "load_intent",
                         lambda *a: {"published_physical_ref": "ref",
                                     "target_root_absolute": str(root)})
     assert delivery._resolve_baseline_state(None, baseline, "folder") == {}
     both = {**baseline,
             "c2": {"run_id": "r1", "logical_path": "a.wav",
-                   "audio_sha256": _sha(b"audio")}}
+                   "audio_sha256": _sha(b"audio"),
+                   "sidecar_sha256": _sha(b"side")}}
     assert delivery._resolve_baseline_state(None, both, "folder") == {}
+    sidecar.write_bytes(b"edited")
+    assert delivery._resolve_baseline_state(
+        None, baseline, "folder") == {"c1": "conflict"}
+    sidecar.unlink()
+    assert delivery._resolve_baseline_state(
+        None, baseline, "folder") == {"c1": "missing"}
+    sidecar.write_bytes(b"side")
 
     monkeypatch.setattr(delivery.ledger, "load_intent",
                         lambda *a: (_ for _ in ()).throw(
@@ -189,14 +203,18 @@ def test_resolve_baseline_state(monkeypatch, tmp_path):
         None, baseline, "folder") == {"c1": "missing"}
     zip_root = tmp_path / "ziproot"
     zip_root.mkdir()
-    (zip_root / "ref").write_bytes(b"zip")
-    zip_baseline = {"c1": {"run_id": "r1", "logical_path": "a.wav",
-                           "audio_sha256": _sha(b"audio")}}
+    with zipfile.ZipFile(zip_root / "ref", "w") as archive:
+        archive.writestr("a.wav", b"audio")
+        archive.writestr("a.wav.provenance.json", b"side")
+    zip_baseline = baseline
     monkeypatch.setattr(delivery.ledger, "load_intent",
                         lambda *a: {"published_physical_ref": "ref",
                                     "target_root_absolute": str(zip_root)})
     assert delivery._resolve_baseline_state(
         None, zip_baseline, "zip") == {}
+    (zip_root / "ref").write_bytes(b"not a zip")
+    assert delivery._resolve_baseline_state(
+        None, zip_baseline, "zip") == {"c1": "missing"}
     missing_zip_root = tmp_path / "emptyzip"
     missing_zip_root.mkdir()
     monkeypatch.setattr(delivery.ledger, "load_intent",

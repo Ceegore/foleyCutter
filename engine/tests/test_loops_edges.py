@@ -102,20 +102,85 @@ def test_signal_helpers(monkeypatch):
 
     with pytest.raises(ValueError, match="LOOP_TOO_SHORT"):
         loops._pick_candidate(np.zeros((10, 1)), 48000, 0)
-    monkeypatch.setattr(loops, "_stationary_windows", lambda *a: [])
     with pytest.raises(ValueError, match="NO_STATIONARY_REGION"):
         loops._pick_candidate(np.zeros((4096, 1)), 48000, 0)
-    monkeypatch.setattr(loops, "_stationary_windows", lambda x, r, w: [
-        {"start": x.shape[0] - 1, "end": x.shape[0], "rms": 1.0,
-         "spectral_variance": 0.1}])
-    result = loops._pick_candidate(np.zeros((4096, 1)), 48000, 0)
-    assert result["start_frame"] == result["end_frame_exclusive"] - (
-        max(loops._MIN_LOOP_FRAMES, 1))
 
     y, meta = loops._crossfade(np.arange(10, dtype=float), 2)
     assert len(y) == 8 and meta["output_frames"] == 8
+    assert meta["algorithm"] == "power_compensated_v1" and 0.0 <= meta["correlation"] <= 1.0
+    same, none = loops._crossfade(np.arange(10, dtype=float), 0)
+    assert len(same) == 10 and none["algorithm"] == "none"
+    for bad in (1, 5, 6):
+        with pytest.raises(ValueError, match="BAD_CROSSFADE"):
+            loops._crossfade(np.arange(10, dtype=float), bad)
     with pytest.raises(ValueError, match="LOOP_TOO_SHORT"):
         loops._seam_metrics(np.zeros((1, 1)))
+
+
+def test_proposal_is_the_steady_stretch_with_a_usable_crossfade():
+    """A clip with an attack, four steady seconds and a fade-out: the loop
+    region is the steady part, and the crossfade is long enough to hide the
+    seam (the earlier proposal was a 50 ms loop)."""
+    rate = 48000
+    rng = np.random.default_rng(5)
+    env = np.concatenate([np.linspace(0.0, 1.0, rate // 2),          # 0.5 s swell
+                          np.ones(4 * rate),                          # 4 s steady
+                          np.linspace(1.0, 0.0, rate)])               # 1 s fade
+    x = (rng.standard_normal(len(env)) * 0.1 * env)[:, None]
+    got = loops._pick_candidate(x, rate, 0)
+    start, end = got["start_frame"], got["end_frame_exclusive"]
+    assert 0.2 * rate <= start <= 0.6 * rate
+    assert 4.4 * rate <= end <= 5.0 * rate
+    assert (end - start) / rate >= 3.9
+    assert got["crossfade_frames"] == rate // 2                       # 1/8 of ~4.3 s, capped at 0.5 s
+    assert got["window_rms"] > got["total_rms"]                       # the loud, steady part
+    # A requested crossfade is kept; a region too short for it is widened.
+    asked = loops._pick_candidate(x, rate, 1200)
+    assert asked["crossfade_frames"] == 1200
+    short = np.concatenate([np.zeros((rate, 1)), x[rate:rate + 2000], np.zeros((rate, 1))])
+    wide = loops._pick_candidate(short, rate, 4000)
+    assert wide["end_frame_exclusive"] - wide["start_frame"] >= 2 * 4000 + 1
+    # Short steady clip: proposal scales down, never violates 2*L < N.
+    tiny = loops._pick_candidate(x[rate:rate + 4800], rate, 0)
+    n_tiny = tiny["end_frame_exclusive"] - tiny["start_frame"]
+    assert 2 <= tiny["crossfade_frames"] and 2 * tiny["crossfade_frames"] < n_tiny
+
+
+def test_loop_of_unrelated_material_keeps_its_level_through_the_seam():
+    """Noise looped with a linear crossfade dips ~3 dB at the seam once per
+    repeat. The power-compensated blend must not."""
+    from foley_engine.lib import dsp
+    rng = np.random.default_rng(6)
+    n, L = 96000, 9600
+    x = rng.standard_normal((n, 1)) * 0.1
+
+    def seam_centre_db(y):
+        centre = y[len(y) - L // 2 - 1200:len(y) - L // 2 + 1200]
+        body = y[:n - 2 * L]
+        return 10 * np.log10(np.mean(centre ** 2) / np.mean(body ** 2))
+
+    linear = dsp.loop(x, L)
+    assert seam_centre_db(linear) < -2.3                               # the old dip
+    r = dsp.seam_correlation(x, L)
+    assert r < 0.05
+    compensated = dsp.loop(x, L, r)
+    assert abs(seam_centre_db(compensated)) < 0.5
+    # The wrap is still continuous: last blended sample is the frame before
+    # the first output frame of the source.
+    assert compensated[-1, 0] == pytest.approx(x[L - 1, 0])
+    assert compensated[0, 0] == x[L, 0]
+    assert len(compensated) == n - L
+    # The same waveform on both sides stays a plain linear blend.
+    tone = np.sin(2 * np.pi * 100 * np.arange(n) / 48000)[:, None]    # 480-sample period
+    assert dsp.seam_correlation(tone, L) > 0.999
+    np.testing.assert_allclose(dsp.loop(tone, L, dsp.seam_correlation(tone, L)),
+                               dsp.loop(tone, L), atol=1e-3)
+    for bad in (-0.1, 1.5, True, "x"):
+        with pytest.raises(ValueError, match="LOOP_CORRELATION"):
+            dsp.loop(x, L, bad)
+    with pytest.raises(ValueError, match="LOOP_BOUNDS"):
+        dsp.seam_correlation(x, 1)
+    assert dsp.seam_correlation(np.zeros((100, 1)), 10) == 1.0
 
 
 def test_propose_paths(monkeypatch):
@@ -138,9 +203,9 @@ def test_propose_paths(monkeypatch):
 
     monkeypatch.setattr(loops, "_read_pcm",
                         lambda *a: np.zeros((4096, 1)))
-    monkeypatch.setattr(loops, "_pick_candidate", lambda *a: {
+    monkeypatch.setattr(loops, "_pick_candidate", lambda x, rate, crossfade: {
         "start_frame": 0, "end_frame_exclusive": 10, "rms": 1.0,
-        "spectral_variance": 0.0})
+        "spectral_variance": 0.0, "crossfade_frames": crossfade})
     with pytest.raises(ValueError, match="BAD_CROSSFADE"):
         loops._propose(None, {}, {"artifact_id": "x",
                                   "crossfade_frames": 1})

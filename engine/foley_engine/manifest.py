@@ -27,6 +27,10 @@ MANIFEST_SCHEMA = "foley.export-manifest/v1"
 MANIFEST_NAME = "manifest.json"
 AUDIO_EXT = (".wav", ".flac")
 MANIFEST_LIMIT = 32 * 1024 * 1024
+# Windows allows 255 per component. The engine creates audio names of up to 105
+# characters; with ``.provenance.json`` they must still be valid members. The
+# rest is margin for suffixes used while publishing.
+COMPONENT_LIMIT = 200
 
 _HEX64 = re.compile(r"^[a-f0-9]{64}$")
 _UUID_RE = re.compile(
@@ -66,7 +70,7 @@ def member_name(name: str) -> str:
         raise ManifestError("BAD_MEMBER_SEPARATOR")
     parts = name.split("/")
     for component in parts:
-        if not component or component in (".", "..") or len(component) > 100:
+        if not component or component in (".", "..") or len(component) > COMPONENT_LIMIT:
             raise ManifestError("BAD_MEMBER_COMPONENT")
         if component.endswith(".") or component.endswith(" "):
             raise ManifestError("BAD_MEMBER_DOT")

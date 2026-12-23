@@ -46,6 +46,8 @@ def _start_env(monkeypatch, tmp_path, *, pending=None, report=None,
         "logical_target_id": "lid"})
     monkeypatch.setattr(em.ledger, "schema_ready", lambda *a, **k: ready)
     monkeypatch.setattr(em, "_target_row", lambda *a, **k: target_id)
+    monkeypatch.setattr(em, "_legacy_target_row", lambda *a, **k: None)
+    monkeypatch.setattr(em.ledger, "baseline_map", lambda *a, **k: {})
     monkeypatch.setattr(em, "_work_layout", lambda *a, **k: layout)
     monkeypatch.setattr(em, "_mkdir_private", lambda *a, **k: None)
     monkeypatch.setattr(em, "_same_volume", lambda *a, **k: True)
@@ -55,7 +57,7 @@ def _start_env(monkeypatch, tmp_path, *, pending=None, report=None,
     monkeypatch.setattr(em, "_existing_unfinished_intent",
                         lambda *a, **k: pending)
     monkeypatch.setattr(em.ledger, "ensure_schema", lambda *a, **k: None)
-    monkeypatch.setattr(em.ledger, "register_target", lambda *a, **k: "tid")
+    monkeypatch.setattr(em, "_register", lambda *a, **k: "tid")
     monkeypatch.setattr(em.ledger, "append_intent", lambda *a, **k: None)
     monkeypatch.setattr(em.ledger, "transition", lambda *a, **k: {})
     monkeypatch.setattr(em.ledger, "load_intent",
@@ -69,10 +71,13 @@ def _start_env(monkeypatch, tmp_path, *, pending=None, report=None,
 
 
 def test_start_callback_errors(monkeypatch, tmp_path):
-    p = _start_env(monkeypatch, tmp_path, pending={"run_id": "other"})
-    with pytest.raises(em.ledger.LedgerError) as caught:
-        em.start(p, {}, {"mutation_token": "t", "preview_hash": "a" * 64})
-    assert caught.value.code.startswith("DELIVERY_PENDING")
+    # Vor dem Lauf bekannt bzw. erst innerhalb der Mutation sichtbar.
+    for target_id in ("tid", None):
+        p = _start_env(monkeypatch, tmp_path, pending={"run_id": "other"},
+                       target_id=target_id)
+        with pytest.raises(em.ExportError) as caught:
+            em.start(p, {}, {"mutation_token": "t", "preview_hash": "a" * 64})
+        assert caught.value.code == "DELIVERY_PENDING"
 
     p = _start_env(monkeypatch, tmp_path, report={"status": "invalid"})
     with pytest.raises(em.ExportError) as caught:

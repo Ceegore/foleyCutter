@@ -32,6 +32,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Optional
 
+from .lib.i18n import tr
+
 # ---------------------------------------------------------------------------
 # Konstanten und Vertragswerte
 # ---------------------------------------------------------------------------
@@ -118,23 +120,30 @@ def _canonical_local_root(root: Path) -> tuple[Path, str]:
       * keine ADS-Komponente (``:`` in einer Pfadkomponente ausser Laufwerk).
     """
     if not isinstance(root, Path):
-        raise StoreError("BAD_ROOT", "root muss ein Path sein")
+        raise StoreError("BAD_ROOT", tr("root muss ein Path sein", "root must be a Path"))
     try:
         raw = str(root)
     except Exception as exc:
-        raise StoreError("BAD_ROOT", "root unlesbar") from exc
+        raise StoreError("BAD_ROOT", tr("root unlesbar",
+                                        "The project path cannot be read")) from exc
     if not raw or "\x00" in raw:
-        raise StoreError("BAD_ROOT", "root leer oder enthaelt NUL")
+        raise StoreError("BAD_ROOT", tr("root leer oder enthaelt NUL",
+                                        "The project path is empty or contains a NUL character"))
     if raw.startswith("\\\\") or raw.startswith("//"):
-        raise StoreError("UNC_NOT_SUPPORTED", "UNC-Pfade werden nicht unterstuetzt")
+        raise StoreError("UNC_NOT_SUPPORTED", tr("UNC-Pfade werden nicht unterstuetzt",
+                                                 "Network (UNC) paths are not supported"))
     if not os.path.isabs(raw):
-        raise StoreError("BAD_ROOT", "root muss absolut sein")
+        raise StoreError("BAD_ROOT", tr("root muss absolut sein",
+                                        "The project path must be absolute"))
     # ADS: zweiter ':' in einer Komponente nach dem Laufwerksbuchstaben.
     stripped = raw[2:] if _IS_WINDOWS and len(raw) >= 2 and raw[1] == ":" else raw
     if ":" in stripped:
-        raise StoreError("ADS_NOT_SUPPORTED", "Alternate Data Streams nicht unterstuetzt")
+        raise StoreError("ADS_NOT_SUPPORTED", tr("Alternate Data Streams nicht unterstuetzt",
+                                                 "Alternate data streams are not supported"))
     if not os.path.isdir(raw):
-        raise StoreError("ROOT_MISSING", "root existiert nicht oder ist kein Verzeichnis")
+        raise StoreError("ROOT_MISSING", tr("root existiert nicht oder ist kein Verzeichnis",
+                                            "The project path does not exist or is not a "
+                                            "folder"))
     # Alle Vorfahren inkl. Root pruefen (Reparse/Junction ablehnen).
     parts: list[str] = []
     p = Path(os.path.abspath(raw))
@@ -142,9 +151,11 @@ def _canonical_local_root(root: Path) -> tuple[Path, str]:
         parts.append(str(parent))
     for cand in parts:
         if cand and _is_reparse(cand):
-            raise StoreError("REPARSE_NOT_SUPPORTED", "Reparse Point im Pfad")
+            raise StoreError("REPARSE_NOT_SUPPORTED", tr("Reparse Point im Pfad",
+                                                         "The path contains a link or junction"))
     if _is_reparse(str(p)):
-        raise StoreError("REPARSE_NOT_SUPPORTED", "Projektroot ist ein Reparse Point")
+        raise StoreError("REPARSE_NOT_SUPPORTED", tr("Projektroot ist ein Reparse Point",
+                                                     "The project folder is a link or junction"))
     canonical = Path(os.path.realpath(raw))
     return canonical, os.path.normcase(str(canonical))
 
@@ -156,7 +167,8 @@ def _ensure_subdirs(root: Path) -> None:
         if not d.exists():
             d.mkdir(parents=True)
         if _is_reparse(str(d)):
-            raise StoreError("REPARSE_NOT_SUPPORTED", f"Verzeichnis {name} ist Reparse")
+            raise StoreError("REPARSE_NOT_SUPPORTED", tr(f"Verzeichnis {name} ist Reparse",
+                                                         f"Folder {name} is a link or junction"))
 
 
 # ---------------------------------------------------------------------------
@@ -183,11 +195,13 @@ def _check_sqlite_runtime(conn: sqlite3.Connection) -> None:
     runtime = conn.execute("SELECT sqlite_version()").fetchone()[0]
     # 3.51.3+ ist gepatcht. 3.44.x>=6 und 3.50.x>=7 sind Backports.
     if not sqlite_wal_fixed(runtime):
-        raise StoreError("SQLITE_TOO_OLD", f"SQLite {runtime} nicht unterstuetzt")
+        raise StoreError("SQLITE_TOO_OLD", tr(f"SQLite {runtime} nicht unterstuetzt",
+                                              f"SQLite {runtime} is not supported"))
     # 64-bit-Integritaet pruefen; kein stiller Wechsel der Wordbreite.
     hi = conn.execute("SELECT 9223372036854775807").fetchone()[0]
     if hi != 2**63 - 1:
-        raise StoreError("SQLITE_INTEGRITY", "SQLite verliert 64-bit-Integer")
+        raise StoreError("SQLITE_INTEGRITY", tr("SQLite verliert 64-bit-Integer",
+                                                "SQLite loses 64-bit integers"))
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +231,8 @@ def _acquire_lock(root: Path) -> _Lock:
     """
     path = root / LOCK_NAME
     if _is_reparse(str(path)):
-        raise StoreError("REPARSE_NOT_SUPPORTED", "Lockdatei ist Reparse")
+        raise StoreError("REPARSE_NOT_SUPPORTED", tr("Lockdatei ist Reparse",
+                                                     "The lock file is a link"))
     flags = os.O_RDWR | os.O_CREAT
     fd = os.open(path, flags, 0o600)
     fh = os.fdopen(fd, "r+b", closefd=True)
@@ -229,14 +244,16 @@ def _acquire_lock(root: Path) -> _Lock:
                 msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
             except OSError as exc:
                 fh.close()
-                raise StoreError("PROJECT_LOCKED", "Projekt ist bereits geoeffnet") from exc
+                raise StoreError("PROJECT_LOCKED", tr("Projekt ist bereits geoeffnet",
+                                                      "The project is already open")) from exc
         else:
             import fcntl
             try:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError as exc:
                 fh.close()
-                raise StoreError("PROJECT_LOCKED", "Projekt ist bereits geoeffnet") from exc
+                raise StoreError("PROJECT_LOCKED", tr("Projekt ist bereits geoeffnet",
+                                                      "The project is already open")) from exc
     except Exception:
         if not fh.closed:
             fh.close()
@@ -259,16 +276,19 @@ def _canonical(obj: Any) -> str:
 
     def _check(v: Any, depth: int) -> None:
         if depth > 128:
-            raise StoreError("PAYLOAD_DEPTH", "Payload zu tief verschachtelt")
+            raise StoreError("PAYLOAD_DEPTH", tr("Payload zu tief verschachtelt",
+                                                 "The data is nested too deeply"))
         if isinstance(v, bool) or v is None or isinstance(v, str):
             return
         if isinstance(v, int):
             if abs(v) > 2**63 - 1:
-                raise StoreError("PAYLOAD_INT_RANGE", "Integer ausserhalb 64-bit")
+                raise StoreError("PAYLOAD_INT_RANGE", tr("Integer ausserhalb 64-bit",
+                                                         "Integer outside the 64-bit range"))
             return
         if isinstance(v, float):
             if not math.isfinite(v):
-                raise StoreError("PAYLOAD_NON_FINITE", "NaN/Inf nicht erlaubt")
+                raise StoreError("PAYLOAD_NON_FINITE", tr("NaN/Inf nicht erlaubt",
+                                                          "NaN/Inf not allowed"))
             return
         if isinstance(v, list):
             for item in v:
@@ -277,10 +297,12 @@ def _canonical(obj: Any) -> str:
         if isinstance(v, dict):
             for key, value in v.items():
                 if not isinstance(key, str):
-                    raise StoreError("PAYLOAD_KEY", "Schluessel muss str sein")
+                    raise StoreError("PAYLOAD_KEY", tr("Schluessel muss str sein",
+                                                       "Key must be a string"))
                 stack.append((value, depth + 1))
             return
-        raise StoreError("PAYLOAD_TYPE", f"Typ {type(v).__name__} nicht erlaubt")
+        raise StoreError("PAYLOAD_TYPE", tr(f"Typ {type(v).__name__} nicht erlaubt",
+                                            f"Type {type(v).__name__} not allowed"))
 
     while stack:
         item, d = stack.pop()
@@ -291,7 +313,8 @@ def _canonical(obj: Any) -> str:
             allow_nan=False,
         )
     except (TypeError, ValueError) as exc:
-        raise StoreError("PAYLOAD_JSON", "Payload nicht serialisierbar") from exc
+        raise StoreError("PAYLOAD_JSON", tr("Payload nicht serialisierbar",
+                                            "The data cannot be serialized")) from exc
     raw.encode("utf-8")
     return raw
 
@@ -327,7 +350,7 @@ class Project:
     @property
     def db(self) -> sqlite3.Connection:
         if self._closed:
-            raise StoreError("CLOSED", "Projekt ist geschlossen")
+            raise StoreError("CLOSED", tr("Projekt ist geschlossen", "The project is closed"))
         return self._db
 
     @property
@@ -346,9 +369,10 @@ class Project:
         _ensure_subdirs(canonical)
         db_path = canonical / DB_NAME
         if db_path.exists():
-            raise StoreError("PROJECT_EXISTS", "Projekt existiert bereits")
+            raise StoreError("PROJECT_EXISTS", tr("Projekt existiert bereits",
+                                                  "The project already exists"))
         if not isinstance(name, str) or not name.strip() or len(name) > 200:
-            raise StoreError("BAD_NAME", "Projektname ungueltig")
+            raise StoreError("BAD_NAME", tr("Projektname ungueltig", "Invalid project name"))
         lock = _acquire_lock(canonical)
         conn: Optional[sqlite3.Connection] = None
         try:
@@ -387,22 +411,28 @@ class Project:
         db_path = canonical / DB_NAME
         meta_path = canonical / META_NAME
         if not db_path.is_file():
-            raise StoreError("PROJECT_MISSING", "project.sqlite3 fehlt")
+            raise StoreError("PROJECT_MISSING", tr("project.sqlite3 fehlt",
+                                                   "project.sqlite3 is missing"))
         if not meta_path.is_file():
-            raise StoreError("PROJECT_MISSING", "project.json fehlt")
+            raise StoreError("PROJECT_MISSING", tr("project.json fehlt", "project.json is missing"))
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            raise StoreError("PROJECT_META_INVALID", "project.json unlesbar") from exc
+            raise StoreError("PROJECT_META_INVALID", tr("project.json unlesbar",
+                                                        "project.json cannot be read")) from exc
         if not isinstance(meta, dict):
-            raise StoreError("PROJECT_META_INVALID", "project.json kein Objekt")
+            raise StoreError("PROJECT_META_INVALID", tr("project.json kein Objekt",
+                                                        "project.json is not an object"))
         project_id = meta.get("id")
         if not isinstance(project_id, str) or not _UUID_RE.match(project_id):
-            raise StoreError("PROJECT_META_INVALID", "Projekt-ID ungueltig")
+            raise StoreError("PROJECT_META_INVALID", tr("Projekt-ID ungueltig",
+                                                        "Invalid project ID"))
         if _is_reparse(str(db_path)):
-            raise StoreError("REPARSE_NOT_SUPPORTED", "DB-Datei ist Reparse")
+            raise StoreError("REPARSE_NOT_SUPPORTED", tr("DB-Datei ist Reparse",
+                                                         "The database file is a link"))
         if _is_reparse(str(meta_path)):
-            raise StoreError("REPARSE_NOT_SUPPORTED", "Metadatei ist Reparse")
+            raise StoreError("REPARSE_NOT_SUPPORTED", tr("Metadatei ist Reparse",
+                                                         "The metadata file is a link"))
         lock = _acquire_lock(canonical)
         conn: Optional[sqlite3.Connection] = None
         try:
@@ -410,9 +440,12 @@ class Project:
             _run_migrations(conn)
             row = conn.execute("SELECT id,name FROM project").fetchone()
             if row is None or row["id"] != project_id:
-                raise StoreError("PROJECT_META_MISMATCH", "Meta und DB widersprechen sich")
+                raise StoreError("PROJECT_META_MISMATCH", tr("Meta und DB widersprechen sich",
+                                                             "The metadata and the database do "
+                                                             "not match"))
             if _scalar(conn, "PRAGMA user_version") != SCHEMA_VERSION:
-                raise StoreError("SCHEMA_MISMATCH", "Schema-Version passt nicht")
+                raise StoreError("SCHEMA_MISMATCH", tr("Schema-Version passt nicht",
+                                                       "The schema version does not match"))
             epoch = _bump_epoch(conn)
             _checkpoint_and_close_prepare(conn)
             return cls(canonical, conn, lock, project_id, epoch)
@@ -432,18 +465,24 @@ class Project:
         sie sofort portable/loeschbar ist.
         """
         if self._closed:
-            raise StoreError("CLOSED", "Projekt ist geschlossen")
+            raise StoreError("CLOSED", tr("Projekt ist geschlossen", "The project is closed"))
         dest = Path(dest)
         if dest.exists():
-            raise StoreError("BACKUP_EXISTS", "Ziel existiert bereits")
+            raise StoreError("BACKUP_EXISTS", tr("Ziel existiert bereits",
+                                                 "The target already exists"))
         if not dest.is_absolute():
-            raise StoreError("BAD_BACKUP_PATH", "Backup-Ziel muss absolut sein")
+            raise StoreError("BAD_BACKUP_PATH", tr("Backup-Ziel muss absolut sein",
+                                                   "The backup path must be absolute"))
         parent_real = os.path.realpath(str(dest.parent))
         if _within(str(self._root), parent_real):
-            raise StoreError("BACKUP_INSIDE_PROJECT", "Backup nicht im Projekt")
+            raise StoreError("BACKUP_INSIDE_PROJECT", tr("Backup nicht im Projekt",
+                                                         "The backup must not be inside the "
+                                                         "project"))
         dest.mkdir(parents=True)
         if _is_reparse(str(dest)):
-            raise StoreError("REPARSE_NOT_SUPPORTED", "Backup-Ziel ist Reparse")
+            raise StoreError("REPARSE_NOT_SUPPORTED", tr("Backup-Ziel ist Reparse",
+                                                         "The backup target is a link or "
+                                                         "junction"))
         target_db = dest / DB_NAME
         dconn = sqlite3.connect(str(target_db), isolation_level=None)
         try:
@@ -452,10 +491,12 @@ class Project:
             dconn.execute("PRAGMA synchronous=FULL")
             ok = dconn.execute("PRAGMA integrity_check").fetchone()
             if not ok or ok[0] != "ok":
-                raise StoreError("BACKUP_CORRUPT", "Backup-Integritaet fehlgeschlagen")
+                raise StoreError("BACKUP_CORRUPT", tr("Backup-Integritaet fehlgeschlagen",
+                                                      "The backup failed its integrity check"))
             fk = dconn.execute("PRAGMA foreign_key_check").fetchall()
             if fk:
-                raise StoreError("BACKUP_FK", "Backup verletzt Fremdschluessel")
+                raise StoreError("BACKUP_FK", tr("Backup verletzt Fremdschluessel",
+                                                 "The backup violates foreign keys"))
         finally:
             # Handle schliessen noch bevor der Aufrufer die Datei kopiert,
             # verschiebt oder loescht (Windows haelt sonst eine Sperre).
@@ -490,10 +531,11 @@ class Project:
         werden abgelehnt (klare Fehlermeldung statt Datenverlust).
         """
         if self._closed:
-            raise StoreError("CLOSED", "Projekt ist geschlossen")
+            raise StoreError("CLOSED", tr("Projekt ist geschlossen", "The project is closed"))
         conn = self._db
         if conn.in_transaction:
-            raise StoreError("NESTED_TRANSACTION", "Transaktion bereits aktiv")
+            raise StoreError("NESTED_TRANSACTION", tr("Transaktion bereits aktiv",
+                                                      "A transaction is already active"))
         conn.execute("BEGIN IMMEDIATE")
         try:
             yield conn
@@ -519,15 +561,17 @@ class Project:
         Transaktion gestartet werden.
         """
         if self._closed:
-            raise StoreError("CLOSED", "Projekt ist geschlossen")
+            raise StoreError("CLOSED", tr("Projekt ist geschlossen", "The project is closed"))
         if not isinstance(method, str) or not _METHOD_RE.match(method):
-            raise StoreError("BAD_METHOD", "method ungueltig")
+            raise StoreError("BAD_METHOD", tr("method ungueltig", "method is invalid"))
         if not isinstance(token, str) or not _TOKEN_RE.match(token):
-            raise StoreError("BAD_TOKEN", "mutation_token ungueltig")
+            raise StoreError("BAD_TOKEN", tr("mutation_token ungueltig",
+                                             "mutation_token is invalid"))
         if not isinstance(params, Mapping):
-            raise StoreError("BAD_PARAMS", "params muss Mapping sein")
+            raise StoreError("BAD_PARAMS", tr("params muss Mapping sein",
+                                              "params must be a mapping"))
         if not callable(fn):
-            raise StoreError("BAD_CALLBACK", "fn nicht aufrufbar")
+            raise StoreError("BAD_CALLBACK", tr("fn nicht aufrufbar", "fn is not callable"))
         payload_params = dict(params)
         digest = _payload_hash(method, self._id, payload_params)
 
@@ -540,22 +584,27 @@ class Project:
             if row is not None:
                 if row["method"] != method or row["payload_hash"] != digest:
                     raise StoreError("RECEIPT_CONFLICT",
-                                     "Token bereits mit anderem Payload verwendet")
+                                     tr("Token bereits mit anderem Payload verwendet",
+                                        "Token was already used with different data"))
                 try:
                     return json.loads(row["response_json"])
                 except ValueError as exc:
-                    raise StoreError("RECEIPT_CORRUPT", "Receipt unlesbar") from exc
+                    raise StoreError("RECEIPT_CORRUPT", tr("Receipt unlesbar",
+                                                           "Receipt cannot be read")) from exc
             result = fn()
             if not isinstance(result, Mapping):
-                raise StoreError("BAD_RECEIPT", "fn lieferte kein Mapping")
+                raise StoreError("BAD_RECEIPT", tr("fn lieferte kein Mapping",
+                                                   "fn did not return a mapping"))
             # Rekursiv JSON-tauglich machen und Groesse begrenzen.
             try:
                 raw = json.dumps(dict(result), ensure_ascii=False,
                                  allow_nan=False, separators=(",", ":"))
             except (TypeError, ValueError) as exc:
-                raise StoreError("BAD_RECEIPT", "Ergebnis nicht JSON-tauglich") from exc
+                raise StoreError("BAD_RECEIPT", tr("Ergebnis nicht JSON-tauglich",
+                                                   "The result cannot be written as JSON")) from exc
             if len(raw.encode("utf-8")) > RECEIPT_LIMIT:
-                raise StoreError("RECEIPT_LIMIT", "Ergebnis zu gross fuer Receipt")
+                raise StoreError("RECEIPT_LIMIT", tr("Ergebnis zu gross fuer Receipt",
+                                                     "The result is too large for a receipt"))
             conn.execute(
                 "INSERT INTO mutation_receipt(project_id,token,method,payload_hash,"
                 "response_json,created_at) VALUES(?,?,?,?,?,?)",
@@ -610,7 +659,8 @@ def _run_migrations(conn: sqlite3.Connection) -> None:
         _write_tx(conn, lambda c: _apply_script(c, "001.sql"))
         _write_tx(conn, lambda c: c.execute(f"PRAGMA user_version={SCHEMA_VERSION}"))
     elif current != SCHEMA_VERSION:
-        raise StoreError("SCHEMA_MISMATCH", f"DB-Version {current} != {SCHEMA_VERSION}")
+        raise StoreError("SCHEMA_MISMATCH", tr(f"DB-Version {current} != {SCHEMA_VERSION}",
+                                               f"Database version {current} != {SCHEMA_VERSION}"))
     # Additive Requests-Spalten ausserhalb der user_version-Achse, idempotent
     # und in eigener Transaktion. Bestandsdaten bleiben unveraendert; neue
     # DBs erhalten die Spalten direkt nach 001.
@@ -627,6 +677,9 @@ def _apply_requests_additive(conn: sqlite3.Connection) -> None:
         ("request", "source_names_json", "TEXT"),
         ("request", "scope", "TEXT"),
         ("assignment", "request_generation", "INTEGER"),
+        # Von requests.py genutzt (automatische Zuordnung, Auftrag eines Clips).
+        ("assignment", "mapping_rule", "TEXT"),
+        ("candidate", "request_key", "TEXT"),
     )
     for table, column, sqltype in specs:
         if not _has_column(conn, table, column):
@@ -674,7 +727,8 @@ def _split_sql(script: str) -> list[str]:
                 out.append(stmt)
             buf = []
     if any(l.strip() for l in buf):
-        raise StoreError("MIGRATION_SYNTAX", "unterminated SQL in migration")
+        raise StoreError("MIGRATION_SYNTAX", tr("Unvollstaendiges SQL in der Migration",
+                                                "Unterminated SQL in migration"))
     return out
 
 
@@ -685,7 +739,8 @@ def _scalar(conn: sqlite3.Connection, sql: str) -> Any:
 
 def _write_tx(conn: sqlite3.Connection, fn: Callable[[sqlite3.Connection], Any]) -> None:
     if conn.in_transaction:
-        raise StoreError("NESTED_TRANSACTION", "Transaktion bereits aktiv")
+        raise StoreError("NESTED_TRANSACTION", tr("Transaktion bereits aktiv",
+                                                  "A transaction is already active"))
     conn.execute("BEGIN IMMEDIATE")
     try:
         fn(conn)
@@ -733,9 +788,9 @@ def _bump_epoch(conn: sqlite3.Connection) -> int:
         try:
             current = int(row["value"]) if row else 0
         except (TypeError, ValueError) as exc:
-            raise StoreError("EPOCH_CORRUPT", "epoch unlesbar") from exc
+            raise StoreError("EPOCH_CORRUPT", tr("epoch unlesbar", "epoch cannot be read")) from exc
         if current < 0 or current >= 2**63 - 1:
-            raise StoreError("EPOCH_RANGE", "epoch ausserhalb Bereich")
+            raise StoreError("EPOCH_RANGE", tr("epoch ausserhalb Bereich", "epoch is out of range"))
         new_value = current + 1
         c.execute("INSERT INTO project_state(key,value) VALUES('epoch',?) "
                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value",

@@ -65,7 +65,12 @@ def test_t10_dense_successive_events_without_silence():
     x = np.zeros((n, 1))
     for k, s in enumerate([2000, 5000, 8000]):
         x += _pulse(n, s, 720, freq=800 + 400 * k, amp=0.5)
-    events = segment.analyze(x, RATE, 'event')
+    # Pulses 125 ms apart are separate hits for the ``impulse`` profile and
+    # one gesture for the slower ``event`` profile (segment_v2 semantics).
+    merged = [e for e in segment.analyze(x, RATE, 'event')
+              if 'NO_VALID_EVENTS' not in e['flags']]
+    assert len(merged) == 1, [e['start_frame'] for e in merged]
+    events = segment.analyze(x, RATE, 'impulse')
     real = [e for e in events if 'REFERENCE_UNCALIBRATED' in e['flags']
             and 'NO_VALID_EVENTS' not in e['flags']]
     assert len(real) >= 3, [e['start_frame'] for e in real]
@@ -120,26 +125,22 @@ def test_bad_profile_and_rate_rejected():
         segment.analyze(x, 192001, 'general')
 
 
-def test_long_source_uses_chunked_analysis():
-    # Real signal just under 24 kHz proxy reference limit ~ <= ANALYSIS_MAX_SECONDS.
-    # We use rate 8000 to keep memory modest and a real >limit length via
-    # monkeypatched config so we do not allocate the whole native source just
-    # to prove the branch is reachable and flagged.
+def test_long_source_is_streamed_without_block_seams(monkeypatch):
+    # segment_v2 streams the level envelope in blocks instead of chunking the
+    # analysis. The result must not depend on where the block borders fall:
+    # an event that straddles a border is one event, at the same position.
     rate = 8000
-    original = segment.ANALYSIS_MAX_SECONDS
-    try:
-        segment.ANALYSIS_MAX_SECONDS = 1  # 1 s chunk, forces >=2 chunks
-        x = np.zeros((rate * 3, 1))
-        for s in (rate // 4, rate, rate * 2):
-            x += _pulse(rate * 3, s, length=rate // 64, freq=800.0)
-        events = segment.analyze(x, rate, 'event')
-    finally:
-        segment.ANALYSIS_MAX_SECONDS = original
-    usable = [e for e in events if 'REFERENCE_UNCALIBRATED' in e['flags']
-              and 'NO_VALID_EVENTS' not in e['flags']]
-    assert usable, events
+    x = np.zeros((rate * 3, 1))
+    for s in (rate // 4, rate - 40, rate * 2 - 40):   # two pulses cross a 1 s border
+        x += _pulse(rate * 3, s, length=rate // 64, freq=800.0)
+    reference = segment.analyze(x, rate, 'impulse')
+    monkeypatch.setattr(segment, 'BLOCK_SECONDS', 1)   # forces three blocks
+    streamed = segment.analyze(x, rate, 'impulse')
+    assert streamed == reference
+    usable = [e for e in streamed if 'NO_VALID_EVENTS' not in e['flags']]
+    assert len(usable) == 3, streamed
     for ev in usable:
-        assert 'CHUNKED_ANALYSIS' in ev['flags']
+        assert 'CHUNKED_ANALYSIS' not in ev['flags']
         assert ev['end_frame'] > ev['start_frame']
     _assert_json_safe(usable)
 
@@ -192,8 +193,10 @@ def test_alternatives_bounded_and_distinct_from_default():
     x = _two_pulses(RATE, [2000, 6000], gap=1800)
     events = segment.analyze(x, RATE, 'general')
     for ev in events:
-        alts = ev.get('alternatives') or []
-        assert len(alts) <= segment.MAX_ALTERNATIVES
+        # segment_v2 proposes one boundary per event; the field stays in the
+        # result shape (workers and stored checkpoints read it) but is empty.
+        alts = ev.get('alternatives')
+        assert alts == []
         seen = set()
         for a in alts:
             key = (a['start_frame'], a['end_frame'])
@@ -231,7 +234,7 @@ def test_short_signal_less_than_window():
 
 def test_propose_kit_compatibility():
     x = _two_pulses(RATE, [2000, 6000])
-    out = segment.propose(x, RATE, 'general')
+    out = segment.propose(x, RATE, 'impulse')
     assert set(out.keys()) >= {'proposals', 'boundary_review', 'reason'}
     assert out['reason'] is None
     assert len(out['proposals']) >= 2

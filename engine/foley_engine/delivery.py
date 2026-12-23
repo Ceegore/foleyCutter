@@ -35,24 +35,27 @@ extension.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
 import sqlite3
 import stat
-import tempfile
-import unicodedata
+import subprocess
+import time
 import uuid
 import zipfile
+import zlib
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from threading import Lock
+from typing import Any, Callable, Mapping
 
 from . import ledger, manifest as mf
-from .lib.contracts import sha256_file
+from .lib.i18n import tr
 from .store import Project, StoreError
 
 
@@ -60,11 +63,83 @@ from .store import Project, StoreError
 # Errors
 # ---------------------------------------------------------------------------
 
-class ExportError(ValueError):
-    def __init__(self, code: str, message: str = "", **details: Any) -> None:
-        super().__init__(message or code)
-        self.code = code
-        self.details = details
+class ExportError(StoreError):
+    """Export failure with a stable ``code`` and an optional message.
+
+    It is a ``StoreError`` so that the controller forwards ``code`` and
+    message separately. As a bare ``ValueError`` the message text itself ended
+    up as the error code in the UI.
+    """
+
+
+# Windows: access denied, sharing violation, lock violation.
+_WIN_LOCKED = (5, 32, 33)
+# Windows: handle disk full, disk full.
+_WIN_DISK_FULL = (39, 112)
+_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4, 0.8)
+_CODE_RE = re.compile(r"^([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)(?::.*)?$", re.S)
+
+
+def _is_locked(exc: OSError) -> bool:
+    winerror = getattr(exc, "winerror", None)
+    if winerror is not None:
+        return winerror in _WIN_LOCKED
+    return exc.errno in (errno.EACCES, errno.EPERM, errno.EBUSY)
+
+
+def _io_error(exc: OSError, fallback: str = "EXPORT_IO_FAILED",
+              **details: Any) -> ExportError:
+    """Map an operating system failure to a code the user can act on."""
+    if exc.errno in (errno.ENOSPC, errno.EDQUOT) or \
+            getattr(exc, "winerror", None) in _WIN_DISK_FULL:
+        return ExportError("DISK_FULL",
+                           tr("Auf dem Ziellaufwerk ist nicht genug Speicherplatz frei.",
+                              "There is not enough free space on the target drive."),
+                           **details)
+    if _is_locked(exc):
+        return ExportError(
+            "TARGET_LOCKED",
+            tr((f"\u201e{details['name']}\u201c" if details.get("name")
+                else "Eine Datei oder ein Ordner im Ziel")
+               + " ist gesperrt oder schreibgeschuetzt. "
+               "Programme schliessen, die darauf zugreifen, und erneut versuchen.",
+               (f"\u201c{details['name']}\u201d" if details.get("name")
+                else "A file or folder in the target")
+               + " is locked or write-protected. "
+               "Close any programs that are using it and try again."),
+            **details)
+    return ExportError(fallback, tr(f"Dateizugriff fehlgeschlagen: {exc.strerror or exc}",
+                                    f"File access failed: {exc.strerror or exc}")[:200],
+                       **details)
+
+
+def _retry_locked(action: Callable[[], Any]) -> Any:
+    """Run a rename; wait briefly while a scanner or indexer holds a handle."""
+    for delay in _RETRY_DELAYS:
+        try:
+            return action()
+        except OSError as exc:
+            if getattr(exc, "winerror", None) not in _WIN_LOCKED:
+                raise
+        time.sleep(delay)
+    return action()
+
+
+def _error_code(exc: BaseException, fallback: str) -> str:
+    """Stable code of an engine error; most engine errors carry it as text."""
+    code = getattr(exc, "code", None)
+    if isinstance(code, str) and code:
+        return code
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "VERIFY_TIMEOUT"
+    if isinstance(exc, (OSError, subprocess.SubprocessError)):
+        return "VERIFY_TOOL_FAILED"
+    match = _CODE_RE.match(str(exc))
+    return match.group(1) if match else fallback
+
+
+def _artifact_error(exc: BaseException) -> ExportError:
+    return ExportError(_error_code(exc, "VERIFY_FAILED"), str(exc)[:200])
 
 
 # ---------------------------------------------------------------------------
@@ -82,9 +157,14 @@ _ZIP_TOTAL_LIMIT = 20 * 1024**3
 _ZIP_MEMBER_LIMIT_BYTES = 2 * 1024**3
 _PREVIEW_LIMIT = 50_000
 _PAIR_NAME_RE = re.compile(r"^[a-z0-9_][a-z0-9_.\-]{0,99}_v\d{3,}\.(wav|flac)$")
-_FAULT_STAGING_TIMEOUT = 0.0  # reserved; no automatic cleanup
+# ``export.preview`` answers in windows: one JSON line may hold 1 MiB.
+_PAGE_LIMIT = 250
+_REPORT_LIMIT = 200
+_STAGING_PREFIX = ".foley-staging-"
+_NAME_LIMIT = 255
 _IS_WINDOWS = os.name == "nt"
 _ZIP_NAME_RE = re.compile(r"^[^\\/:*?\"<>|\x00-\x1f]{1,251}\.zip$", re.IGNORECASE)
+_RESERVED_RE = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\s*(?:\.|$)", re.IGNORECASE)
 
 
 def _now() -> str:
@@ -117,22 +197,28 @@ def _ensure_regular(path: Path) -> None:
     try:
         st = path.lstat()
     except FileNotFoundError as exc:
-        raise ExportError("FILE_MISSING", f"Datei fehlt: {path.name}") from exc
+        raise ExportError("FILE_MISSING", tr(f"Datei fehlt: {path.name}",
+                                             f"File missing: {path.name}")) from exc
     if not stat.S_ISREG(st.st_mode):
-        raise ExportError("NOT_REGULAR", f"Kein regulaere Datei: {path.name}")
+        raise ExportError("NOT_REGULAR", tr(f"Kein regulaere Datei: {path.name}",
+                                            f"Not a regular file: {path.name}"))
     if _IS_WINDOWS and getattr(st, "st_file_attributes", 0) & 0x400:
-        raise ExportError("REPARSE_NOT_SUPPORTED", f"Reparse Point: {path.name}")
+        raise ExportError("REPARSE_NOT_SUPPORTED", tr(f"Reparse Point: {path.name}",
+                                                      "Link or junction not allowed: "
+                                                      f"{path.name}"))
 
 
 def _ensure_directory(path: Path) -> None:
     try:
         st = path.lstat()
     except FileNotFoundError as exc:
-        raise ExportError("DIR_MISSING", f"Verzeichnis fehlt: {path}") from exc
+        raise ExportError("DIR_MISSING", tr(f"Verzeichnis fehlt: {path}",
+                                            f"Folder missing: {path}")) from exc
     if not stat.S_ISDIR(st.st_mode):
-        raise ExportError("NOT_DIRECTORY", f"Kein Verzeichnis: {path}")
+        raise ExportError("NOT_DIRECTORY", tr(f"Kein Verzeichnis: {path}", f"Not a folder: {path}"))
     if _IS_WINDOWS and getattr(st, "st_file_attributes", 0) & 0x400:
-        raise ExportError("REPARSE_NOT_SUPPORTED", f"Reparse Point: {path}")
+        raise ExportError("REPARSE_NOT_SUPPORTED", tr(f"Reparse Point: {path}",
+                                                      f"Link or junction not allowed: {path}"))
 
 
 def _validate_target_directory(target: Path) -> Path:
@@ -140,12 +226,15 @@ def _validate_target_directory(target: Path) -> Path:
         raise ExportError("BAD_TARGET")
     raw = str(target)
     if not os.path.isabs(raw):
-        raise ExportError("BAD_TARGET", "Ziel muss absolut sein")
+        raise ExportError("BAD_TARGET", tr("Ziel muss absolut sein",
+                                           "The target path must be absolute"))
     if raw.startswith("\\\\") or raw.startswith("//"):
-        raise ExportError("UNC_NOT_SUPPORTED", "UNC-Pfade werden nicht unterstuetzt")
+        raise ExportError("UNC_NOT_SUPPORTED", tr("UNC-Pfade werden nicht unterstuetzt",
+                                                  "Network (UNC) paths are not supported"))
     stripped = raw[2:] if _IS_WINDOWS and len(raw) >= 2 and raw[1] == ":" else raw
     if ":" in stripped:
-        raise ExportError("ADS_NOT_SUPPORTED", "Alternate Data Streams nicht unterstuetzt")
+        raise ExportError("ADS_NOT_SUPPORTED", tr("Alternate Data Streams nicht unterstuetzt",
+                                                  "Alternate data streams are not supported"))
     _ensure_directory(target)
     return Path(os.path.realpath(raw))
 
@@ -376,7 +465,9 @@ def _validate_zip_name(raw: Any) -> str | None:
         return None
     if not isinstance(raw, str) or not _ZIP_NAME_RE.fullmatch(raw):
         raise ExportError("BAD_ZIP_NAME")
-    if raw in (".", "..") or raw.startswith("."):
+    if raw.startswith(".") or _RESERVED_RE.match(raw):
+        raise ExportError("BAD_ZIP_NAME")
+    if len(raw.encode("utf-16-le")) // 2 > _NAME_LIMIT:
         raise ExportError("BAD_ZIP_NAME")
     return raw
 
@@ -476,7 +567,64 @@ def _verify_artifact_pair(p: Project, tools: dict, artifact_id: str) -> dict:
     raises ``ValueError``; callers must treat that as a blocked artifact.
     """
     from .rendering import verify_artifact
-    return verify_artifact(p, tools, artifact_id)
+    key = _verification_key(p, tools, artifact_id)
+    if key is not None:
+        with _VERIFIED_LOCK:
+            hit = _VERIFIED.get(key)
+            if hit is not None:
+                _VERIFIED.move_to_end(key)
+                return dict(hit)
+    verified = verify_artifact(p, tools, artifact_id)
+    if key is not None and _verification_key(p, tools, artifact_id) == key:
+        with _VERIFIED_LOCK:
+            _VERIFIED[key] = dict(verified)
+            while len(_VERIFIED) > _VERIFIED_MAX:
+                _VERIFIED.popitem(last=False)
+    return verified
+
+
+_VERIFIED_MAX = 20_000
+_VERIFIED: OrderedDict[tuple, dict] = OrderedDict()
+_VERIFIED_LOCK = Lock()
+
+
+def _verification_key(p: Any, tools: Mapping[str, Any], artifact_id: str) -> tuple | None:
+    """Everything a successful verification depended on, or ``None``.
+
+    A preview verifies each clip with FFprobe and FFmpeg. The start that follows
+    sees the same files and must not launch them again. The key holds the
+    recorded hashes plus the file identities (inode, size, times) of the clip,
+    its sidecar and the parent track. The bytes that are really copied are
+    still hashed against the database on every export.
+    """
+    try:
+        def stamp(relative: str) -> tuple:
+            st = os.stat(p.root / relative)
+            return (relative, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+
+        query = ("SELECT relative_audio_path, relative_sidecar_path, audio_hash, "
+                 "sidecar_hash, size_bytes, state, tech_json FROM artifact WHERE id=?")
+        art = p.db.execute(query, (artifact_id,)).fetchone()
+        track = p.db.execute("SELECT artifact_id FROM track WHERE id=?",
+                             (json.loads(art["tech_json"])["track_id"],)).fetchone()
+        parent = p.db.execute(query, (track["artifact_id"],)).fetchone()
+        parts: list[Any] = [str(p.root), artifact_id, str(tools["ffmpeg"]), str(tools["ffprobe"])]
+        for row in (art, parent):
+            parts += [row["audio_hash"], row["sidecar_hash"], row["size_bytes"], row["state"],
+                      stamp(row["relative_audio_path"]), stamp(row["relative_sidecar_path"])]
+        return tuple(parts)
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError, OSError, sqlite3.Error):
+        return None
+
+
+def _export_name(p: Project, candidate_id: str) -> str:
+    """Current name of the clip (its reservation), not the rendered file's.
+
+    The artifact folder keeps the name used at render time; a later rename only
+    changes the reservation and takes effect here.
+    """
+    from .cuts import _candidate_name
+    return _candidate_name(p.db, candidate_id)
 
 
 def _resolve_pair(p: Project, tools: dict, dto: dict, artifact: sqlite3.Row,
@@ -486,8 +634,8 @@ def _resolve_pair(p: Project, tools: dict, dto: dict, artifact: sqlite3.Row,
     sidecar_path = Path(verified["sidecar"])
     _ensure_regular(audio_path)
     _ensure_regular(sidecar_path)
-    audio_sha = _sha256_file(audio_path)
-    sidecar_sha = _sha256_file(sidecar_path)
+    audio_sha = verified.get("sha256") or _sha256_file(audio_path)
+    sidecar_sha = verified.get("sidecar_sha256") or _sha256_file(sidecar_path)
     if audio_sha != artifact["audio_hash"]:
         raise ExportError("AUDIO_HASH_MISMATCH")
     if sidecar_sha != artifact["sidecar_hash"]:
@@ -496,7 +644,7 @@ def _resolve_pair(p: Project, tools: dict, dto: dict, artifact: sqlite3.Row,
         raise ExportError("PAIR_DIRECTORY_MISMATCH")
     if sidecar_path.name != audio_path.name + ".provenance.json":
         raise ExportError("SIDECAR_NAME_BINDING")
-    name = audio_path.name
+    name = _export_name(p, dto["candidate_id"])
     if not _PAIR_NAME_RE.match(name.lower()):
         raise ExportError("BAD_AUDIO_NAME")
     mf.check_pair_names(name)
@@ -522,9 +670,7 @@ def _resolve_pair(p: Project, tools: dict, dto: dict, artifact: sqlite3.Row,
         "sidecar_size_bytes": sidecar_path.stat().st_size,
         "stable_fingerprint": "",
         "action": "new",
-        "_source_audio": audio_path,
-        "_source_sidecar": sidecar_path,
-        "_format_policy": format_policy,
+        "recipe_replay": (verified.get("verification") or {}).get("recipe_replay"),
     }
 
 
@@ -618,12 +764,14 @@ def _resolve_baseline_state(p: Project, baseline: dict[str, dict],
     by combining the run's ``published_physical_ref`` (never absolute) with
     its ``target_root_absolute``. Missing or unexpected bytes are reported
     honestly. A folder run exposes ``ref/<name>``; a zip run exposes
-    ``ref`` itself when it holds the named member.
+    ``ref`` itself. A pair with one half missing counts as ``missing`` so the
+    next export delivers it again.
     """
     if not baseline:
         return {}
     states: dict[str, str] = {}
     per_run: dict[str, dict] = {}
+    archives: dict[Path, dict[str, str]] = {}
     for cid, row in baseline.items():
         run_id = row["run_id"]
         payload = per_run.get(run_id)
@@ -654,17 +802,49 @@ def _resolve_baseline_state(p: Project, baseline: dict[str, dict],
         except ExportError:
             states[cid] = "missing"
             continue
-        if kind == "folder" and _sha256_file(physical) != row["audio_sha256"]:
+        sidecar_name = mf.audio_sidecar_name(row["logical_path"])
+        if kind == "zip":
+            # A damaged archive is delivered again as a new file; nothing in the
+            # old one would be overwritten.
+            if physical not in archives:
+                archives[physical] = _zip_member_hashes(physical)
+            members = archives[physical]
+            if members.get(row["logical_path"]) != row["audio_sha256"] or \
+                    members.get(sidecar_name) != row["sidecar_sha256"]:
+                states[cid] = "missing"
+            continue
+        sidecar = physical.with_name(sidecar_name)
+        if not sidecar.is_file():
+            states[cid] = "missing"
+        elif _sha256_file(physical) != row["audio_sha256"] or \
+                _sha256_file(sidecar) != row["sidecar_sha256"]:
             states[cid] = "conflict"
     return states
+
+
+def _zip_member_hashes(path: Path) -> dict[str, str]:
+    """Actual SHA-256 per readable member; damaged members are left out."""
+    out: dict[str, str] = {}
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for info in archive.infolist():
+                h = hashlib.sha256()
+                try:
+                    with archive.open(info) as fh:
+                        while chunk := fh.read(1024 * 1024):
+                            h.update(chunk)
+                except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError,
+                        zlib.error):
+                    continue
+                out[info.filename] = h.hexdigest()
+    except (OSError, zipfile.BadZipFile):
+        return {}
+    return out
 
 
 # ---------------------------------------------------------------------------
 # Public preview
 # ---------------------------------------------------------------------------
-
-_FREE_METHODS = ("export.preview",)
-
 
 def status(p: Project, tools: dict, q: dict) -> dict:
     """Read-only status of an interrupted folder/ZIP delivery.
@@ -707,6 +887,37 @@ def status(p: Project, tools: dict, q: dict) -> dict:
 def handle(p: Project, tools: dict, method: str, q: dict) -> dict:
     if not isinstance(method, str):
         raise ExportError("BAD_METHOD")
+    try:
+        result = _dispatch(p, tools, method, q)
+    except OSError as exc:
+        raise _io_error(exc) from exc
+    if method == "export.preview" and isinstance(q, dict) and "items" in result:
+        return _page_preview(result, q)
+    return result
+
+
+def _page_preview(result: dict, q: dict) -> dict:
+    """Return one window of ``items``/``blocked`` plus the totals.
+
+    Hash and counters always cover the whole selection. A few thousand items do
+    not fit into one protocol line, so the lists are cut explicitly:
+    ``items_total``/``blocked_total`` tell the caller what is not shown.
+    """
+    offset = q.get("item_offset") or 0
+    limit = q.get("item_limit") or _PAGE_LIMIT
+    if type(offset) is not int or type(limit) is not int or offset < 0 \
+            or not 1 <= limit <= _PAGE_LIMIT:
+        raise ExportError("BAD_PAGE")
+    items, blocked = result["items"], result["blocked"]
+    return {**result,
+            "items": items[offset:offset + limit],
+            "blocked": blocked[offset:offset + limit],
+            "items_total": len(items),
+            "blocked_total": len(blocked),
+            "item_offset": offset}
+
+
+def _dispatch(p: Project, tools: dict, method: str, q: dict) -> dict:
     if method == "export.status":
         return status(p, tools, q)
     if method in ("export.preview", "export.start", "export.verify", "export.recover"):
@@ -783,7 +994,7 @@ def preview(p: Project, tools: dict, q: dict) -> dict:
         except (ValueError, StoreError) as exc:
             blocked.append({
                 "candidate_id": cid,
-                "code": str(getattr(exc, "code", "candidate_error")),
+                "code": _error_code(exc, "candidate_error"),
             })
             continue
         revision_row = _current_revision_row(p, cid)
@@ -805,9 +1016,11 @@ def preview(p: Project, tools: dict, q: dict) -> dict:
         except ExportError as exc:
             blocked.append({"candidate_id": cid, "reasons": [{"code": exc.code}]})
             continue
-        except (ValueError, StoreError) as exc:
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            # One clip that cannot be verified must not stop the others, and
+            # the user needs the actual reason.
             blocked.append({"candidate_id": cid, "reasons": [
-                {"code": str(getattr(exc, "code", "verification_failed"))}
+                {"code": _error_code(exc, "verification_failed")}
             ]})
             continue
         item = {k: v for k, v in resolved.items() if not k.startswith("_")}
@@ -879,6 +1092,11 @@ def preview(p: Project, tools: dict, q: dict) -> dict:
                     if i["action"] not in ("conflict", "unchanged")
                     and i["candidate_id"] not in blocked_ids]
     plan_count = len(eligible_ids)
+    eligible_set = set(eligible_ids)
+    problems = _target_problems(
+        target, kind, args["zip_name"],
+        [i["name"] for i in items if i["candidate_id"] in eligible_set],
+    ) if plan_count else []
 
     return {
         "preview_hash": preview_hash,
@@ -893,7 +1111,76 @@ def preview(p: Project, tools: dict, q: dict) -> dict:
         "unchanged_count": sum(1 for i in items if i["action"] == "unchanged"),
         "eligible_count": plan_count,
         "selected_count": len(args["candidate_ids"]),
+        "problems": problems,
     }
+
+
+def _long_paths_enabled() -> bool:
+    if not _IS_WINDOWS:
+        return True
+    try:
+        import ctypes
+        return bool(ctypes.WinDLL("ntdll").RtlAreLongPathsEnabled())
+    except (AttributeError, OSError):
+        return False
+
+
+def _path_problem(paths: list[Path]) -> dict | None:
+    """Files longer than the system limit fail halfway; say so beforehand."""
+    if _long_paths_enabled() or not paths:
+        return None
+    longest = max(len(str(path).encode("utf-16-le")) // 2 for path in paths)
+    if longest <= 259:
+        return None
+    return {"code": "PATH_TOO_LONG",
+            "message": tr(f"Der laengste Dateipfad waere {longest} Zeichen lang; Windows "
+                          "erlaubt hier 259. Bitte einen kuerzeren Zielpfad waehlen.",
+                          f"The longest file path would be {longest} characters; Windows allows "
+                          "259 here. Please choose a shorter target path.")}
+
+
+def _target_problems(target: Path, kind: str, zip_name: str | None,
+                     names: list[str]) -> list[dict]:
+    """Conditions of the target itself that would make ``export.start`` fail."""
+    problems: list[dict] = []
+    if kind == "zip" and zip_name is not None and os.path.lexists(target / zip_name):
+        problems.append({
+            "code": "TARGET_NAME_TAKEN",
+            "message": tr(f"Im Ziel gibt es bereits \u201e{zip_name}\u201c.",
+                          f"The target already contains \u201c{zip_name}\u201d."),
+            "name": zip_name,
+            "suggestion": _free_zip_name(target, zip_name),
+        })
+    staging = target / (_STAGING_PREFIX + "0" * 12)
+    paths = [staging / "build" / mf.audio_sidecar_name(name) for name in names]
+    if kind == "zip":
+        ref = zip_name or "foley-export-00000000T000000Z-00000000.zip"
+        paths.append(staging / _staged_zip_name(ref))
+    else:
+        paths += [target / "foley-export-00000000T000000Z-00000000"
+                  / mf.audio_sidecar_name(name) for name in names]
+    too_long = _path_problem(paths)
+    if too_long is not None:
+        problems.append(too_long)
+    return problems
+
+
+def _free_zip_name(target: Path, zip_name: str) -> str:
+    """Dated variant of a taken ZIP name that does not exist yet."""
+    stem = zip_name[:-4]
+    day = datetime.now().strftime("%Y-%m-%d")
+    for number in range(1, 10_000):
+        suffix = f"_{day}" + (f"_{number}" if number > 1 else "") + ".zip"
+        name = stem[:_NAME_LIMIT - len(suffix)] + suffix
+        if not os.path.lexists(target / name):
+            return name
+    return "foley-export-" + uuid.uuid4().hex + ".zip"
+
+
+def _raise_problems(preview_result: dict) -> None:
+    for problem in preview_result.get("problems") or []:
+        raise ExportError(problem["code"], problem.get("message", ""),
+                          **{k: v for k, v in problem.items() if k not in ("code", "message")})
 
 
 def _fingerprint_doc(items: list[dict], blocked: list[dict],
@@ -1028,6 +1315,7 @@ def start(p: Project, tools: dict, q: dict) -> dict:
                 "status": "no_changes",
             }
         raise ExportError("NOTHING_TO_EXPORT", blocked=expected["blocked"])
+    _raise_problems(expected)
 
     # ---------------------------------------------------------------------
     # Build the plan into a private staging directory. All expensive work
@@ -1047,8 +1335,12 @@ def start(p: Project, tools: dict, q: dict) -> dict:
 
     staging_root = _make_staging_root(target)
     staged_dir = staging_root / "build"
-    staged_dir.mkdir()
+    # While the journal holds an open intent the staging belongs to recovery.
+    # In every other case a failed run must not leave playable, possibly
+    # partial files in the user's folder.
+    intent_open = False
     try:
+        staged_dir.mkdir()
         entries = _materialize_plan(p, tools, plan, staged_dir)
         result_run_id = str(uuid.uuid4())
         manifest_doc = mf.build(
@@ -1072,11 +1364,11 @@ def start(p: Project, tools: dict, q: dict) -> dict:
 
         # Verify exact staging contents (ZIP + exact member set).
         verify_payload = verify_export(staged_dir)
-        if verify_payload.get("status") != "ok":
+        if verify_payload.get("status") != "ok" or verify_payload.get("warnings"):
             raise ExportError("STAGE_VERIFY_FAILED", report=verify_payload)
 
         if args["kind"] == "zip":
-            staged_zip = staging_root / (run_folder_name + ".staged.zip")
+            staged_zip = staging_root / _staged_zip_name(run_folder_name)
             _build_zip_from_stage(staged_dir, staged_zip, manifest_doc)
             stage_zip_report = verify_export(staged_zip)
             if stage_zip_report.get("status") != "ok":
@@ -1103,7 +1395,7 @@ def start(p: Project, tools: dict, q: dict) -> dict:
             # Pending may have appeared between preview and now; re-check.
             pending = ledger.pending_intent(p, target_id, args["kind"])
             if pending is not None:
-                raise ledger.LedgerError("DELIVERY_PENDING:" + str(pending["run_id"]))
+                raise ExportError("DELIVERY_PENDING", run_id=pending["run_id"])
             payload = {
                 "run_id": final_run_id,
                 "target_id": target_id,
@@ -1138,35 +1430,40 @@ def start(p: Project, tools: dict, q: dict) -> dict:
             _mut,
         )
         target_id = start_result["target_id"]
+        if start_result["run_id"] != final_run_id:
+            # Receipt of an earlier, abandoned call: no intent was written now.
+            raise ExportError("MUTATION_TOKEN_REUSED")
+        intent_open = True
 
-        # Publish the actual bytes (no-replace).
+        def _abandon(reason: str, error: str) -> None:
+            nonlocal intent_open
+
+            def _mark() -> dict:
+                ledger.transition(p, final_run_id, "prepared", "abandoned",
+                                  {"error": error[:200]}, _now())
+                return {"abandoned": True}
+
+            with contextlib.suppress(Exception):
+                p.mutate("export.start.abandon", q["mutation_token"] + ".rollback",
+                         {"run_id": final_run_id, "reason": reason}, _mark)
+                intent_open = False
+
+        # Publish the actual bytes (no-replace). Nothing of this run is visible
+        # when that fails, so the intent is closed again.
         staged_src, final_dst, publish_kind = publication
         try:
             _publish_no_replace(staged_src, final_dst, kind=publish_kind)
+        except ExportError as exc:
+            _abandon("publish_refused", exc.code)
+            raise
         except OSError as exc:
-            # Roll the intent back to abandoned so recovery is explicit.
-            with contextlib.suppress(Exception):
-                p.mutate(
-                    "export.start.abandon",
-                    q["mutation_token"] + ".rollback",
-                    {"run_id": final_run_id, "reason": "publish_failed"},
-                    lambda: ledger.transition(p, final_run_id, "prepared", "abandoned",
-                                              {"error": str(exc)[:200]}, _now()) or {"abandoned": True},
-                )
-            raise ExportError("PUBLISH_FAILED", str(exc)[:200]) from exc
+            _abandon("publish_failed", str(exc))
+            raise _io_error(exc, "PUBLISH_FAILED") from exc
 
         # Re-verify actual published bytes.
         published_report = verify_export(final_dst)
         if published_report.get("status") != "ok":
-            with contextlib.suppress(Exception):
-                p.mutate(
-                    "export.start.conflict",
-                    q["mutation_token"] + ".conflict",
-                    {"run_id": final_run_id},
-                    lambda: ledger.transition(p, final_run_id, "prepared", "abandoned",
-                                              {"error": "post_publish_conflict"},
-                                              _now()) or {"abandoned": True},
-                )
+            _abandon("post_publish_conflict", "post_publish_conflict")
             raise ExportError("POST_PUBLISH_CONFLICT", report=published_report)
 
         # Commit the ledger.
@@ -1203,11 +1500,10 @@ def start(p: Project, tools: dict, q: dict) -> dict:
             "name": commit_result.get("name", run_folder_name),
             "status": "ok",
         }
-    except Exception:
-        # Preserve staging for diagnosis/recovery; never delete on failure.
+    except BaseException:
+        if not intent_open:
+            _cleanup_staging(staging_root)
         raise
-    else:
-        pass
 
 
 # ---------------------------------------------------------------------------
@@ -1249,7 +1545,7 @@ def _build_plan(expected: dict) -> list[dict]:
 
 
 def _make_staging_root(target: Path) -> Path:
-    base = target / (".foley-staging-" + uuid.uuid4().hex[:12])
+    base = target / (_STAGING_PREFIX + uuid.uuid4().hex[:12])
     base.mkdir()
     return base
 
@@ -1285,13 +1581,15 @@ def _lookup_receipt(p: Project, token: str, args: dict, target: Path,
         params["zip_name"] = args["zip_name"]
     expected_hash = _receipt_hash("export.start", p.id, params)
     if row["method"] != "export.start" or row["payload_hash"] != expected_hash:
-        raise StoreError("RECEIPT_CONFLICT", "Token bereits mit anderem Payload verwendet")
+        raise StoreError("RECEIPT_CONFLICT", tr("Token bereits mit anderem Payload verwendet",
+                                                "Token was already used with different data"))
     try:
         saved = json.loads(row["response_json"])
     except ValueError as exc:
-        raise StoreError("RECEIPT_CORRUPT", "Receipt unlesbar") from exc
+        raise StoreError("RECEIPT_CORRUPT", tr("Receipt unlesbar",
+                                               "Receipt cannot be read")) from exc
     if not isinstance(saved, dict):
-        raise StoreError("RECEIPT_CORRUPT", "Receipt unlesbar")
+        raise StoreError("RECEIPT_CORRUPT", tr("Receipt unlesbar", "Receipt cannot be read"))
     run_id = saved.get("run_id")
     if not isinstance(run_id, str):
         return None
@@ -1339,8 +1637,8 @@ def _materialize_plan(p: Project, tools: dict, plan: list[dict],
             raise ExportError("STAGING_CONFLICT", name=name)
         try:
             verified = _verify_artifact_pair(p, tools, item["artifact_id"])
-        except ValueError as exc:
-            raise ExportError(str(exc) or "VERIFY_FAILED") from exc
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            raise _artifact_error(exc) from exc
         audio_src = Path(verified["audio"])
         sidecar_src = Path(verified["sidecar"])
         _ensure_regular(audio_src)
@@ -1437,7 +1735,7 @@ def _publish_no_replace(staged: Path, final: Path, *, kind: str) -> None:
     else:
         _ensure_regular(staged)
     if os.name == "nt":
-        os.rename(staged, final)
+        _retry_locked(lambda: os.rename(staged, final))
     else:
         if kind == "folder":
             # directory link is not portable; adapt via rename which on POSIX
@@ -1455,8 +1753,10 @@ def _publish_no_replace(staged: Path, final: Path, *, kind: str) -> None:
 def verify_export(path: Path) -> dict:
     """Independent verification of a published folder or single ZIP.
 
-    Returns a JSON-serialisable report. Raises :class:`ExportError` for
-    structural failures that make further checks unsafe (e.g. path missing).
+    Returns a JSON-serialisable report. ``issues`` make it ``invalid``;
+    ``warnings`` list files next to the delivery that are not part of it
+    (``Thumbs.db``, DAW peak files, notes) and do not. Raises
+    :class:`ExportError` when the path is missing.
     """
     if not isinstance(path, Path):
         path = Path(path)
@@ -1468,6 +1768,7 @@ def verify_export(path: Path) -> dict:
         "run_id": None,
         "entries": 0,
         "issues": [],
+        "warnings": [],
     }
     try:
         if path.is_dir():
@@ -1481,6 +1782,11 @@ def verify_export(path: Path) -> dict:
     except ExportError as exc:
         report["status"] = "invalid"
         report["issues"].append({"code": exc.code, "details": exc.details})
+        return report
+    except (mf.ManifestError, OSError) as exc:
+        code = _io_error(exc, "VERIFY_IO_FAILED").code if isinstance(exc, OSError) else exc.code
+        report["status"] = "invalid"
+        report["issues"].append({"code": code})
         return report
     if report["issues"]:
         report["status"] = "invalid"
@@ -1511,11 +1817,11 @@ def _verify_folder(root: Path, report: dict) -> None:
     for path in root.rglob("*"):
         if path.is_file():
             rel = path.relative_to(root).as_posix()
-            mf.member_name(rel)
-            actual.add(rel)
             if rel not in expected:
-                report["issues"].append({"code": "unexpected_member", "name": rel})
+                report.setdefault("warnings", []).append(
+                    {"code": "unexpected_member", "name": rel})
                 continue
+            actual.add(rel)
             meta = expected[rel]
             try:
                 _ensure_regular(path)
@@ -1626,11 +1932,16 @@ def _read_zip_member(archive: zipfile.ZipFile, name: str, limit: int) -> bytes:
 # Recovery helpers (used by verify pipeline)
 # ---------------------------------------------------------------------------
 
+def _staged_zip_name(published_ref: str) -> str:
+    name = published_ref + ".staged.zip"
+    return name if len(name.encode("utf-16-le")) // 2 <= _NAME_LIMIT else "export.staged.zip"
+
+
 def _staged_source(staging_root: Path, kind: str, published_ref: str) -> Path:
     if kind == "folder":
         return staging_root / "build"
     if kind == "zip":
-        return staging_root / (published_ref + ".staged.zip")
+        return staging_root / _staged_zip_name(published_ref)
     raise ExportError("BAD_KIND")
 
 
@@ -1638,11 +1949,11 @@ def _staged_manifest(source: Path, kind: str) -> tuple[bytes, dict]:
     try:
         if kind == "folder":
             if not source.is_dir():
-                raise OSError("staging directory missing")
+                raise OSError(tr("Staging-Ordner fehlt", "The staging folder is missing"))
             raw = (source / mf.MANIFEST_NAME).read_bytes()
         else:
             if not source.is_file():
-                raise OSError("staged zip missing")
+                raise OSError(tr("Staging-ZIP fehlt", "The staged ZIP is missing"))
             with zipfile.ZipFile(source) as archive:
                 raw = _read_zip_member(archive, mf.MANIFEST_NAME, 32 * 1024 * 1024)
         doc = mf.parse(raw)
@@ -1706,7 +2017,7 @@ def _staging_state(target_path: Path, pending: Mapping[str, Any]) -> tuple[Path 
         return None, "missing"
     for root in roots:
         if (not root.is_dir() or root.is_symlink()
-                or not root.name.startswith(".foley-staging-")):
+                or not root.name.startswith(_STAGING_PREFIX)):
             continue
         source = _staged_source(root, kind, published_ref)
         try:
@@ -1819,14 +2130,28 @@ def verify(p: Project, tools: dict, q: dict) -> dict:
         from . import export_managed
         return export_managed.handle(p, tools, "export.verify", q)
     try:
-        return verify_export(Path(raw_path))
+        report = verify_export(Path(raw_path))
     except ExportError as exc:
         return {"status": "invalid", "issues": [{"code": exc.code}]}
+    # Bounded answer; the totals say how much was left out.
+    issues, warnings = report.get("issues", []), report.get("warnings", [])
+    return {**report,
+            "issues": [_short_name(row) for row in issues[:_REPORT_LIMIT]],
+            "warnings": [_short_name(row) for row in warnings[:_REPORT_LIMIT]],
+            "issues_total": len(issues), "warnings_total": len(warnings)}
+
+
+def _short_name(row: dict) -> dict:
+    name = row.get("name")
+    if isinstance(name, str) and len(name) > _NAME_LIMIT:
+        return {**row, "name": "\u2026" + name[-(_NAME_LIMIT - 1):]}
+    return row
 
 
 def _recover_response(target: Path, kind: str, action: str, *,
                       run_id: str | None = None, recovered: bool = False,
-                      entries: int = 0, status: str = "no_changes") -> dict:
+                      entries: int = 0, status: str = "no_changes",
+                      foreign: list[str] | None = None) -> dict:
     """Liefert immer die im RPC-Vertrag erwartete, flache Antwortform."""
     return {
         "run_id": run_id,
@@ -1836,7 +2161,38 @@ def _recover_response(target: Path, kind: str, action: str, *,
         "recovered": recovered,
         "entries": entries,
         "status": status,
+        "foreign": foreign or [],
     }
+
+
+def _rollback_unpublished(p: Project, target: Path, kind: str, run_id: str,
+                          token: str) -> dict:
+    """Close an intent whose final name holds bytes that are not this run's.
+
+    Only the private staging is removed. Whatever sits at the final name stays
+    untouched and is named in ``foreign``.
+    """
+    intent = ledger.load_intent(p, run_id)
+    staging_root, _state = _staging_state(target, intent)
+    if staging_root is not None and staging_root.name.startswith(_STAGING_PREFIX):
+        _cleanup_staging(staging_root)
+        if staging_root.exists():
+            return _recover_response(target, kind, "rollback", run_id=run_id, status="invalid")
+
+    def _close() -> dict:
+        payload = ledger.load_intent(p, run_id)
+        if payload.get("state") not in ("prepared", "preparing"):
+            raise ledger.LedgerError("STALE_RUN")
+        ledger.transition(p, run_id, payload["state"], "abandoned",
+                          {"reason": "recover_rollback_foreign"}, _now())
+        return {"action": "rolled_back", "run_id": run_id}
+
+    p.mutate("export.recover.rollback", token, {"run_id": run_id}, _close)
+    final_ref = intent.get("published_physical_ref")
+    left = [final_ref] if isinstance(final_ref, str) and \
+        os.path.lexists(target / final_ref) else []
+    return _recover_response(target, kind, "rollback", run_id=run_id, recovered=True,
+                             status="ok", foreign=left)
 
 
 def recover(p: Project, tools: dict, q: dict) -> dict:
@@ -1868,6 +2224,8 @@ def recover(p: Project, tools: dict, q: dict) -> dict:
     if action in ("no_ledger", "no_pending"):
         return _recover_response(target, kind, requested_action)
     run_id = outcome.get("run_id")
+    if action in ("conflict", "incomplete_preserve") and requested_action == "rollback":
+        return _rollback_unpublished(p, target, kind, run_id, token)
     if action in ("conflict", "incomplete_preserve"):
         # Nichts ueberschreiben oder loeschen; der Aufrufer sieht den
         # ungueltigen Zustand und kann ihn pruefen.
@@ -1948,7 +2306,7 @@ def recover(p: Project, tools: dict, q: dict) -> dict:
         try:
             _publish_no_replace(source, final_path, kind=kind)
         except OSError as exc:
-            raise ExportError("PUBLISH_FAILED", str(exc)[:200]) from exc
+            raise _io_error(exc, "PUBLISH_FAILED") from exc
         report = verify_export(final_path)
         if report.get("status") != "ok":
             raise ExportError("POST_PUBLISH_CONFLICT", report=report)

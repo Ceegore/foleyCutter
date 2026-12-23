@@ -10,8 +10,16 @@ from pathlib import Path
 from threading import Lock
 
 MAX_SAFE = 2**53 - 1
+# Longest single cut that can be rendered, in seconds. The source track may be
+# far longer. Defined here because both the renderer and the detector need it
+# and this module pulls in no numeric libraries.
+MAX_CLIP_SECONDS = 300
 MAX_LINE = 1024 * 1024
-EXT = {'.wav', '.flac', '.mp4', '.mov', '.mkv', '.webm', '.mp3', '.m4a', '.aac', '.ogg'}
+# Media extensions that are not part of a name. Must cover everything the
+# import accepts (``media.SUPPORTED_EXTENSIONS``); otherwise the extension ends
+# up in clip names (``take_avi_v001.wav``).
+EXT = {'.wav', '.flac', '.mp4', '.mov', '.mkv', '.webm', '.mp3', '.m4a', '.aac', '.ogg',
+       '.opus', '.aif', '.aiff', '.avi', '.m4v', '.mts', '.m2ts'}
 _TOOL_CACHE_MAX = 16
 _TOOL_CACHE = OrderedDict()
 _TOOL_CACHE_LOCK = Lock()
@@ -143,6 +151,39 @@ def tool_sha256(path):
     return digest
 
 
+_STABLE_CACHE_MAX = 64
+_STABLE_CACHE = OrderedDict()
+_STABLE_CACHE_LOCK = Lock()
+
+
+def stable_sha256(path):
+    """SHA-256 of an engine-owned, write-once file, cached by file identity.
+
+    Decoded tracks are hundreds of megabytes and are read for every cut made
+    from them. Re-hashing an unchanged file each time made a batch over one
+    long take spend most of its time hashing. Identity is the resolved path
+    plus device, inode, size, mtime, ctime and birth time; a file that changes
+    while it is being hashed is never cached.
+    """
+    p = Path(path).resolve()
+    key = str(p)
+    before = _tool_identity(p.stat())
+    with _STABLE_CACHE_LOCK:
+        hit = _STABLE_CACHE.get(key)
+        if hit is not None and hit[0] == before:
+            _STABLE_CACHE.move_to_end(key)
+            return hit[1]
+    digest = sha256_file(p)
+    if _tool_identity(p.stat()) != before:
+        return digest
+    with _STABLE_CACHE_LOCK:
+        _STABLE_CACHE[key] = (before, digest)
+        _STABLE_CACHE.move_to_end(key)
+        while len(_STABLE_CACHE) > _STABLE_CACHE_MAX:
+            _STABLE_CACHE.popitem(last=False)
+    return digest
+
+
 def normalize_token(raw, *, strip_extension=True):
     if not isinstance(raw, str) or len(raw) > 4096:
         raise ValueError('BAD_NAME')
@@ -163,6 +204,48 @@ def normalize_token(raw, *, strip_extension=True):
     if not value or RESERVED.match(value):
         raise ValueError('UNSAFE_NORMALIZED_NAME')
     return value
+
+
+def safe_token(raw, fallback=None, *, strip_extension=True):
+    """Tolerant counterpart of ``normalize_token`` for names we did not choose.
+
+    ``normalize_token`` rejects anything unsafe, which is right for a name the
+    user types as an output name. A source file already on disk, or a label in
+    a request list, is a different matter: ``take..2.wav``, ``Tür: zu?`` and
+    ``ドア.wav`` are perfectly good input and must not make a cut, a listing or
+    a whole import fail. Unsafe characters are replaced instead; ``fallback`` is
+    returned when nothing usable is left (a name with no Latin letters or
+    digits at all, such as a purely CJK file name), so the caller can name the
+    clip after something meaningful of its own. Never raises.
+    """
+    try:
+        return normalize_token(raw, strip_extension=strip_extension)
+    except (ValueError, TypeError):
+        pass
+    if not isinstance(raw, str):
+        return fallback
+    value = unicodedata.normalize('NFKC', raw[:4096])
+    value = ''.join(' ' if unicodedata.category(c).startswith('C') else c for c in value)
+    value = re.sub(r'[/\\:<>"|?*]+', '_', value).strip(' .')
+    if strip_extension:
+        dot = value.rfind('.')
+        if dot > 0 and value[dot:].lower() in EXT:
+            value = value[:dot]
+    value = re.sub(r'\.+', '_', value).strip(' ._')
+    if not value:
+        return fallback
+    try:
+        return normalize_token(value, strip_extension=False)
+    except ValueError:
+        pass
+    if RESERVED.match(value):
+        # A Windows device name (CON, NUL, COM1 ...) is fine once it is no
+        # longer the whole stem.
+        try:
+            return normalize_token('x_' + value, strip_extension=False)
+        except ValueError:
+            pass
+    return fallback
 
 
 def parse_filename_hint(text):

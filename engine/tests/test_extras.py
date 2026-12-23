@@ -278,7 +278,8 @@ class SeparatorTests(unittest.TestCase):
                         "input_track_id": str(uuid.uuid4()),
                         "mutation_token": "s1",
                     })
-                self.assertEqual(str(ctx.exception), "SEPARATOR_MODEL_NOT_AVAILABLE")
+                self.assertEqual(ctx.exception.code, "SEPARATOR_MODEL_NOT_AVAILABLE")
+                self.assertIn("Quellentrennung", str(ctx.exception))
                 with self.assertRaises(ValueError):
                     extras.handle(p, {}, "separator.cancel",
                                   {"job_id": "j1", "mutation_token": "s2"})
@@ -336,7 +337,10 @@ class LoopMathTests(unittest.TestCase):
         w = np.linspace(0.0, 1.0, 100).reshape(-1, 1)
         blend = (1 - w) * x[900:1000] + w * x[:100]
         np.testing.assert_allclose(y[:800], head)
-        np.testing.assert_allclose(y[800:], blend)
+        # Leistungskompensiert: bei unkorreliertem Material faellt der Pegel
+        # an der Naht sonst um bis zu 3 dB.
+        gain = np.sqrt((1 - w) ** 2 + w ** 2 + 2 * w * (1 - w) * meta["correlation"])
+        np.testing.assert_allclose(y[800:], blend / gain)
 
     def test_L_one_rejected(self) -> None:
         x = np.zeros((1000, 1))

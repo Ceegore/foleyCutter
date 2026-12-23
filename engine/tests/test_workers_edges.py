@@ -191,14 +191,22 @@ def test_worker_state_and_bootstrap(monkeypatch, tmp_path):
     assert workers._WORKER_STATE["idle_timeout"] == 2.5
 
 
-def test_load_signal_validation(tmp_path, monkeypatch):
+def test_load_signal_validation(tmp_path):
+    import wave
+    import numpy as np
+
     audio = tmp_path / "audio.wav"
     sidecar = tmp_path / "audio.wav.provenance.json"
-    sha = hashlib.sha256(b"audio-bytes").hexdigest()
     with pytest.raises(ValueError, match="ARTIFACT_MISSING"):
-        workers._load_signal(audio, sidecar, "ff", "fp", sha, 10, 48000, 1)
+        workers._load_signal(audio, sidecar, "ff", "fp", "0" * 64, 10, 48000, 1)
 
-    audio.write_bytes(b"audio-bytes")
+    samples = (np.arange(10, dtype="<i2") * 1000).reshape(-1, 1)
+    with wave.open(str(audio), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(48000)
+        w.writeframes(samples.tobytes())
+    sha = hashlib.sha256(audio.read_bytes()).hexdigest()
     with pytest.raises(ValueError, match="ARTIFACT_MISSING"):
         workers._load_signal(audio, sidecar, "ff", "fp", sha, 10, 48000, 1)
 
@@ -206,23 +214,23 @@ def test_load_signal_validation(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="HASH_MISMATCH"):
         workers._load_signal(audio, sidecar, "ff", "fp", "0" * 64, 10, 48000, 1)
 
-    info = {"frames": 10, "sample_rate": 48000, "channels": 1}
-    x = object()
-    monkeypatch.setattr(lib_media, "inspect_pcm",
-                        lambda *_a: (dict(info), x))
-    assert workers._load_signal(audio, sidecar, "ff", "fp", sha, 10, 48000, 1) == (x, 48000)
+    # The track is read directly (no FFmpeg, no second full-size copy).
+    # ... as a lazy view: the analysis streams it block by block.
+    x, rate = workers._load_signal(audio, sidecar, "ff", "fp", sha, 10, 48000, 1)
+    assert rate == 48000 and tuple(x.shape) == (10, 1)
+    np.testing.assert_allclose(np.asarray(x)[:, 0], samples[:, 0] / 32768.0)
 
-    info["frames"] = 9
     with pytest.raises(ValueError, match="HASH_MISMATCH"):
-        workers._load_signal(audio, sidecar, "ff", "fp", sha, 10, 48000, 1)
-
-    info.update(frames=10, sample_rate=44100)
+        workers._load_signal(audio, sidecar, "ff", "fp", sha, 9, 48000, 1)
     with pytest.raises(ValueError, match="FORMAT_MISMATCH"):
-        workers._load_signal(audio, sidecar, "ff", "fp", sha, 10, 48000, 1)
-
-    info.update(sample_rate=48000, channels=2)
+        workers._load_signal(audio, sidecar, "ff", "fp", sha, 10, 44100, 1)
     with pytest.raises(ValueError, match="FORMAT_MISMATCH"):
-        workers._load_signal(audio, sidecar, "ff", "fp", sha, 10, 48000, 1)
+        workers._load_signal(audio, sidecar, "ff", "fp", sha, 10, 48000, 2)
+
+    audio.write_bytes(b"not a wav file at all")
+    junk = hashlib.sha256(audio.read_bytes()).hexdigest()
+    with pytest.raises(ValueError, match="FORMAT_MISMATCH"):
+        workers._load_signal(audio, sidecar, "ff", "fp", junk, 10, 48000, 1)
 
 
 def test_summarize_events_filters_and_limits():

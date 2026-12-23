@@ -94,7 +94,7 @@ def test_render_materialize_staging_conflict(monkeypatch, tmp_path):
              "sidecar_path": tmp_path / "a.wav.provenance.json",
              "frame_count": 10}
     monkeypatch.setattr(rendering.render_media, "materialize",
-                        lambda *a: (_ for _ in ()).throw(FileExistsError()))
+                        lambda *a, **k: (_ for _ in ()).throw(FileExistsError()))
     with pytest.raises(ValueError, match="RENDER_STAGING_CONFLICT"):
         rendering.materialize_render(
             p, {"ffmpeg": "ff", "ffprobe": "fp"}, track=track,

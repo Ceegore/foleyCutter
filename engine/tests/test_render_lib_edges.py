@@ -49,9 +49,16 @@ def test_recipe_apply_errors_and_review_flags():
             render_recipe.apply(audio, rate, 0, 10, _recipe())
     with pytest.raises(ValueError, match="REFERENCE_TRACK_LIMIT"):
         render_recipe.apply(np.ones((10, 3)), 48000, 0, 10, _recipe())
-    long_audio = np.ones((48000 * 30 + 1, 1))
-    with pytest.raises(ValueError, match="REFERENCE_TRACK_LIMIT"):
-        render_recipe.apply(long_audio, 48000, 0, 10, _recipe())
+    # A long source is fine; only the cut has a limit.
+    limit = render_recipe.MAX_CLIP_SECONDS
+    long_audio = np.full((8000 * (limit + 2), 1), 0.25)
+    q_long, _ = render_recipe.apply(long_audio, 8000, 8000 * limit, 8000 * limit + 10,
+                                    _recipe(rate="native"))
+    assert q_long.shape == (10, 1)
+    with pytest.raises(ValueError, match="CLIP_TOO_LONG"):
+        render_recipe.apply(long_audio, 8000, 0, 8000 * limit + 1, _recipe(rate="native"))
+    with pytest.raises(ValueError, match="INVALID_SIGNAL"):
+        render_recipe.apply(np.ones(10), 48000, 0, 10, _recipe())
     with pytest.raises(ValueError, match="LOOP_TOO_SHORT"):
         render_recipe.apply(np.ones((1, 1)), 48000, 0, 1,
                             _recipe(mode="loop"))
