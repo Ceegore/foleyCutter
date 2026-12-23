@@ -1,6 +1,6 @@
 # Licenses and third-party inventory
 
-## License of this project (as of 2026-12-22)
+## License of this project (as of 2026-12-23)
 
 The source code in this repository is released under the **MIT License** (`LICENSE` in the
 root folder).
@@ -9,21 +9,85 @@ This rests on a technical review, not on legal advice:
 
 - **Own code.** The engine, the desktop app, the scripts and the tests were written for this
   project. The repository contains no third-party source code, no font, no icon set and no
-  audio material; the test recordings are generated at run time.
+  audio material; the test recordings are generated at run time. The app icon is generated
+  from the app's own logo (`scripts/installer/make_icon.py`).
 - **Dependencies.** The repository contains no libraries, only the lists of pinned versions
   (`package-lock.json`, `locks/`). Every package named there declares a permissive license
   (MIT, BSD, ISC, Apache-2.0, PSF-2.0, BlueOak-1.0.0). The one exception is `caniuse-lite`
   (CC-BY-4.0), a build-time data package that does not end up in the app. These are the
   authors' own declarations and have not been checked one by one.
-- **FFmpeg and FFprobe.** They are not part of the repository and are run as separate programs
-  through their command line. The build registered on the development machine is a GPLv3
-  build (`--enable-gpl --enable-version3`). Nothing follows from that for the source code
-  here. **Anyone who distributes a package that contains FFmpeg has to meet the GPL for that
-  part** (license text, offer of the source code) or use an LGPL build. The app itself only
-  writes PCM and FLAC.
-- **Packages.** An installation package with Electron, Python, NumPy/SciPy and FFmpeg carries
-  the notice and redistribution duties of all of them. That collection has not been put
-  together; the rest of this document (in German) describes how far it has got.
+- **License texts kept in the repository.** `scripts/installer/python-bundled-licenses.txt`
+  and `scripts/installer/additional-notices.txt` are copies of other projects' license texts,
+  each with its source, so that the installer can carry them (see below). They are not code.
+
+## The installer (from 0.1.1)
+
+`Foley-Sound-Studio-Setup-<version>.exe` passes on other people's software together with the
+app. What is inside, and under which license:
+
+| Component | License |
+|---|---|
+| Foley Sound Studio (app and engine) | MIT |
+| Electron 43 | MIT |
+| Chromium, Node.js, V8 and the libraries inside Electron | various, listed in `LICENSES.chromium.html` |
+| Python 3.12 runtime | PSF-2.0; with OpenSSL (Apache-2.0), SQLite (public domain), libffi, expat, zlib, libmpdec and others |
+| NumPy, SciPy | BSD-3-Clause, with the bundled libraries listed below |
+| jsonschema, jsonschema-specifications, referencing, attrs, rpds-py | MIT |
+| typing_extensions | PSF-2.0 |
+| npm packages used by the main process (ajv, unified, remark and their dependencies) | MIT, one BSD-3-Clause |
+| React, React DOM, scheduler (compiled into the user interface) | MIT |
+
+The exact list with versions is printed by the build and written to `build-info.json`.
+
+**Parts that are not purely permissive.** They are all inside libraries that are shipped
+unchanged as separate, replaceable files, which is what their licenses ask for:
+
+- `ffmpeg.dll` in the Electron folder is Chromium's own build of the FFmpeg libraries, under
+  the LGPL v2.1 or later. Every Electron application ships it. It is used by the browser part
+  for playback, not by the engine.
+- The OpenBLAS DLLs inside NumPy and SciPy contain the GCC runtime library (GPL-3.0 with the
+  GCC Runtime Library Exception, which allows exactly this use), and NumPy's states
+  libquadmath (LGPL-2.1 or later) as statically linked into its OpenBLAS DLL.
+- `LICENSES.chromium.html` also lists LGPL and MPL components of Chromium (for example WebKit
+  and hunspell). Which of them are in the Windows build has not been checked one by one.
+
+None of these changes the license of the app's own code: they are other people's libraries in
+their own files, loaded at run time.
+
+**Where the texts are.** The installed app has a `licenses` folder:
+
+- `README.txt`: what is in the package.
+- `Foley-Sound-Studio-LICENSE.txt`, `Python-LICENSE.txt`, `Python-bundled-LICENSES.txt`.
+- `THIRD-PARTY-NOTICES.txt`: generated at build time from what is actually in the package;
+  for every Python and npm package its name, version, declared license and the full text of
+  its license files. The build fails if a package has no license text.
+- `ADDITIONAL-NOTICES.txt`: license texts of code that is compiled into SciPy and rpds-py but
+  that their own packages do not carry (SuperLU, HiGHS, Boost.Math and others; the Rust
+  libraries inside rpds-py). Each text was fetched from the project's own repository at the
+  matching version, and the entry names the address.
+- Electron's `LICENSE` and `LICENSES.chromium.html` stay in the program folder, where
+  Electron puts them.
+
+**What is not included: the FFmpeg programs.** `ffmpeg.exe` and `ffprobe.exe` are not in the
+installer. The builds in common use are GPL builds (`--enable-gpl --enable-version3`).
+Passing one on would mean meeting the GPL for it: the license text and the complete
+corresponding source, including the sources of every library compiled in. This project does
+not take that on. The app uses the FFmpeg the user installed, as a separate program through
+its command line, and only reads with it; the app itself writes PCM and FLAC.
+
+**Known gaps.**
+
+- The notices were assembled by scripts and read through, not reviewed by a lawyer.
+- Codec patents (for example H.264, HEVC, AAC) are a separate matter from copyright licenses
+  and have not been looked at. The app does not ship decoders of its own for them, but
+  Chromium's `ffmpeg.dll` and the user's FFmpeg contain some.
+- SciPy contains further vendored code whose notice exists only inside source files; it has
+  not been searched file by file.
+- NSIS, which builds the setup, is under the zlib/libpng license; its LZMA part is under the
+  CPL-1.0 with an exception for the installers it produces.
+
+The rest of this document (in German) is the inventory from the private development phase.
+It describes a package that contained FFmpeg and was never passed on.
 
 ## Inventar (P0b/P11a – Kandidat, nicht freigegeben)
 

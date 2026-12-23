@@ -17,6 +17,38 @@ The window has three columns: **Import** and the **Sources** on the left, the ed
 waveform in the middle, the **Clips** on the right. At the top are **Requests**, **Batch**,
 **Loop** and **Close project**, at the bottom the counter bar with **Export**.
 
+## Install and first start
+
+Download `Foley-Sound-Studio-Setup-<version>.exe` from the
+[releases page](https://github.com/Ceegore/foleyCutter/releases/latest) and run it. It installs
+for your user account only, without administrator rights, by default into
+`%LOCALAPPDATA%\Programs\Foley Sound Studio`, and adds **Foley Sound Studio** to the Start menu.
+The setup is not code-signed, so Windows may show "Windows protected your PC": click
+**More info**, then **Run anyway**.
+
+**FFmpeg.** The app reads video and audio files with FFmpeg, a separate free program that is
+not part of the installer. If you do not have it yet, install it, for example in a terminal
+with `winget install Gyan.FFmpeg`, or download a Windows build from ffmpeg.org and unpack it.
+
+At the first start the app looks for `ffmpeg.exe` and `ffprobe.exe`: in a folder named `ffmpeg`
+next to the app, in the folders on `PATH`, in the winget, Scoop and Chocolatey folders and in
+`C:\ffmpeg`. If it finds them it starts without asking. Otherwise it shows **FFmpeg is needed**:
+
+- **Choose folder…**: pick the folder that contains both programs (usually the `bin` folder of
+  the FFmpeg you unpacked).
+- **Search again**: repeat the search after you have installed FFmpeg.
+- **Quit**: close the app.
+
+The app remembers which FFmpeg it uses, because every clip records which FFmpeg read it. If
+those files change later, for example after an update, the app says **FFmpeg has changed** and
+asks whether to use the files that are there now. To switch to a different FFmpeg, close the
+app, delete `tools.json` in `%APPDATA%\foley-sound-studio` and start the app again.
+
+To remove the app, use **Installed apps** in the Windows settings or
+`Uninstall Foley Sound Studio.exe` in the install folder. Your settings and projects are kept.
+
+Developers can also run the app from the source code; see `BUILD.md`.
+
 ## 1. Prepare a project
 
 Start the app. The start screen gives you these options.

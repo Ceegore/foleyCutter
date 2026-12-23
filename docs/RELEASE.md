@@ -1,59 +1,75 @@
-# Release-Status – Foley Sound Studio
+# Releases
 
-**Kein Release.** Kein Gate bestanden, keine Karte done, keine Freigabe. Stand 2026-12-16, Laufzeit-Commit `6309dade2a0d28b9af1ea4a1ea75af8c08c5a83a`, Windows 11 Pro x64 Build 26200, Einzelmaschine, keine frische VM.
-**P0a in_progress**; alle übrigen Karten sind durch das P0a-Gate blocked. Implementierter Code ist kein Kartenabschluss.
+Releases are published at <https://github.com/Ceegore/foleyCutter/releases>. Each one consists of
+the tagged source code and, from 0.1.1 on, a Windows installer built from exactly that source.
 
-## Gate-Matrix (nicht bestanden)
-| Gate | Erforderlich | Status |
-|---|---|---|
-| G0 | integrierte tatsächliche Windows-Wiedergabe, Decode, Export | integrierte Kette gelaufen, Audio-Timeline nur technisch, kein Hörtest, formale P0/P1-Abnahme offen |
-| G1 | Recovery, Hash, Delta, ZIP, Provenance | unvollständig; Folder/ZIP-Staging-Recovery, Autoritätsverfall-Guard, UI-Einstieg, Managed-Rollback, Managed-Finish, Teil-Publish-Fälle und Fremdmanifest-Abwehr sind belegt, die vollständige Crash-Matrix steht aus |
-| G2 | realer Holdout, Zertifikat | optional, vom Nutzer zurückgestellt |
-| G3 | mathematische und reale Hörprüfung | realer Hörtest fehlt, vom Nutzer zurückgestellt |
-| G4 | freigegebenes Modell mit Lizenz | optional, vom Nutzer zurückgestellt, kein Modell geprüft |
-| G5 | Paket, Security, Windows, Lizenzen, Performance, Regression | braucht G0, G1, G3 plus Performance- und Lizenznachweise |
+The earlier content of this file (a gate matrix from the private development phase, in German)
+described a state before the first public release; it is in the Git history.
 
-## Fortschritt
-- **4 bestandene Kriterien:** T01 (101 identische Kopien, verschachtelter Ordner, Reimport), T13 und T58 (synthetisch, Frame-Ebene), T51 (installiertes SQLite 3.53.1, offizielle Source-ID bestätigt) ([target-6309dad.txt](evidence/target-6309dad.txt), [studio-6309dad-verify.json](evidence/studio-6309dad-verify.json), [wal-6309dad.txt](evidence/wal-6309dad.txt)).
-- **Doctor-Ablehnungen:** SQLite 3.49.1 ([reject-6309dad-verify.json](evidence/reject-6309dad-verify.json)); Runtime lehnt 3.51.1 und 3.51.2 in beiden Pfaden ab ([wal-6309dad.txt](evidence/wal-6309dad.txt)).
-- **5 blocked:** T19, T46, T47, T49, T74. **97 not_run** ohne vollständigen Nachweis ([acceptance.json](acceptance.json)).
-- **Fehlerkorrekturen:** B01–B80 am Quellstand behoben; Details im [Projektstand](../../PROJEKTSTAND.md). Neu in dieser Runde: B80, Managed-Finish erkennt fremde sichtbare Ziel-Manifeste und überschreibt sie nicht. B70–B79 bleiben gültig.
-- **Teil-Publish:** Zwei neue Tests für Finish und Rollback nach halb veröffentlichtem geänderten Paar bestehen.
-- **Recovery-Einstieg:** UI-Probe ohne akzeptierte Varianten aus der Vorrunde bleibt gültig; `export.status` auf Engine-/Vertragsebene getestet.
-- **Desktop:** 32/32 Node-Tests, Typprüfung und Build grün ([desktop-6309dad.txt](evidence/desktop-6309dad.txt)).
-- **Python gesamt:** 264 gesammelt, 260 bestanden, 4 übersprungen ([full-6309dad.txt](evidence/full-6309dad.txt)).
-- **Quell- und Skalen-E2E:** technisch bestanden; der Produkt-E2E umfasst 35 Schritte; 500er-UI-Lauf p50 221 ms/p95 350 ms ([e2e-source-6309dad.txt](evidence/e2e-source-6309dad.txt), [scale500-6309dad.txt](evidence/scale500-6309dad.txt)).
-- **UI-Zusatzproben:** 201er-Review-/Requests-Probe in dieser Runde ([ui-review-requests-6309dad.json](evidence/ui-review-requests-6309dad.json)).
+## What a release contains
 
-## Nachweise (Entwicklung, kein Release)
-- Ziel-Suite Exit 0, 28 passed ([target-6309dad.txt](evidence/target-6309dad.txt)); vollständige Suite nur in [QA.md](QA.md), nicht als Releasebeleg.
-- Paket `out/Studio-Windows-x64-20261216-214157`: Manifest-SHA256 `8466b4ad7018594718d99de008e324f3c63f71c28e168974c35c82b93a01972e`, 5480 Dateien inkl. Manifest und Installer, 1169151799 Bytes, 5 Tool-Hashes geprüft ([package-6309dad.txt](evidence/package-6309dad.txt)).
-- Neue private Testinstallation `../Studio-Test-20261216-214157` ([install-6309dad.txt](evidence/install-6309dad.txt)); die r2-Installation `../Foley Sound Studio` und die früheren Entwicklungsbuilds bleiben unverändert.
-- Verifikation des installierten Exports Exit 0, `status ok` ([verify-6309dad.txt](evidence/verify-6309dad.txt)); Doctor Exit 0, `approved false`; Negativfall Exit 2.
-- Installierter E2E Exit 0, 1 Test, 35 Schritte ([installed-6309dad.txt](evidence/installed-6309dad.txt)). Kein Hörtest.
-- Installierter 201-Varianten-Export Exit 0, Vorschau 141,94 s, Export 175,45 s, 201 WAVs rekursiv ([Bericht](evidence/ui-export201-installed-6309dad.json)). Beide RPC-Aufrufe liegen unter der 15-Minuten-Grenze; es bleibt ein synchroner Aufruf ohne Fortschrittskanal.
-- Benchmark: keine vollständige 100/500-Gesamtmessung; nur der UI-Skalenlauf und frühere kleine synthetische Messungen.
-- Release-Check des Kits: Exit 2 erwartet, 109 offene Nachweise (99 Tests und 10 zusätzliche Prüfungen), zurückgestellt T19, T46, T47 ([release-check-6309dad.json](evidence/release-check-6309dad.json)).
+| Part | Content |
+|---|---|
+| Source code (tag `vX.Y.Z`) | Everything in this repository, MIT |
+| `Foley-Sound-Studio-Setup-X.Y.Z.exe` | Installer for Windows 10/11 x64, per user, no administrator rights |
+| `Foley-Sound-Studio-Setup-X.Y.Z.exe.sha256` | SHA-256 of the installer |
 
-## Offene Lücken
-1. P0a offen: Lizenzinventar und Paketentscheidung `approved false` ([inventory-6309dad.txt](evidence/inventory-6309dad.txt)), Abschluss in [decisions.md](decisions.md).
-2. Formale P0/P1-Abnahme für G0 fehlt; G1 und G3 offen.
-3. Vom Nutzer zurückgestellt: Hörtest, G2-Korpus, G4-Modell.
-4. 97 not_run, 5 blocked; keine Clean-Windows- und Offline-Prüfung.
-5. Die Dokumentations- und Evidenzdateien nach dem Laufzeit-Commit sind nicht erneut in das Paket gebaut; das Paket selbst ist über Commit und Manifest-Hash identifiziert.
-6. T51 ist Versions- und Source-ID-Abgleich, kein vollständiges Security-Review.
-7. Lange Importe und Exporte laufen weiterhin synchron; die Desktop-Grenze liegt seit B28 bei 15 Minuten pro Aufruf und ist kein Job-/Fortschrittsmodell.
-8. Die Dialog-Sperre und Escape-Schließen blockieren globale Kürzel, ersetzen aber keine vollständige Fokusfalle; die Wiedergabestopp-Regel deckt Quellen-/Variantenwechsel, Ablehnen und Revisionen ab, keine darüber hinausgehenden Router-/Fokusfälle.
-9. Ein paralleler E2E-Lauf zur vollen Python-Suite blieb in einer Vorrunde an einer Warnungs-Checkbox im Vorschlagsdialog hängen; die isolierten Läufe bestanden. Ursache nicht als Produktfehler bestätigt.
-10. Der Pending-Einstieg ist im UI für Ordner/ZIP belegt; der Managed-Einstieg bei 0 akzeptierten Varianten ist auf Engine-/Vertragsebene getestet, aber nicht per UI-Probe.
-11. Freiwilliger Abbruch eines gültigen Stagings bei weiterhin gültiger Freigabe ist für Ordner/ZIP nur über den Engine-Aufruf `export.recover` mit `action=rollback` möglich; nach `AUTHORIZATION_STALE` bietet die UI **Unterbrochenen Export verwerfen** an.
+The installer contains the app, Electron, a Python runtime and the Python libraries the engine
+needs. **It does not contain FFmpeg.** The app uses the FFmpeg that is installed on the
+computer and asks for its folder when it finds none; see the manual. Why: the FFmpeg builds in
+common use are GPL builds, and passing one on would bring duties (license text, offer of the
+complete source) that this project does not take on. [`LICENSES.md`](LICENSES.md) has the
+details and the list of what is inside the installer.
 
-## Bedienung und Tests
-Siehe [Anleitung](USER_GUIDE.md) und [Prüfbericht](QA.md).
+The installer is **not code-signed**. Windows SmartScreen therefore warns on the first start of
+the setup ("Windows protected your PC" → "More info" → "Run anyway"). The SHA-256 file lets
+you check that the download is the file that was built.
 
-## Gründe für ausbleibende Freigabe
-1. P0a-Gate offen.
-2. G0 nur technisch belegt, kein realer Hörtest.
-3. G1-Recovery-Nachweis unvollständig.
-4. Fehlende Performance- und Lizenznachweise für G5.
-5. Keine Clean-Windows- und Offline-Prüfung.
+## How a release is made
+
+All steps run locally on Windows; nothing is built on a server.
+
+1. Set the version in `package.json`, `package-lock.json` and `engine/pyproject.toml`.
+2. Run the tests ([`STATUS.md`](STATUS.md) lists the results of the last run):
+
+   ```pwsh
+   npm run test:python
+   npm run renderer:typecheck
+   npm run renderer:build
+   npm run test:node
+   node --test apps/desktop/tests/journey.e2e.mjs
+   node --test apps/desktop/tests/product.e2e.mjs
+   node --test apps/desktop/tests/blackspots.e2e.mjs
+   node --test apps/desktop/tests/boot.e2e.mjs
+   node --test apps/desktop/tests/language.e2e.mjs
+   ```
+
+3. Build the installer (needs NSIS 3 and rcedit, see [`BUILD.md`](BUILD.md)):
+
+   ```pwsh
+   .venv/Scripts/python -B scripts/build_exe.py
+   ```
+
+   The result is `out/release/Foley-Sound-Studio-Setup-X.Y.Z.exe` with its `.sha256` and a
+   `build-info.json`.
+4. Install it into a test folder and run the app tests against the installed program:
+
+   ```pwsh
+   & "out/release/Foley-Sound-Studio-Setup-X.Y.Z.exe" /S /D=D:\some\empty\folder
+   $env:FOLEY_E2E_EXE = "D:\some\empty\folder\Foley Sound Studio.exe"
+   node --test apps/desktop/tests/installed.e2e.mjs
+   node --test apps/desktop/tests/journey.e2e.mjs
+   Remove-Item Env:FOLEY_E2E_EXE
+   & "D:\some\empty\folder\Uninstall Foley Sound Studio.exe" /S
+   ```
+
+5. Commit, tag `vX.Y.Z`, push, and create the GitHub release with the installer and its
+   `.sha256` attached.
+
+## What is not checked
+
+- No listening test on real foley material and no test of what comes out of the loudspeaker.
+- The installer has been installed and tested on one Windows 11 machine, not on a clean
+  Windows and not on Windows 10.
+- No code signing, no automatic update. A new version is installed over the old one with the
+  new setup; settings and projects are kept.

@@ -18,6 +18,42 @@ Das Fenster hat drei Spalten: links **Import** und die **Quellen**, in der Mitte
 der Wellenform, rechts die **Varianten**. Oben liegen **Aufträge**, **Stapel**, **Loop** und
 **Projekt schließen**, unten die Zählerleiste mit **Export**.
 
+## Installieren und erster Start
+
+Lade `Foley-Sound-Studio-Setup-<Version>.exe` von der
+[Release-Seite](https://github.com/Ceegore/foleyCutter/releases/latest) und starte sie. Das
+Setup installiert nur für dein Benutzerkonto, ohne Administratorrechte, in der Voreinstellung
+nach `%LOCALAPPDATA%\Programs\Foley Sound Studio`, und trägt **Foley Sound Studio** ins
+Startmenü ein. Das Setup ist nicht signiert; Windows zeigt deshalb unter Umständen „Der
+Computer wurde durch Windows geschützt“: **Weitere Informationen**, dann **Trotzdem ausführen**.
+
+**FFmpeg.** Die Anwendung liest Video- und Audiodateien mit FFmpeg, einem eigenen, freien
+Programm, das nicht im Setup enthalten ist. Wenn du es noch nicht hast, installiere es, zum
+Beispiel in einem Terminal mit `winget install Gyan.FFmpeg`, oder lade einen Windows-Build von
+ffmpeg.org und entpacke ihn.
+
+Beim ersten Start sucht die Anwendung `ffmpeg.exe` und `ffprobe.exe`: in einem Ordner `ffmpeg`
+neben der Anwendung, in den Ordnern aus `PATH`, in den Ordnern von winget, Scoop und Chocolatey
+und in `C:\ffmpeg`. Findet sie beide, startet sie ohne Rückfrage. Sonst erscheint **FFmpeg wird
+benötigt**:
+
+- **Ordner wählen …**: den Ordner angeben, in dem beide Programme liegen (meist der Ordner `bin`
+  des entpackten FFmpeg).
+- **Erneut suchen**: die Suche wiederholen, nachdem du FFmpeg installiert hast.
+- **Beenden**: die Anwendung schließen.
+
+Die Anwendung merkt sich, welches FFmpeg sie benutzt, weil jeder Clip festhält, mit welchem
+FFmpeg er gelesen wurde. Ändern sich diese Dateien später, etwa durch ein Update, meldet sie
+**FFmpeg hat sich geändert** und fragt, ob die jetzt vorhandenen Dateien verwendet werden
+sollen. Um ein anderes FFmpeg zu verwenden: Anwendung schließen, `tools.json` in
+`%APPDATA%\foley-sound-studio` löschen und neu starten.
+
+Zum Entfernen **Installierte Apps** in den Windows-Einstellungen benutzen oder
+`Uninstall Foley Sound Studio.exe` im Installationsordner. Einstellungen und Projekte bleiben
+erhalten.
+
+Entwickler können die Anwendung auch aus dem Quelltext starten; siehe `BUILD.md`.
+
 ## 1. Projekt vorbereiten
 
 Starte die Anwendung. Auf dem Startbildschirm hast du folgende Möglichkeiten.

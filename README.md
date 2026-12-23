@@ -9,22 +9,29 @@ The app is available in English and German.
 
 ![Reviewing detected clips](docs/screenshots/03-review.png)
 
+## Install
+
+1. Download `Foley-Sound-Studio-Setup-<version>.exe` from the
+   [latest release](https://github.com/Ceegore/foleyCutter/releases/latest) and run it
+   (Windows 10/11, 64-bit). It installs for your user account only and needs no administrator
+   rights. The setup is not code-signed, so Windows may show "Windows protected your PC":
+   click **More info**, then **Run anyway**.
+2. Make sure FFmpeg is on the computer. The app reads video and audio files with FFmpeg, and
+   the programs `ffmpeg.exe` and `ffprobe.exe` are **not part of the installer**. If you do
+   not have them yet:
+
+   ```powershell
+   winget install Gyan.FFmpeg
+   ```
+
+   or download a Windows build from [ffmpeg.org](https://ffmpeg.org/download.html) and unpack it.
+3. Start **Foley Sound Studio** from the Start menu. The app finds FFmpeg by itself; if it
+   does not, it asks for the folder that contains the two programs.
+
+Developers can run the app from the source code instead; [`docs/BUILD.md`](docs/BUILD.md) has
+the tools and steps.
+
 ## Quick guide
-
-**Set up once (Windows 10/11).** There is no installer; the tool runs from this repository.
-You need Python 3.12, Node 22, PowerShell 7, the `uv` installer, the Electron 43.2.0 archive
-for Windows and your own `ffmpeg.exe` and `ffprobe.exe` (not included).
-[`docs/BUILD.md`](docs/BUILD.md) has the exact versions and steps: one script creates the
-Python environment and installs the pinned packages, a second one registers your tools. This
-setup has only been run on the developer's machine so far. Then:
-
-```powershell
-npm run tools:verify
-npm run renderer:build
-npm start
-```
-
-**Use it.**
 
 1. **Create a project.** Click **Create new project** and choose an empty folder. Everything
    stays in that folder.
@@ -112,24 +119,30 @@ listening has not been done yet.
 - The detection is a suggestion, not a quality measurement. Nothing is accepted automatically.
 - A source can be up to 60 minutes long, a single clip up to 5 minutes.
 - There is no AI source separation.
-- This is a source release without an installer. It is tested on Windows only.
+- Windows only. The installer is not code-signed and there is no automatic update; it has
+  been installed and tested on one Windows 11 machine.
+- FFmpeg is not included and has to be installed separately.
 
 ## License
 
 The source code in this repository is released under the MIT License, see [`LICENSE`](LICENSE).
 
-That covers the code here and nothing else. Libraries and runtimes (Electron, React, NumPy,
-SciPy and others) are downloaded during setup and keep their own licenses; the inventory is in
-`third_party/`. FFmpeg and FFprobe are separate programs that the app runs as separate
-processes; depending on the build they are licensed under the LGPL or the GPL. Anyone who
-distributes a package that contains them has to meet those licenses. More in
+That covers the code here and nothing else. The installer additionally contains Electron
+(with Chromium), a Python runtime, NumPy, SciPy and other libraries. They keep their own
+licenses, most of them MIT, BSD, Apache-2.0 or PSF; a few parts inside them are LGPL or GPL
+with a linking exception. All license texts are in the `licenses` folder of the installed app.
+
+The programs `ffmpeg.exe` and `ffprobe.exe` are not included. They are separate programs that
+the app runs as separate processes; the builds in common use are licensed under the GPL, and
+anyone who passes on a package that contains them has to meet that license. More in
 [`docs/LICENSES.md`](docs/LICENSES.md).
 
 ## More documents
 
 - [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md): the manual, from import to export
   ([German version](docs/USER_GUIDE.de.md)).
-- [`docs/BUILD.md`](docs/BUILD.md): tools, offline installation, building a package.
+- [`docs/BUILD.md`](docs/BUILD.md): running from source and building the installer.
+- [`docs/RELEASE.md`](docs/RELEASE.md): what a release contains and how it is made.
 - [`docs/LICENSES.md`](docs/LICENSES.md): the project's license and how third-party software
   is handled.
 - `third_party/inventory.json`: list of third-party components, not a reviewed approval.
