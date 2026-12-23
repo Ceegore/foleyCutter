@@ -3,13 +3,15 @@
 import {app,BrowserWindow,dialog,ipcMain,protocol,session} from 'electron';
 import {readFile} from 'node:fs/promises';
 import {readFileSync,readdirSync} from 'node:fs';
+import {execFile} from 'node:child_process';
 import {dirname,extname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import {RpcClient} from './lib/rpc_client.mjs';
 import {createMediaRegistry} from './lib/media_registry.mjs';
 import {createUiMemory} from './lib/ui_memory.mjs';
-import {setMainLang,startLanguage} from './lib/main_text.mjs';
+import {mainText,setMainLang,startLanguage} from './lib/main_text.mjs';
+import {configState,connectWithTools,findFfmpeg,pairIn,parseToolsOutput,setupTools} from './lib/tools_setup.mjs';
 import {createBridge,createProjectTokenStore,CHANNEL} from './bridge.mjs';
 import {loadTools} from '../../../scripts/local-tools.mjs';
 
@@ -56,6 +58,9 @@ let client=null;
 let bridge=null;
 let shuttingDown=false;
 let fatalCode=null;
+// Waehrend FFmpeg eingerichtet wird, gibt es noch kein Hauptfenster; das
+// Schliessen eines Hinweisfensters darf die Anwendung dann nicht beenden.
+let settingUp=false;
 
 function fatal(code){
   if(fatalCode)return;
@@ -205,10 +210,92 @@ function chooseLanguage(memory){
   });
 }
 
+// --- Laufzeit: Checkout oder installierte Anwendung -------------------------
+
+// Ein Checkout nimmt Python und FFmpeg aus .local/tools.json. Die installierte
+// Anwendung bringt Python mit (resources/python) und fuehrt die
+// FFmpeg-Konfiguration bei den Einstellungen des Nutzers.
+function runtimeLayout(){
+  if(app.isPackaged!==true){
+    return {installed:false,python:loadTools(repoRoot).get('python'),flags:['-B','-X','utf8'],toolsConfig:null,installDir:null};
+  }
+  return {
+    installed:true,
+    python:join(process.resourcesPath,'python','python.exe'),
+    // -s und -E: nichts aus dem Benutzerprofil oder aus PYTHON*-Variablen laden.
+    flags:['-B','-X','utf8','-s','-E'],
+    toolsConfig:join(app.getPath('userData'),'tools.json'),
+    installDir:dirname(process.execPath),
+  };
+}
+
+// Ein Aufruf von `foley_engine tools ...`; die Antwort ist eine JSON-Zeile.
+function toolsCommand(layout,lang,args){
+  return new Promise((done)=>{
+    execFile(layout.python,[...layout.flags,'-m','foley_engine','tools',...args],{
+      cwd:engineDir,env:{...safeChildEnv(),FOLEY_LANG:lang},windowsHide:true,timeout:600000,maxBuffer:1024*1024,
+    },(_err,stdout)=>done(parseToolsOutput(stdout)));
+  });
+}
+
+// Kleines Fenster, solange FFmpeg gelesen wird (zwei Programme von je rund 240 MB).
+function busyWindow(text){
+  const safe=String(text).replace(/[&<>]/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  const w=new BrowserWindow({width:420,height:140,resizable:false,minimizable:false,maximizable:false,
+    title:'Foley Sound Studio',backgroundColor:'#111315',
+    webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
+  w.setMenuBarVisibility(false);
+  const html=`<!doctype html><meta charset="utf-8"><title>Foley Sound Studio</title><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#111315;color:#d7e0dc;font:14px 'Segoe UI',sans-serif">${safe}</body>`;
+  void w.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(()=>{});
+  return ()=>{if(!w.isDestroyed())w.destroy();};
+}
+
+// Die Dialoge der FFmpeg-Einrichtung; die Ablaeufe stehen in lib/tools_setup.mjs.
+function toolsDialogs(layout,lang){
+  const ask=async(message,detail,buttons)=>{
+    const {response}=await dialog.showMessageBox({
+      type:'info',title:'Foley Sound Studio',message,detail,noLink:true,
+      buttons:buttons.map(([,label])=>label),defaultId:0,cancelId:buttons.length-1,
+    });
+    return buttons[response]?.[0]??'quit';
+  };
+  const problemText=(kind,problem)=>{
+    const dir=problem?.dir??(problem?.pair?dirname(problem.pair.ffmpeg):'');
+    if(problem?.code==='NOT_IN_FOLDER')return mainText('toolsNotInFolder',{dir});
+    if(problem?.code==='NOT_FOUND')return mainText('toolsNotFound');
+    if(problem)return mainText('toolsRefused',{code:problem.code,dir});
+    return kind==='gone'?mainText('toolsGone'):'';
+  };
+  const register=async(pair)=>{
+    const close=busyWindow(mainText('toolsBusy'));
+    try{return await toolsCommand(layout,lang,['register','--ffmpeg',pair.ffmpeg,'--ffprobe',pair.ffprobe,'--config',layout.toolsConfig]);}
+    finally{close();}
+  };
+  const ui={
+    changed:(pair)=>ask(mainText('toolsChanged'),mainText('toolsChangedDetail',{dir:dirname(pair.ffmpeg)}),
+      [['use',mainText('toolsUse')],['choose',mainText('toolsChoose')],['quit',mainText('toolsQuit')]]),
+    needed:({kind,problem})=>{
+      const first=problemText(kind,problem);
+      return ask(mainText('toolsNeeded'),`${first?`${first}\n\n`:''}${mainText('toolsNeededDetail')}`,
+        [['choose',mainText('toolsChoose')],['retry',mainText('toolsRetry')],['quit',mainText('toolsQuit')]]);
+    },
+    pickFolder:async()=>{
+      const {canceled,filePaths}=await dialog.showOpenDialog({title:mainText('toolsPick'),properties:['openDirectory']});
+      return canceled||filePaths.length===0?null:filePaths[0];
+    },
+  };
+  return ({kind,registered})=>setupTools({
+    kind,registered,ui,register,
+    find:()=>findFfmpeg({env:process.env,installDir:layout.installDir}),
+    inFolder:(dir)=>pairIn(dir),
+  });
+}
+
 // --- Startup --------------------------------------------------------------
 
 async function start(){
-  const python=loadTools(repoRoot).get('python');
+  const layout=runtimeLayout();
+  const python=layout.python;
   if(!python)throw new Error('MISSING_PYTHON');
 
   const contract=loadContract(join(engineDir,'contracts','rpc.json'));
@@ -220,19 +307,37 @@ async function start(){
   setMainLang(lang);
 
   // Kein Kind-Env: Tools laufen mit geerbtem Minimal-Kontext, nie Secrets.
-  client=new RpcClient({
-    executable:python,
-    args:['-B','-X','utf8','-m','foley_engine','controller','--stdio'],
-    cwd:engineDir,
-    methods:contract.methods,
-    maxLine:MAX_LINE,
-    env:{...safeChildEnv(),FOLEY_LANG:lang},
-  });
-
-  // Vor der ersten Antwort prueft die Engine die Werkzeuge (rund 500 MB lesen).
-  // Auf einem ausgelasteten Rechner dauert das laenger als eine Minute; ein
-  // zu knappes Limit beendete die Anwendung dann ohne Fenster.
-  const hello=await client.call('hello',{protocol_version:1},180000);
+  // Die Engine prueft vor der ersten Antwort ihre Werkzeuge. Deren Hashes merkt
+  // sie sich; nur nach einer Aenderung liest sie die Programme erneut, und das
+  // dauert auf einem ausgelasteten Rechner laenger als eine Minute. Ein zu
+  // knappes Limit beendete die Anwendung dann ohne Fenster.
+  const startEngine=()=>{
+    client=new RpcClient({
+      executable:python,
+      args:[...layout.flags,'-m','foley_engine','controller','--stdio'],
+      cwd:engineDir,
+      methods:contract.methods,
+      maxLine:MAX_LINE,
+      env:{...safeChildEnv(),FOLEY_LANG:lang,...(layout.toolsConfig?{FOLEY_TOOLS_CONFIG:layout.toolsConfig}:{})},
+    });
+    return client.call('hello',{protocol_version:1},180000);
+  };
+  let hello;
+  if(!layout.installed)hello=await startEngine();
+  else{
+    settingUp=true;
+    try{
+      hello=await connectWithTools({
+        startEngine,
+        stopEngine:async()=>{const old=client;client=null;try{await old?.close(2000);}catch{/* schon beendet */}},
+        check:()=>toolsCommand(layout,lang,['check','--config',layout.toolsConfig]),
+        state:()=>configState(layout.toolsConfig),
+        setup:toolsDialogs(layout,lang),
+      });
+    }finally{settingUp=false;}
+    // Der Nutzer hat die Einrichtung abgebrochen: ohne Fenster beenden.
+    if(hello===null){void shutdown(0);return;}
+  }
   validators.check('hello.result',hello,'hello.result');
   if(hello.protocol_version!==1)throw new Error('PROTOCOL_MISMATCH');
 
@@ -337,7 +442,7 @@ async function shutdown(exitCode=0){
 }
 
 app.on('web-contents-created',(_e,contents)=>{contents.on('will-attach-webview',(e)=>e.preventDefault());});
-app.on('window-all-closed',()=>{if(!shuttingDown)void shutdown(0);});
+app.on('window-all-closed',()=>{if(!shuttingDown&&!settingUp)void shutdown(0);});
 app.on('before-quit',(e)=>{if(shuttingDown)return;e.preventDefault();void shutdown(0);});
 
 app.whenReady().then(start).catch((err)=>{

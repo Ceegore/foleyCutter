@@ -12,9 +12,16 @@
 //
 // Exportierte Funktion loadTools(root): synchron, wirft `ToolError`
 // bei ungeklärter Abweichung, sonst Map<string, string>.
+//
+// `verify` liest jede Datei vollständig. loadTools (App-Start, run-python)
+// merkt sich die Hashes in .local/tools-cache-node.json und liest ein Werkzeug
+// nur dann erneut, wenn sich Pfad, Größe, Änderungszeit, Erstellzeit oder
+// Datei-ID geändert haben: die fünf Werkzeuge sind zusammen rund 800 MB groß,
+// und sie bei jedem Start im Hauptprozess zu lesen, kostete viele Sekunden.
 
 import {createHash} from 'node:crypto';
-import {existsSync, readFileSync, statSync, realpathSync} from 'node:fs';
+import {closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync,
+  statSync, realpathSync, writeFileSync} from 'node:fs';
 import {isAbsolute, join, resolve, extname, dirname} from 'node:path';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -32,10 +39,61 @@ export class ToolError extends Error {
 }
 
 function sha256FileSync(path) {
-  // Datei ist klein genug für einmaliges Einlesen (typische Tools < 500 MiB);
-  // für sehr große Artefakte bleibt Streaming als spätere Optimierung offen.
-  const buf = readFileSync(path);
-  return createHash('sha256').update(buf).digest('hex');
+  // Blockweise: ein Werkzeug ist bis zu 250 MB groß und soll nicht als Ganzes
+  // im Speicher liegen.
+  const hash = createHash('sha256');
+  const buf = Buffer.allocUnsafe(4 * 1024 * 1024);
+  const fd = openSync(path, 'r');
+  try {
+    for (;;) {
+      const n = readSync(fd, buf, 0, buf.length, null);
+      if (n === 0) break;
+      hash.update(n === buf.length ? buf : buf.subarray(0, n));
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest('hex');
+}
+
+const CACHE_NAME = 'tools-cache-node.json';
+const CACHE_VERSION = 1;
+
+// Woran ein unverändertes Werkzeug erkannt wird.
+function fileIdentity(path) {
+  const st = statSync(path, {bigint: true});
+  return [st.dev, st.ino, st.size, st.mtimeNs, st.birthtimeNs].map(String);
+}
+
+function readHashCache(cachePath) {
+  try {
+    const doc = JSON.parse(readFileSync(cachePath, 'utf8'));
+    if (doc === null || typeof doc !== 'object' || doc.version !== CACHE_VERSION) return {};
+    const tools = doc.tools;
+    return tools !== null && typeof tools === 'object' && !Array.isArray(tools) ? tools : {};
+  } catch {
+    return {};
+  }
+}
+
+function cachedHash(entries, real, identity) {
+  const hit = entries[real];
+  if (hit === null || typeof hit !== 'object') return null;
+  if (!Array.isArray(hit.identity) || hit.identity.length !== identity.length) return null;
+  if (!hit.identity.every((v, i) => v === identity[i])) return null;
+  return typeof hit.sha256 === 'string' && SHA256_RE.test(hit.sha256) ? hit.sha256 : null;
+}
+
+// Der Cache ist eine Abkürzung; ein Schreibfehler ändert am Ergebnis nichts.
+function writeHashCache(cachePath, entries) {
+  const tmp = `${cachePath}.${process.pid}.tmp`;
+  try {
+    mkdirSync(dirname(cachePath), {recursive: true});
+    writeFileSync(tmp, JSON.stringify({version: CACHE_VERSION, tools: entries}, null, 1));
+    renameSync(tmp, cachePath);
+  } catch {
+    try { rmSync(tmp, {force: true}); } catch { /* ignore */ }
+  }
 }
 
 function loadConfig(configPath) {
@@ -93,7 +151,7 @@ function validateToolPath(key, value) {
   return real;
 }
 
-export function verifyTools(root) {
+export function verifyTools(root, {useCache = false} = {}) {
   if (typeof root !== 'string' || !isAbsolute(root)) {
     throw new ToolError('ROOT_NOT_ABSOLUTE');
   }
@@ -101,6 +159,10 @@ export function verifyTools(root) {
   const cfg = loadConfig(cfgPath);
   const result = new Map();
   const problems = [];
+  const cachePath = join(root, '.local', CACHE_NAME);
+  const known = useCache ? readHashCache(cachePath) : {};
+  const fresh = {};
+  let changed = false;
   for (const key of TOOL_KEYS) {
     const entry = cfg.tools[key];
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
@@ -122,12 +184,27 @@ export function verifyTools(root) {
       problems.push(exc.code ? `${exc.code}:${key}` : `PATH_INVALID:${key}`);
       continue;
     }
-    const actual = sha256FileSync(real);
+    let actual = null;
+    let identity = null;
+    if (useCache) {
+      identity = fileIdentity(real);
+      actual = cachedHash(known, real, identity);
+    }
+    if (actual === null) {
+      actual = sha256FileSync(real);
+      // Nur merken, wenn sich die Datei während des Lesens nicht geändert hat.
+      if (useCache && fileIdentity(real).every((v, i) => v === identity[i])) changed = true;
+      else identity = null;
+    }
+    if (identity !== null) fresh[real] = {identity, sha256: actual};
     if (actual !== entry.sha256) {
       problems.push(`SHA256_MISMATCH:${key}`);
       continue;
     }
     result.set(key, real);
+  }
+  if (useCache && (changed || Object.keys(fresh).length !== Object.keys(known).length)) {
+    writeHashCache(cachePath, fresh);
   }
   if (problems.length > 0) {
     throw new ToolError('TOOL_VERIFY_FAILED', problems.join(','));
@@ -136,7 +213,7 @@ export function verifyTools(root) {
 }
 
 export function loadTools(root) {
-  return verifyTools(root);
+  return verifyTools(root, {useCache: true});
 }
 
 function runPinned(toolPath, argv, cwd) {
@@ -199,7 +276,7 @@ function main(argv) {
         process.stderr.write(`${command}: unexpected arguments before --\n`);
         return 3;
       }
-      const map = verifyTools(root);
+      const map = loadTools(root);
       const key = command === 'run-python' ? 'python' : 'electron';
       const exe = map.get(key);
       if (!exe) {
