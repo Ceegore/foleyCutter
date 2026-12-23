@@ -1,5 +1,53 @@
 # Foley Sound Studio – Status
 
+## Stand 2026-12-23: Version 0.1.1 mit Installationspaket
+
+Quellstand `v0.1.1`. Neu gegenüber 0.1.0, Begründung in [decisions.md](decisions.md), ADR-024:
+
+- **Start.** Die Anwendung las bei jedem Start alle gepinnten Werkzeuge zweimal vollständig
+  (rund 800 MB im Hauptprozess, dieselben noch einmal in der Engine) und prüfte 110
+  Vertragsschemata. Beides merkt sie sich jetzt und wiederholt es nur nach einer Änderung.
+  Gemessen auf dem Entwicklungsrechner: Werkzeugprüfung im Hauptprozess 6,2 s → 0,014 s,
+  Aufbau der Engine 6,7 s → 0,2 s.
+- **Installationspaket.** `Foley-Sound-Studio-Setup-0.1.1.exe` (137 MB) installiert je
+  Benutzer ohne Administratorrechte: Anwendung, Electron, Python-Laufzeit, NumPy, SciPy.
+  Nicht signiert. Die Programme `ffmpeg.exe` und `ffprobe.exe` sind nicht enthalten.
+- **FFmpeg in der installierten Anwendung.** Sie sucht FFmpeg selbst, trägt es ein und fragt
+  nach dem Ordner, wenn sie nichts findet; ändern sich die eingetragenen Dateien, entscheidet
+  der Nutzer.
+
+**Belege dieser Runde** (lokal, ein Rechner, Windows 11; das Paket wurde aus Commit `52ced2f`
+gebaut, der Tag ergänzt nur Test- und Dokumentationsänderungen):
+
+| Prüfung | Ergebnis |
+|---|---|
+| Engine-Tests (`engine/tests`, `scripts/test_*.py`) | 1129 Tests: 1125 bestanden, 4 übersprungen (plattformbedingt), 0 fehlgeschlagen |
+| Desktop: Typprüfung, Build, Node-Tests | sauber; 235 von 235 |
+| Nutzerweg im Checkout, Englisch und Deutsch | 2 von 2, je 15 Schritte |
+| Produkt, Blackspots, Boot, Sprache im Checkout | bestanden (Sprache 3 von 3) |
+| Bau des Pakets | 4587 Dateien, 587 MB entpackt; Prüfungen des Baus bestanden (mitgelieferter Interpreter, Engine und npm-Pakete laufen; kein Lauf ändert eine Datei; kein Name oder Pfad des Baurechners im Paket) |
+| Stille Installation in einen leeren Ordner | Exit 0; Startmenüeintrag, Eintrag unter „Installierte Apps“, Versionsangaben der .exe korrekt; kein `ffmpeg.exe`/`ffprobe.exe` im Paket |
+| Installierte Anwendung, erster und zweiter Start (`installed.e2e.mjs`) | bestanden: FFmpeg ohne Rückfrage gefunden und eingetragen; zweiter Start liest kein Werkzeug erneut; Installationsordner danach unverändert. Erster Start 14 s, zweiter 6 s |
+| Installierte Anwendung ohne FFmpeg | bestanden: Hinweis „FFmpeg wird benötigt“ auf Englisch und Deutsch mit den drei Schaltflächen; **Beenden** beendet mit Exit 0 und trägt nichts ein |
+| Nutzerweg gegen die installierte Anwendung, Englisch und Deutsch | 2 von 2, je 15 Schritte, einschließlich Neustart und Vergleich der exportierten Samples |
+| Stille Deinstallation | Exit 0; Ordner, Startmenüeintrag und Registry-Eintrag entfernt; Einstellungen unter `%APPDATA%\foley-sound-studio` unverändert (42 Dateien vorher und nachher) |
+
+Der Nutzerweg gegen die installierte Anwendung dauerte im ersten Lauf 18 Minuten, im
+direkten Vergleich danach 123 s gegenüber 262 s für denselben Weg im Checkout: Die Unterschiede
+kommen von der wechselnden Auslastung des Rechners, nicht vom Paket.
+
+**Nicht geprüft.**
+
+- Ein sauberes Windows und Windows 10; ein Rechner ohne die Entwicklungswerkzeuge.
+- Die Ordnerauswahl im Hinweis und der Fall „FFmpeg hat sich geändert“ in der echten
+  Anwendung. Die Abläufe dahinter sind mit nachgestellten Dialogen geprüft
+  (`tools_setup.test.mjs`).
+- Das kleine Hinweisfenster „FFmpeg wird geprüft …“ wurde nicht angesehen.
+- Die Seiten des Setups im Dialogbetrieb (geprüft wurde still), die Abschlussseite mit
+  „jetzt starten“, die Desktop-Verknüpfung, ein Update über eine bestehende Installation in
+  voller Größe.
+- Weiterhin: kein Hörtest an echtem Foley-Material, keine Prüfung der Tonausgabe.
+
 ## Stand 2026-12-22: Überarbeitung nach End-to-End-Prüfung mit bekannten Ereignissen
 
 Quellstand `v0.1.0`, veröffentlicht unter MIT-Lizenz (siehe [LICENSES.md](LICENSES.md)). Kein

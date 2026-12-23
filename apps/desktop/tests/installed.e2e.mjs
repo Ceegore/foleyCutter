@@ -52,11 +52,14 @@ foreach ($w in $auto::RootElement.FindAll([System.Windows.Automation.TreeScope]:
       $buttons += [string]$e.Current.Name
       if ($invoke -and $e.Current.Name -eq $invoke) {
         $pattern = $null
-        if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke() }
-        elseif ($e.Current.NativeWindowHandle -ne 0) {
+        if ($e.Current.AutomationId -match '^CommandButton_(\\d+)$') {
+          # The documented way to press a task-dialog button: TDM_CLICK_BUTTON with
+          # the button's id. A simulated mouse click only works while the dialog is
+          # the active window, which a test cannot count on.
           $user32 = Add-Type -Name User32 -Namespace FoleyTest -PassThru -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);'
-          [void]$user32::PostMessage([IntPtr]$e.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+          [void]$user32::PostMessage([IntPtr]$w.Current.NativeWindowHandle, 0x0466, [IntPtr][int]$Matches[1], [IntPtr]::Zero)
         }
+        elseif ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) { $pattern.Invoke() }
         else { throw "button cannot be pressed: $invoke" }
       }
     }

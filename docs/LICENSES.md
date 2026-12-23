@@ -73,7 +73,7 @@ installer. The builds in common use are GPL builds (`--enable-gpl --enable-versi
 Passing one on would mean meeting the GPL for it: the license text and the complete
 corresponding source, including the sources of every library compiled in. This project does
 not take that on. The app uses the FFmpeg the user installed, as a separate program through
-its command line, and only reads with it; the app itself writes PCM and FLAC.
+its command line: to read media files and to encode FLAC. WAV files it writes itself.
 
 **Known gaps.**
 
