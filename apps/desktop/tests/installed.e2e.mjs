@@ -12,7 +12,7 @@ import {execFileSync, spawn} from 'node:child_process';
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, relative, resolve} from 'node:path';
-import {createRun, until} from './e2e_harness.mjs';
+import {ENGINE_MS, createRun, toolPath, until} from './e2e_harness.mjs';
 import {mainText, setMainLang} from '../main/lib/main_text.mjs';
 
 const EXE = process.env.FOLEY_E2E_EXE ? resolve(process.env.FOLEY_E2E_EXE) : null;
@@ -78,6 +78,22 @@ ConvertTo-Json -InputObject @($out) -Depth 4 -Compress
   }));
 }
 
+/** Main processes of the app (not its helper processes) whose command line contains `marker`. */
+function appProcesses(marker) {
+  const script = `
+$ErrorActionPreference = 'Stop'
+$marker = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(marker, 'utf8').toString('base64')}'))
+$found = @(Get-CimInstance Win32_Process -Filter "Name = 'Foley Sound Studio.exe'" |
+  Where-Object { $_.CommandLine -and $_.CommandLine.Contains($marker) -and -not $_.CommandLine.Contains('--type=') } |
+  ForEach-Object { [int]$_.ProcessId })
+ConvertTo-Json -InputObject @($found) -Compress
+`;
+  const raw = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+    Buffer.from(script, 'utf16le').toString('base64')], {encoding: 'utf8', windowsHide: true, timeout: 120000});
+  const line = raw.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('[')).pop();
+  return line ? [].concat(JSON.parse(line)) : [];
+}
+
 test('installed: the first start registers FFmpeg by itself, the second start reads no tool again',
   {skip, timeout: 1500000}, async () => {
     const installDir = dirname(EXE);
@@ -115,6 +131,98 @@ test('installed: the first start registers FFmpeg by itself, the second start re
 
       process.stderr.write(`[installed] first start ${first} ms (FFmpeg is read once), second start ${second} ms\n`);
       assert.deepEqual(tree(installDir), before, 'the app must not write into its install folder');
+    } finally {
+      await t.close().catch(() => {});
+    }
+  });
+
+test('installed: Settings show the FFmpeg in use and change it; the change applies after a restart',
+  {skip, timeout: 1500000}, async (ctx) => {
+    const t = createRun('installed-settings', {lang: 'en'});
+    const config = join(t.dirs.userdata, 'tools.json');
+    const read = () => JSON.parse(readFileSync(config, 'utf8')).tools;
+    // The checkout's pinned FFmpeg: the same programs as the ones the app finds
+    // on PATH, but reached through another folder.
+    const other = dirname(toolPath('ffmpeg'));
+    const empty = mkdtempSync(join(tmpdir(), 'foley-no-ffmpeg-'));
+    ctx.after(() => rmSync(empty, {recursive: true, force: true}));
+    const openSettings = async () => {
+      await t.page.getByTestId('settings').click();
+      const dialog = t.page.getByTestId('settings-dialog');
+      await dialog.getByTestId('settings-ffmpeg-path').waitFor();
+      return dialog;
+    };
+    try {
+      await t.launch();
+      const before = read();
+      let dialog = await openSettings();
+      assert.equal(await dialog.getByTestId('settings-ffmpeg-path').innerText(), before.ffmpeg.path);
+      assert.equal(await dialog.getByTestId('settings-ffprobe-path').innerText(), before.ffprobe.path);
+      assert.match(await dialog.getByTestId('settings-ffmpeg-version').innerText(), /^ffmpeg version \S+$/);
+      assert.equal(await dialog.getByTestId('settings-ffmpeg-fixed').count(), 0);
+      assert.equal(await dialog.getByTestId('settings-ffmpeg-restart').count(), 0);
+      const change = dialog.getByTestId('settings-ffmpeg-change');
+      assert.equal(await change.isEnabled(), true);
+
+      // A folder without the programs: said so, nothing changed.
+      const untouched = readFileSync(config, 'utf8');
+      await t.answerDialog([empty]);
+      await change.click();
+      const note = dialog.getByTestId('settings-ffmpeg-note');
+      await until('Hinweis falscher Ordner', async () =>
+        (await note.count()) === 1 && (await note.innerText()) === t.text('common.ffmpegNotInFolder'), ENGINE_MS);
+      assert.equal(readFileSync(config, 'utf8'), untouched);
+      assert.equal(await dialog.getByTestId('settings-ffmpeg-restart').count(), 0);
+
+      // A closed folder dialog: the note goes, nothing changed.
+      await t.answerDialog(null);
+      await change.click();
+      await until('Hinweis weg', async () => (await note.count()) === 0 && (await change.isEnabled()), ENGINE_MS);
+      assert.equal(readFileSync(config, 'utf8'), untouched);
+
+      // Another folder with FFmpeg: registered, shown, and a restart is offered.
+      assert.notEqual(dirname(before.ffmpeg.path).toLowerCase(), other.toLowerCase(),
+        'the test needs two different folders with FFmpeg');
+      await t.answerDialog([other]);
+      await change.click();
+      await dialog.getByTestId('settings-ffmpeg-restart').waitFor({timeout: ENGINE_MS});
+      const after = read();
+      assert.equal(after.ffmpeg.path, join(other, 'ffmpeg.exe'));
+      assert.equal(after.ffprobe.path, join(other, 'ffprobe.exe'));
+      assert.match(after.ffmpeg.sha256, SHA);
+      assert.equal(await dialog.getByTestId('settings-ffmpeg-path').innerText(), after.ffmpeg.path);
+      assert.equal(await dialog.getByTestId('settings-ffmpeg-restart').isEnabled(), true);
+      assert.ok((await dialog.getByTestId('settings-ffmpeg-restart-note').innerText())
+        .startsWith(t.text('common.ffmpegRestartNeeded')));
+      // The running app keeps working with the FFmpeg it started with.
+      await t.page.keyboard.press('Escape');
+      await dialog.waitFor({state: 'detached'});
+      assert.equal(await t.page.getByTestId('project-create').isEnabled(), true);
+
+      // "Restart now" ends this instance and starts a new one with the same
+      // arguments. The new one is found by its user-data folder and stopped
+      // again: started with the test's arguments it waits for a test driver
+      // that is not there, so what it shows is checked with the next launch.
+      const marker = `--user-data-dir=${t.dirs.userdata}`;
+      const oldPid = t.app.process().pid;
+      const ended = t.app.waitForEvent('close', {timeout: 120000});
+      dialog = await openSettings();
+      await dialog.getByTestId('settings-ffmpeg-restart').click();
+      await ended;
+      const relaunched = await until('neu gestartete Anwendung',
+        async () => appProcesses(marker).filter((pid) => pid !== oldPid)[0] ?? null, 120000);
+      execFileSync('taskkill', ['/PID', String(relaunched), '/T', '/F'], {windowsHide: true, stdio: 'ignore'});
+      await until('neu gestartete Anwendung beendet', async () => appProcesses(marker).length === 0, 60000);
+      await t.close().catch(() => {});
+      assert.deepEqual(read(), after, 'the restart did not change the registration');
+
+      // After the restart the app runs with the new one and offers no restart.
+      await t.launch();
+      assert.equal(await t.page.getByTestId('project-create').isEnabled(), true, 'engine connected with the new FFmpeg');
+      dialog = await openSettings();
+      assert.equal(await dialog.getByTestId('settings-ffmpeg-path').innerText(), after.ffmpeg.path);
+      assert.equal(await dialog.getByTestId('settings-ffmpeg-restart').count(), 0);
+      assert.deepEqual(read(), after, 'the start did not register anything again');
     } finally {
       await t.close().catch(() => {});
     }

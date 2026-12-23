@@ -195,6 +195,44 @@ export async function connectWithTools({startEngine, stopEngine, check, state, s
   }
 }
 
+/**
+ * What Settings shows about the FFmpeg in use: path and, where the
+ * configuration records it, the version line of both programs.
+ */
+export function toolsInfo(path, fs = {readText: (p) => readFileSync(p, 'utf8')}) {
+  const one = (entry) => {
+    if (entry === null || typeof entry !== 'object' || typeof entry.path !== 'string' || !entry.path) return null;
+    // "ffmpeg version 8.1 ... Copyright (c) ..." -> without the copyright part.
+    const version = typeof entry.version === 'string'
+      ? entry.version.replace(/\s+Copyright\b.*$/i, '').trim().slice(0, 120) : '';
+    return {path: entry.path.slice(0, 1024), version};
+  };
+  let tools = null;
+  try { tools = JSON.parse(fs.readText(path))?.tools ?? null; } catch { tools = null; }
+  if (tools === null || typeof tools !== 'object') return {ffmpeg: null, ffprobe: null};
+  return {ffmpeg: one(tools.ffmpeg), ffprobe: one(tools.ffprobe)};
+}
+
+/**
+ * A change of FFmpeg from Settings. The running engine keeps the FFmpeg it
+ * started with; the new one applies after a restart.
+ *
+ * pickFolder(): a folder or null. inFolder(dir): a pair or null.
+ * register(pair): {ok:true} or {ok:false, code}.
+ * Returns {changed:true} or {changed:false, reason} with the reason
+ * 'CANCELLED', 'NOT_IN_FOLDER' or the engine's code.
+ */
+export async function changeTools({pickFolder, inFolder, register}) {
+  const dir = await pickFolder();
+  if (!dir) return {changed: false, reason: 'CANCELLED'};
+  const pair = inFolder(dir);
+  if (!pair) return {changed: false, reason: 'NOT_IN_FOLDER'};
+  const result = await register(pair);
+  if (result && result.ok === true) return {changed: true};
+  const code = typeof result?.code === 'string' && /^[A-Z0-9_]{1,80}$/.test(result.code) ? result.code : 'TOOLS_SETUP_FAILED';
+  return {changed: false, reason: code};
+}
+
 /** The last JSON line a `foley_engine tools ...` call printed. */
 export function parseToolsOutput(stdout) {
   const lines = String(stdout ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);

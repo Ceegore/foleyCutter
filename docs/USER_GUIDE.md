@@ -41,8 +41,8 @@ next to the app, in the folders on `PATH`, in the winget, Scoop and Chocolatey f
 
 The app remembers which FFmpeg it uses, because every clip records which FFmpeg read it. If
 those files change later, for example after an update, the app says **FFmpeg has changed** and
-asks whether to use the files that are there now. To switch to a different FFmpeg, close the
-app, delete `tools.json` in `%APPDATA%\foley-sound-studio` and start the app again.
+asks whether to use the files that are there now. To switch to a different FFmpeg yourself,
+use **Settings** (see below).
 
 To remove the app, use **Installed apps** in the Windows settings or
 `Uninstall Foley Sound Studio.exe` in the install folder. Your settings and projects are kept.
@@ -69,6 +69,15 @@ on screen may stay in the previous language until your next action.
 
 If the audio engine is busy at that moment, the app tells you that its messages may stay in
 the previous language until you restart the app.
+
+**FFmpeg.** Below the language, Settings shows which FFmpeg the app uses: its version and the
+paths of `ffmpeg.exe` and `ffprobe.exe`. In the installed app, **Change…** lets you pick
+another folder that contains both programs. The app checks them and then says that the new
+FFmpeg is used after a restart; **Restart now** restarts the app at once (an open project is
+closed, nothing is lost), or you keep working and the change applies at the next start. If
+the folder does not contain both programs, or the files are not FFmpeg, the app says so and
+keeps the FFmpeg it had. When the app runs from the source code, the FFmpeg is fixed by the
+development setup and is only shown.
 
 ## 2. Import sources
 

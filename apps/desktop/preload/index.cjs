@@ -82,6 +82,23 @@ function expectChoice(res){
   if(typeof res!=='object'||typeof res.token!=='string'||!Array.isArray(res.names))throw err('BAD_OS_RESULT');
   return {token:expectToken(res.token),names:expectNames(res.names)};
 }
+// FFmpeg in den Einstellungen: nur Zeichenketten begrenzter Laenge und Wahrheitswerte.
+function expectTool(v){
+  if(v===null||v===undefined)return null;
+  if(typeof v!=='object'||typeof v.path!=='string')throw err('BAD_OS_RESULT');
+  return {path:v.path.slice(0,1024),version:typeof v.version==='string'?v.version.slice(0,200):''};
+}
+function expectTools(res){
+  if(res===null||res===undefined)return null;
+  if(typeof res!=='object')throw err('BAD_OS_RESULT');
+  return {mode:res.mode==='installed'?'installed':'checkout',changeable:res.changeable===true,restart:res.restart===true,
+    ffmpeg:expectTool(res.ffmpeg),ffprobe:expectTool(res.ffprobe)};
+}
+function expectToolsChange(res){
+  if(res===null||typeof res!=='object')throw err('BAD_OS_RESULT');
+  if(res.changed===true)return {changed:true,reason:''};
+  return {changed:false,reason:typeof res.reason==='string'&&/^[A-Z0-9_]{1,80}$/.test(res.reason)?res.reason:'TOOLS_SETUP_FAILED'};
+}
 function expectRecent(list){
   if(!Array.isArray(list))throw err('BAD_OS_RESULT');
   return list.map(p=>({id:expectToken(p.id),name:String(p.name),folder:String(p.folder)}));
@@ -133,6 +150,10 @@ contextBridge.exposeInMainWorld('studio',Object.freeze({
     return callTop({method:'os.export_memory'}).then(res=>res?
       {kind:String(res.kind),target:expectChoice(res.target),work:expectChoice(res.work)}:null);
   },
+  // Welches FFmpeg benutzt wird; in der installierten Anwendung auch aendern und neu starten.
+  tools(){return callTop({method:'os.tools'}).then(expectTools);},
+  chooseTools(){return callTop({method:'os.tools.choose'}).then(expectToolsChange);},
+  restart(){return callTop({method:'os.restart'}).then(()=>undefined);},
   importProgress(){
     return callTop({method:'os.import_progress'}).then(res=>res?
       {done:Number(res.done),total:Number(res.total)}:null);

@@ -217,6 +217,9 @@ export function createBridge(opts){
   let registryGen=0;
   let sessionGen=0;
   const memory=opts.memory??null;
+  // FFmpeg in den Einstellungen: {info, choose, restart}, von Main gestellt.
+  const toolsApi=opts.tools&&typeof opts.tools.info==='function'&&typeof opts.tools.choose==='function'&&typeof opts.tools.restart==='function'
+    ?opts.tools:null;
   const listings=new Map(); // Import-Token -> aufgeloeste Dateiliste
   const mediaSeen=new Map(); // Artefakt -> zuletzt von der Engine gepruefte Datei
   let importProgress=null;
@@ -409,6 +412,25 @@ export function createBridge(opts){
     try{engine=(await client.call('ui.language',{lang},LANGUAGE_TIMEOUT_MS))?.lang===lang;}
     catch{/* bleibt false; einen toten Controller meldet der naechste Aufruf */}
     return {lang,engine};
+  }
+
+  // --- FFmpeg in den Einstellungen --------------------------------------------
+
+  // Gilt auch ohne Projekt. Der Renderer bekommt Pfad und Version zur Anzeige;
+  // er nennt selbst nie einen Pfad, die Ordnerauswahl oeffnet Main.
+  async function handleTools(){
+    if(!toolsApi)return null;
+    return toolsApi.info();
+  }
+  async function handleToolsChoose(){
+    if(frozenCode)reject(frozenCode);
+    if(!toolsApi)reject('TOOLS_NOT_CHANGEABLE');
+    return toolsApi.choose();
+  }
+  function handleRestart(){
+    if(!toolsApi)reject('TOOLS_NOT_CHANGEABLE');
+    toolsApi.restart();
+    return {ok:true};
   }
 
   // --- Import ---------------------------------------------------------------
@@ -641,6 +663,9 @@ export function createBridge(opts){
     if(method==='os.export_memory')return handleExportMemory();
     if(method==='os.import_progress')return importProgress;
     if(method==='ui.language')return handleLanguage(params);
+    if(method==='os.tools')return handleTools();
+    if(method==='os.tools.choose')return handleToolsChoose();
+    if(method==='os.restart')return handleRestart();
     if(method==='media.url'){
       try{
         const out=await dispatchMedia(artifact_id);

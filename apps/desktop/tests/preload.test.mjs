@@ -215,3 +215,42 @@ test('engine message travels behind the code, details stay on the error', async 
   setInvoke(async () => ({ok: false, code: 'bad code', message: 'x'}));
   await assert.rejects(() => api.call('hello'), (e) => e.message === 'INTERNAL_ERROR');
 });
+
+test('FFmpeg settings: information, change and restart are typed and take no arguments', async () => {
+  const bodies = [];
+  setInvoke(async (_channel, body) => {
+    bodies.push(body);
+    return {ok: true, value: {mode: 'installed', changeable: true, restart: 'yes', extra: 1,
+      ffmpeg: {path: 'C:\\ff\\ffmpeg.exe', version: 'ffmpeg version 8.1', sha256: 'x'}, ffprobe: null}};
+  });
+  assert.deepEqual(await api.tools('C:\\other'), {mode: 'installed', changeable: true, restart: false,
+    ffmpeg: {path: 'C:\\ff\\ffmpeg.exe', version: 'ffmpeg version 8.1'}, ffprobe: null});
+  assert.deepEqual(bodies.at(-1), {method: 'os.tools'});
+
+  setInvoke(async () => ({ok: true, value: {mode: 'something', changeable: 1, ffmpeg: {path: 'p'.repeat(2000), version: 5}}}));
+  const cut = await api.tools();
+  assert.equal(cut.mode, 'checkout');
+  assert.equal(cut.changeable, false);
+  assert.equal(cut.ffmpeg.path.length, 1024);
+  assert.equal(cut.ffmpeg.version, '');
+  setInvoke(async () => ({ok: true, value: null}));
+  assert.equal(await api.tools(), null);
+  setInvoke(async () => ({ok: true, value: {ffmpeg: {path: 7}}}));
+  await assert.rejects(() => api.tools(), code('BAD_OS_RESULT'));
+
+  setInvoke(async (_channel, body) => { bodies.push(body); return {ok: true, value: {changed: true, reason: 'X'}}; });
+  assert.deepEqual(await api.chooseTools('C:\\evil'), {changed: true, reason: ''});
+  assert.deepEqual(bodies.at(-1), {method: 'os.tools.choose'});
+  setInvoke(async () => ({ok: true, value: {changed: false, reason: 'NOT_IN_FOLDER'}}));
+  assert.deepEqual(await api.chooseTools(), {changed: false, reason: 'NOT_IN_FOLDER'});
+  setInvoke(async () => ({ok: true, value: {changed: 'true', reason: '<script>'}}));
+  assert.deepEqual(await api.chooseTools(), {changed: false, reason: 'TOOLS_SETUP_FAILED'});
+  setInvoke(async () => ({ok: true, value: null}));
+  await assert.rejects(() => api.chooseTools(), code('BAD_OS_RESULT'));
+
+  setInvoke(async (_channel, body) => { bodies.push(body); return {ok: true, value: {ok: true}}; });
+  assert.equal(await api.restart('now'), undefined);
+  assert.deepEqual(bodies.at(-1), {method: 'os.restart'});
+  setInvoke(async () => ({ok: false, code: 'TOOLS_NOT_CHANGEABLE'}));
+  await assert.rejects(() => api.restart(), code('TOOLS_NOT_CHANGEABLE'));
+});

@@ -45,8 +45,7 @@ benötigt**:
 Die Anwendung merkt sich, welches FFmpeg sie benutzt, weil jeder Clip festhält, mit welchem
 FFmpeg er gelesen wurde. Ändern sich diese Dateien später, etwa durch ein Update, meldet sie
 **FFmpeg hat sich geändert** und fragt, ob die jetzt vorhandenen Dateien verwendet werden
-sollen. Um ein anderes FFmpeg zu verwenden: Anwendung schließen, `tools.json` in
-`%APPDATA%\foley-sound-studio` löschen und neu starten.
+sollen. Ein anderes FFmpeg wählst du selbst in den **Einstellungen** (siehe unten).
 
 Zum Entfernen **Installierte Apps** in den Windows-Einstellungen benutzen oder
 `Uninstall Foley Sound Studio.exe` im Installationsordner. Einstellungen und Projekte bleiben
@@ -75,6 +74,16 @@ bis zur nächsten Aktion in der bisherigen Sprache bleiben.
 
 Ist die Verarbeitung in dem Moment beschäftigt, weist die Anwendung darauf hin, dass ihre
 Meldungen bis zum Neustart in der bisherigen Sprache bleiben können.
+
+**FFmpeg.** Unter der Sprache zeigen die Einstellungen, welches FFmpeg die Anwendung benutzt:
+die Version und die Pfade von `ffmpeg.exe` und `ffprobe.exe`. In der installierten Anwendung
+wählst du mit **Ändern …** einen anderen Ordner, in dem beide Programme liegen. Die Anwendung
+prüft sie und meldet dann, dass das neue FFmpeg nach einem Neustart gilt; **Jetzt neu starten**
+startet sofort neu (ein offenes Projekt wird geschlossen, es geht nichts verloren), oder du
+arbeitest weiter und die Änderung gilt ab dem nächsten Start. Liegen in dem Ordner nicht beide
+Programme oder sind die Dateien kein FFmpeg, sagt die Anwendung das und behält das bisherige.
+Läuft die Anwendung aus dem Quelltext, legt die Entwicklungsumgebung das FFmpeg fest; es wird
+dann nur angezeigt.
 
 ## 2. Quellen importieren
 

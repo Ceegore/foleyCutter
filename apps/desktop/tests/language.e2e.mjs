@@ -3,7 +3,7 @@
 // bleibt ueber einen Neustart erhalten, und FOLEY_LANG geht allem vor.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createRun, texts, until} from './e2e_harness.mjs';
+import {createRun, texts, toolPath, until} from './e2e_harness.mjs';
 
 const startLabel = (page) => page.getByTestId('project-create').innerText().then((text) => text.trim());
 const htmlLang = (page) => page.locator('html').getAttribute('lang');
@@ -71,6 +71,19 @@ for (const lang of ['en', 'de']) {
       await t.step(`Start in ${lang}`, async () => {
         assert.equal(await htmlLang(t.page), lang);
         assert.equal(await startLabel(t.page), texts(lang)('common.createProject'));
+      });
+      // Im Checkout legt die Einrichtung FFmpeg fest: anzeigen ja, aendern nein.
+      await t.step(`Einstellungen zeigen das benutzte FFmpeg (${lang})`, async () => {
+        await t.page.getByTestId('settings').click();
+        const dialog = t.page.getByTestId('settings-dialog');
+        await dialog.getByTestId('settings-ffmpeg-path').waitFor();
+        assert.equal(await dialog.getByTestId('settings-ffmpeg-path').innerText(), toolPath('ffmpeg'));
+        assert.equal(await dialog.getByTestId('settings-ffprobe-path').innerText(), toolPath('ffprobe'));
+        assert.equal(await dialog.getByTestId('settings-ffmpeg-fixed').innerText(), texts(lang)('common.ffmpegFromSetup'));
+        assert.equal(await dialog.getByTestId('settings-ffmpeg-change').count(), 0, 'im Checkout nicht aenderbar');
+        assert.equal(await dialog.getByTestId('settings-ffmpeg-restart').count(), 0);
+        await t.page.keyboard.press('Escape');
+        await dialog.waitFor({state: 'detached'});
       });
     } finally {
       await t.close();

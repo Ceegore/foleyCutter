@@ -96,6 +96,29 @@ export interface LanguageResult {
   engine: boolean;
 }
 
+/** Ein Werkzeug, wie es die Einstellungen zeigen. */
+export interface ToolEntry {
+  path: string;
+  /** Versionszeile des Programms; leer, wenn die Konfiguration keine nennt. */
+  version: string;
+}
+
+/** Welches FFmpeg benutzt wird und ob es sich hier ändern lässt. */
+export interface ToolsInfo {
+  mode: 'installed' | 'checkout';
+  changeable: boolean;
+  /** Ein anderes FFmpeg ist eingetragen und gilt nach dem Neustart. */
+  restart: boolean;
+  ffmpeg: ToolEntry | null;
+  ffprobe: ToolEntry | null;
+}
+
+/** Ergebnis der Ordnerwahl; `reason` nennt, warum nichts geändert wurde. */
+export interface ToolsChange {
+  changed: boolean;
+  reason: string;
+}
+
 export interface Studio {
   /** Sprache beim Öffnen des Fensters. */
   readonly lang: Lang;
@@ -108,6 +131,9 @@ export interface Studio {
   forgetRecent(id: string): Promise<RecentProject[]>;
   exportMemory(): Promise<ExportMemory | null>;
   importProgress(): Promise<{ done: number; total: number } | null>;
+  tools(): Promise<ToolsInfo | null>;
+  chooseTools(): Promise<ToolsChange>;
+  restart(): Promise<void>;
 }
 
 export interface ReviewSetResult {

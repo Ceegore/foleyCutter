@@ -1351,7 +1351,50 @@ code,
 }
 
 .modal--small {
-  width: min(380px, 100%);
+  width: min(420px, 100%);
+}
+
+/* FFmpeg in den Einstellungen: Pfade sind lang und muessen umbrechen duerfen. */
+.settings-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+  min-width: 0;
+}
+
+.settings-tools__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.settings-tools__version {
+  font-size: 12.5px;
+}
+
+.settings-tools__path {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.settings-tools__note {
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+.settings-tools__restart {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
 }
 
 .modal__head {

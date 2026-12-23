@@ -42,9 +42,9 @@ node --test apps/desktop/tests/language.e2e.mjs
 | `product.e2e.mjs` | Was der Nutzerweg nicht berührt: Video mit 44,1 kHz Stereo, mehrere Tonspuren, Hineinziehen, FLAC und native Rate, Warnungen, Vorschläge, Loops, Sammelaktionen, Aufträge und Präfix, ZIP-, Delta- und verwalteter Export, Wiederherstellung. |
 | `blackspots.e2e.mjs` | Neustart, Referenzimport, Sperre bei zwei Instanzen, defekte Projekte, CSP, IPC-Grenzen, Bedienbarkeit der Dialoge. |
 | `boot.e2e.mjs` | Fehler beim Start. |
-| `language.e2e.mjs` | Sprache: ohne Vorgabe folgt der erste Start dem Betriebssystem, die Wahl in den Einstellungen gilt sofort und bleibt nach einem Neustart, `FOLEY_LANG` geht beidem vor. |
+| `language.e2e.mjs` | Sprache: ohne Vorgabe folgt der erste Start dem Betriebssystem, die Wahl in den Einstellungen gilt sofort und bleibt nach einem Neustart, `FOLEY_LANG` geht beidem vor. Die Einstellungen zeigen das benutzte FFmpeg; im Checkout ist es nicht änderbar. |
 | `scale.e2e.mjs` | 100/500 Quellen; nur mit `FOLEY_LOAD_ID` und vorbereitetem Testprojekt, sonst übersprungen. |
-| `installed.e2e.mjs` | Die mit dem Setup installierte Anwendung; nur mit `FOLEY_E2E_EXE`, sonst übersprungen. Erster Start trägt FFmpeg von selbst ein, der zweite liest kein Werkzeug erneut, der Installationsordner bleibt unverändert; ohne FFmpeg erscheint der Hinweis in beiden Sprachen, **Beenden** hinterlässt nichts. |
+| `installed.e2e.mjs` | Die mit dem Setup installierte Anwendung; nur mit `FOLEY_E2E_EXE`, sonst übersprungen. Erster Start trägt FFmpeg von selbst ein, der zweite liest kein Werkzeug erneut, der Installationsordner bleibt unverändert; ohne FFmpeg erscheint der Hinweis in beiden Sprachen, **Beenden** hinterlässt nichts. Einstellungen: benutztes FFmpeg, **Ändern …** mit falschem Ordner, abgebrochener Auswahl und einem anderen FFmpeg, das nach dem Neustart gilt. |
 
 `e2e_harness.mjs` enthält Start, Schrittprotokoll, Fixtures und WAV-Leser für die beiden ersten Skripte.
 

@@ -11,7 +11,7 @@ import {RpcClient} from './lib/rpc_client.mjs';
 import {createMediaRegistry} from './lib/media_registry.mjs';
 import {createUiMemory} from './lib/ui_memory.mjs';
 import {mainText,setMainLang,startLanguage} from './lib/main_text.mjs';
-import {configState,connectWithTools,findFfmpeg,pairIn,parseToolsOutput,setupTools} from './lib/tools_setup.mjs';
+import {changeTools,configState,connectWithTools,findFfmpeg,pairIn,parseToolsOutput,setupTools,toolsInfo} from './lib/tools_setup.mjs';
 import {createBridge,createProjectTokenStore,CHANNEL} from './bridge.mjs';
 import {loadTools} from '../../../scripts/local-tools.mjs';
 
@@ -291,6 +291,35 @@ function toolsDialogs(layout,lang){
   });
 }
 
+// Was die Einstellungen ueber FFmpeg zeigen und aendern koennen. Ein Checkout
+// legt FFmpeg bei der Einrichtung fest; aendern laesst es sich nur in der
+// installierten Anwendung. Die laufende Engine behaelt ihr FFmpeg bis zum Neustart.
+function toolsSettings(layout,lang){
+  let restart=false;
+  const config=layout.toolsConfig??join(repoRoot,'.local','tools.json');
+  return {
+    info:async()=>({mode:layout.installed?'installed':'checkout',changeable:layout.installed,restart,...toolsInfo(config)}),
+    choose:async()=>{
+      if(!layout.installed)return {changed:false,reason:'NOT_CHANGEABLE'};
+      const out=await changeTools({
+        pickFolder:async()=>{
+          const {canceled,filePaths}=await dialog.showOpenDialog(win,{title:mainText('toolsPick'),properties:['openDirectory']});
+          return canceled||filePaths.length===0?null:filePaths[0];
+        },
+        inFolder:(dir)=>pairIn(dir),
+        register:(pair)=>toolsCommand(layout,lang,['register','--ffmpeg',pair.ffmpeg,'--ffprobe',pair.ffprobe,'--config',layout.toolsConfig]),
+      });
+      if(out.changed)restart=true;
+      return out;
+    },
+    restart:()=>{
+      if(!layout.installed||shuttingDown)return;
+      app.relaunch();
+      void shutdown(0);
+    },
+  };
+}
+
 // --- Startup --------------------------------------------------------------
 
 async function start(){
@@ -345,6 +374,7 @@ async function start(){
     client,
     tokens:createProjectTokenStore(),
     memory,
+    tools:toolsSettings(layout,lang),
     compiled:contract.doc,
     createRegistry:(root)=>createMediaRegistry({root}),
     validateParams:(method,params)=>validators.check(`${method}.params`,params,`${method}.params`),

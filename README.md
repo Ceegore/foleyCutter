@@ -73,9 +73,10 @@ The full manual, including batches, loops, request lists and renaming, is
 
 The app starts in English, or in German when Windows is set to German. You can change this at
 any time under **Settings** (the gear button on the start screen and in the project header);
-the choice is remembered.
+the choice is remembered. Settings also shows which FFmpeg the app uses and, in the installed
+app, lets you change it.
 
-![Settings dialog with the language choice](docs/screenshots/06-settings.png)
+![Settings dialog with the language choice and the FFmpeg in use](docs/screenshots/06-settings.png)
 
 ## What else it does
 

@@ -1,5 +1,26 @@
 # Foley Sound Studio – Status
 
+## Stand 2026-12-23: Version 0.1.2, FFmpeg in den Einstellungen
+
+Quellstand `v0.1.2`. Neu gegenüber 0.1.1:
+
+Die Einstellungen zeigen, welches FFmpeg die Anwendung benutzt (Version, Pfade von
+`ffmpeg.exe` und `ffprobe.exe`). In der installierten Anwendung lässt es sich dort ändern:
+**Ändern …** öffnet die Ordnerwahl im Hauptprozess, die Engine prüft und trägt die Programme
+ein, und das neue FFmpeg gilt nach einem Neustart (**Jetzt neu starten** oder beim nächsten
+Start). Die laufende Engine behält bis dahin ihr FFmpeg. Im Checkout legt die Einrichtung das
+FFmpeg fest; dort wird es nur angezeigt. Der Renderer nennt dabei nie einen Pfad.
+
+| Prüfung | Ergebnis |
+|---|---|
+| Desktop: Typprüfung, Build, Node-Tests | sauber; 242 von 242 (7 neu: Brücke, Preload, Ablauf der Änderung) |
+| Checkout, echte Anwendung: Nutzerweg (en, de), Produkt, Blackspots, Boot, Sprache | bestanden; die Sprachtests prüfen zusätzlich die Anzeige in den Einstellungen in beiden Sprachen |
+| Installierte Anwendung (Testpaket aus dem Arbeitsstand), `installed.e2e.mjs` | 3 von 3: Anzeige von Version und Pfaden; falscher Ordner wird gemeldet und ändert nichts; abgebrochene Auswahl ändert nichts; ein anderer Ordner wird eingetragen; **Jetzt neu starten** beendet die Anwendung und startet eine neue Instanz; nach dem Neustart gilt das neue FFmpeg |
+
+Die Engine ist unverändert (Engine-Tests daher nicht erneut gelaufen). Nicht geprüft: das
+Fenster der neu gestarteten Instanz (der Test stellt nur fest, dass sie startet) und die
+Ordnerauswahl des Betriebssystems selbst (im Test beantwortet).
+
 ## Stand 2026-12-23: Version 0.1.1 mit Installationspaket
 
 Quellstand `v0.1.1`. Neu gegenüber 0.1.0, Begründung in [decisions.md](decisions.md), ADR-024:
