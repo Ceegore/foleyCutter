@@ -1,0 +1,53 @@
+.splash-recent h2 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+
+.splash-recent ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.splash-recent li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.splash-recent__open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 7px 8px;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--fg-primary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.splash-recent__open:hover:not(:disabled) {
+  background: var(--bg-panel-2);
+}
+
+.splash-recent__open:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.splash-recent__open span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--fg-muted);
+  font-size: 11px;
+}

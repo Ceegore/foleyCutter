@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {importWindows} from '../main/lib/import_windows.mjs';
+import {mkdtemp,mkdir,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {expandPaths,importWindows,MAX_FILES,SUPPORTED_EXTENSIONS} from '../main/lib/import_windows.mjs';
 
 function sha(s){return createHash('sha256').update(s).digest('hex');}
 
@@ -78,93 +81,68 @@ test('files import.preview chunked by 16 and returns aggregate',async()=>{
   assert.equal(res.items.length,17);
 });
 
-test('too many file paths rejected with TOO_MANY_PATHS',async()=>{
+test('too many files rejected before any call',async()=>{
   const paths=Array.from({length:501},(_,i)=>`C:\\src\\f${i}.wav`);
   const client=makeClient(()=>{throw new Error('should not call');});
   await assert.rejects(
     importWindows({method:'import.commit',folder:false,params:{paths,mutation_token:'m'},client,validateParams:noop,validateResult:noop,guard:noop}),
-    (e)=>e.code==='TOO_MANY_PATHS',
+    (e)=>e.code==='TOO_MANY_FILES',
   );
   assert.equal(client.calls.length,0);
 });
 
-test('folder paging: first call carries file_limit/file_offset, later carries listing_id',async()=>{
-  const listing=sha('listing-1');
-  const client=makeClient((method,params)=>{
-    if(params.file_offset===0){
-      return {
-        items:[{basename:'a'},{basename:'b'}],
-        errors:[{basename:'bad',code:'BAD_MEDIA'}],
-        file_total:20,
-        listing_id:listing,
-      };
-    }
-    return {
-      items:params.file_offset===16?[{basename:'c'}]:[],
-      errors:[],
-      file_total:20,
-      listing_id:listing,
-    };
-  });
-  const res=await importWindows({
-    method:'import.commit',
-    folder:true,
-    params:{paths:['C:\\src'],mutation_token:'m2',recurse:true},
-    client,
-    validateParams:noop,
-    validateResult:noop,
-    guard:noop,
-  });
-  assert.equal(client.calls.length,2);
-  const first=client.calls[0].params;
-  assert.equal(first.file_limit,16);
-  assert.equal(first.file_offset,0);
-  assert.equal('listing_id'in first,false);
-  assert.deepEqual(first.paths,['C:\\src']);
-  assert.equal(first.mutation_token,sha('import.commit\u0000m2\u00000'));
-  const second=client.calls[1].params;
-  assert.equal(second.file_limit,16);
-  assert.equal(second.file_offset,16);
-  assert.equal(second.listing_id,listing);
-  assert.equal(second.mutation_token,sha('import.commit\u0000m2\u000016'));
-  assert.equal(res.items.length,3);
-  assert.equal(res.errors.length,1);
+test('extension list and file limit match the engine',async()=>{
+  const media=await readFile(new URL('../../../engine/foley_engine/lib/media.py',import.meta.url),'utf8');
+  const block=/^FORMATS = \{([\s\S]*?)^\}/m.exec(media)[1];
+  const engine=[...block.matchAll(/^\s*"([a-z0-9]+)":/gm)].map(m=>m[1]);
+  assert.deepEqual([...SUPPORTED_EXTENSIONS].sort(),engine.sort());
+  const ingest=await readFile(new URL('../../../engine/foley_engine/ingest.py',import.meta.url),'utf8');
+  assert.equal(MAX_FILES,Number(/^MAX_FILES_PER_COMMIT = (\d+)/m.exec(ingest)[1]));
+  const preload=await readFile(new URL('../preload/index.cjs',import.meta.url),'utf8');
+  assert.equal(MAX_FILES,Number(/^const MAX_FILES=(\d+);/m.exec(preload)[1]));
 });
 
-test('folder empty enumeration (file_total 0) returns immediately',async()=>{
-  const listing=sha('empty');
-  const client=makeClient(()=>({items:[],errors:[],file_total:0,listing_id:listing}));
-  const res=await importWindows({
-    method:'import.preview',
-    folder:true,
-    params:{paths:['C:\\src'],recurse:true},
-    client,
-    validateParams:noop,
-    validateResult:noop,
-    guard:noop,
-  });
-  assert.equal(client.calls.length,1);
-  assert.deepEqual(res,{items:[],errors:[]});
+test('expandPaths walks folders, keeps media only, sorts and removes duplicates',async(t)=>{
+  const root=await realpath(await mkdtemp(join(tmpdir(),'foley-expand-')));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await mkdir(join(root,'sub','deep'),{recursive:true});
+  for(const f of ['b.wav','A.MP4','notes.txt','sub/c.flac','sub/deep/d.opus'])await writeFile(join(root,f),'xy');
+  const got=await expandPaths([root,join(root,'b.wav'),join(root,'missing.wav')]);
+  assert.deepEqual(new Set(got.paths),new Set(['A.MP4','b.wav','sub/c.flac','sub/deep/d.opus'].map(f=>join(root,f))));
+  assert.equal(got.paths.length,4);
+  assert.deepEqual(got.sizes,[2,2,2,2]);
+  assert.deepEqual(got.errors.map(e=>[e.basename,e.code]).sort(),[['missing.wav','SOURCE_MISSING'],['notes.txt','UNSUPPORTED_SOURCE_FORMAT']]);
 });
 
-test('folder missing listing_id => BAD_RESULT on first page',async()=>{
-  const client=makeClient(()=>({items:[],errors:[],file_total:5}));
-  await assert.rejects(
-    importWindows({method:'import.commit',folder:true,params:{paths:['C:\\src'],mutation_token:'m'},client,validateParams:noop,validateResult:noop,guard:noop}),
-    (e)=>e.code==='BAD_RESULT',
-  );
+test('expandPaths accepts 500 files and rejects 501',async(t)=>{
+  const root=await realpath(await mkdtemp(join(tmpdir(),'foley-expand-max-')));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await Promise.all(Array.from({length:500},(_,i)=>writeFile(join(root,`f${i}.wav`),'x')));
+  assert.equal((await expandPaths([root])).paths.length,500);
+  await writeFile(join(root,'one-more.wav'),'x');
+  await assert.rejects(expandPaths([root]),(e)=>e.code==='TOO_MANY_FILES');
 });
 
-test('folder changed listing_id => IMPORT_PARTIAL',async()=>{
-  const a=sha('L1'),b=sha('L2');
-  const client=makeClient((method,params)=>{
-    if(params.file_offset===0)return {items:[],errors:[],file_total:20,listing_id:a};
-    return {items:[],errors:[],file_total:20,listing_id:b};
-  });
-  await assert.rejects(
-    importWindows({method:'import.commit',folder:true,params:{paths:['C:\\src'],mutation_token:'m'},client,validateParams:noop,validateResult:noop,guard:noop}),
-    (e)=>e.code==='IMPORT_PARTIAL',
-  );
+test('preview refs identify files even with equal names; commit sends the chosen stream',async()=>{
+  const paths=['C:\\a\\take.mkv','C:\\b\\take.mkv','C:\\b\\z.wav'];
+  const preview=makeClient((m,q)=>({items:q.paths.map(p=>({basename:p.split('\\').pop(),path:p})).reverse(),errors:[]}));
+  const seen=await importWindows({method:'import.preview',params:{paths},client:preview,validateParams:noop,validateResult:noop,guard:noop});
+  assert.equal(seen.items.length,3);
+  for(const item of seen.items)assert.equal(paths[item.ref],item.path);
+  const commit=makeClient((m,q)=>({items:q.paths.map(p=>({basename:p})),errors:[]}));
+  await importWindows({method:'import.commit',params:{paths,mutation_token:'m'},streams:{1:3},client:commit,validateParams:noop,validateResult:noop,guard:noop});
+  assert.deepEqual(commit.calls.map(c=>[c.params.paths,c.params.stream_index]),
+    [[[paths[0]],undefined],[[paths[1]],3],[[paths[2]],undefined]]);
+  assert.equal(new Set(commit.calls.map(c=>c.params.mutation_token)).size,3);
+});
+
+test('large files are committed in small packets with progress',async()=>{
+  const paths=Array.from({length:5},(_,i)=>`C:\\src\\f${i}.mkv`);
+  const client=makeClient((m,q)=>({items:q.paths.map(p=>({basename:p})),errors:[]}));
+  const progress=[];
+  await importWindows({method:'import.commit',params:{paths,mutation_token:'m'},sizes:[3e8,3e8,3e8,1,1],client,validateParams:noop,validateResult:noop,guard:noop,onProgress:p=>progress.push([p.done,p.total])});
+  assert.deepEqual(client.calls.map(c=>c.params.paths.length),[1,1,1,2]);
+  assert.deepEqual(progress,[[0,5],[1,5],[2,5],[3,5],[5,5]]);
 });
 
 test('missing mutation_token on files => BAD_PARAMS from validator',async()=>{
@@ -242,4 +220,15 @@ test('results are aggregated and no internal fields leak into params',async()=>{
   });
   const q=client.calls[0].params;
   assert.deepEqual(Object.keys(q).sort(),['mutation_token','paths']);
+});
+
+test('long sources are committed one per call, short ones together',async()=>{
+  const MB=1024*1024;
+  const paths=['a','b','c','d','e'].map(n=>`C:\\src\\${n}.mp3`);
+  const client=makeClient((m,params)=>({items:params.paths.map(p=>({basename:p})),errors:[]}));
+  await importWindows({
+    method:'import.commit',params:{paths,mutation_token:'m'},sizes:[MB,MB,28*MB,28*MB,900*MB],client,
+    validateParams:noop,validateResult:noop,guard:noop,
+  });
+  assert.deepEqual(client.calls.map(c=>c.params.paths.length),[3,1,1]);
 });

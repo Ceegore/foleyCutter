@@ -8,6 +8,8 @@ import {fileURLToPath} from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import {RpcClient} from './lib/rpc_client.mjs';
 import {createMediaRegistry} from './lib/media_registry.mjs';
+import {createUiMemory} from './lib/ui_memory.mjs';
+import {setMainLang,startLanguage} from './lib/main_text.mjs';
 import {createBridge,createProjectTokenStore,CHANNEL} from './bridge.mjs';
 import {loadTools} from '../../../scripts/local-tools.mjs';
 
@@ -17,6 +19,7 @@ const engineDir=resolve(repoRoot,'engine');
 const uiRoot=resolve(repoRoot,'apps/desktop/dist');
 const UI_URL='app://studio/index.html';
 const UI_HOST='studio';
+const UI_ORIGIN=`app://${UI_HOST}`;
 const MEDIA_HOST='media';
 const MAX_LINE=1024*1024;
 const DIALECT='https://json-schema.org/draft/2020-12/schema';
@@ -39,11 +42,13 @@ const MIME_BY_EXT=new Map([
   ['.png','image/png'],
   ['.woff2','font/woff2'],
 ]);
-const CSP=["default-src 'none'","script-src 'self'","style-src 'self' 'unsafe-inline'","img-src 'self' data:","font-src 'self'","media-src foley:","connect-src 'none'","frame-ancestors 'none'","base-uri 'none'","form-action 'none'","worker-src 'self' blob:"].join('; ');
+const CSP=["default-src 'none'","script-src 'self'","style-src 'self' 'unsafe-inline'","img-src 'self' data:","font-src 'self'","media-src foley:","connect-src foley:","frame-ancestors 'none'","base-uri 'none'","form-action 'none'","worker-src 'self' blob:"].join('; ');
 
 protocol.registerSchemesAsPrivileged([
   {scheme:'app',privileges:{standard:true,secure:true,supportFetchAPI:true}},
-  {scheme:'foley',privileges:{standard:true,secure:true,stream:true}},
+  // fetch() nur fuer nahtlose Loops; foley: liefert ausschliesslich Dateien mit
+  // gueltigem Medientoken aus dem offenen Projekt.
+  {scheme:'foley',privileges:{standard:true,secure:true,stream:true,supportFetchAPI:true,corsEnabled:true}},
 ]);
 
 let win=null;
@@ -182,6 +187,24 @@ function buildValidators(contractDoc){
   }};
 }
 
+// Text und Zusatzangaben der Engine zu einem Fehlercode.
+function engineText(e,code){
+  if(code==='INTERNAL_ERROR'||typeof e.text!=='string')return {};
+  // Die Engine haengt den Code teils in Klammern an; er steht schon in `code`.
+  const text=e.text.replace(/\s+/g,' ').trim().replace(` (${code})`,'').slice(0,1000);
+  const plain=e.details!==null&&typeof e.details==='object'&&Object.keys(e.details).length>0;
+  return {...(text&&text!==code?{message:text}:{}),...(plain?{details:e.details}:{})};
+}
+
+// Umgebung vor gespeicherter Wahl vor Betriebssystem, siehe startLanguage.
+function chooseLanguage(memory){
+  const ask=(name)=>{try{return typeof app[name]==='function'?app[name]():undefined;}catch{return undefined;}};
+  return startLanguage({
+    env:process.env.FOLEY_LANG,stored:memory?.lang(),
+    preferred:ask('getPreferredSystemLanguages'),locale:ask('getLocale'),
+  });
+}
+
 // --- Startup --------------------------------------------------------------
 
 async function start(){
@@ -192,6 +215,10 @@ async function start(){
   const validators=buildValidators(contract.doc);
   if(!contract.methods.includes('shutdown'))throw new Error('SHUTDOWN_METHOD_MISSING');
 
+  const memory=typeof app.getPath==='function'?createUiMemory(join(app.getPath('userData'),'ui-memory.json')):null;
+  const lang=chooseLanguage(memory);
+  setMainLang(lang);
+
   // Kein Kind-Env: Tools laufen mit geerbtem Minimal-Kontext, nie Secrets.
   client=new RpcClient({
     executable:python,
@@ -199,16 +226,20 @@ async function start(){
     cwd:engineDir,
     methods:contract.methods,
     maxLine:MAX_LINE,
-    env:safeChildEnv(),
+    env:{...safeChildEnv(),FOLEY_LANG:lang},
   });
 
-  const hello=await client.call('hello',{protocol_version:1},60000);
+  // Vor der ersten Antwort prueft die Engine die Werkzeuge (rund 500 MB lesen).
+  // Auf einem ausgelasteten Rechner dauert das laenger als eine Minute; ein
+  // zu knappes Limit beendete die Anwendung dann ohne Fenster.
+  const hello=await client.call('hello',{protocol_version:1},180000);
   validators.check('hello.result',hello,'hello.result');
   if(hello.protocol_version!==1)throw new Error('PROTOCOL_MISMATCH');
 
   bridge=createBridge({
     client,
     tokens:createProjectTokenStore(),
+    memory,
     compiled:contract.doc,
     createRegistry:(root)=>createMediaRegistry({root}),
     validateParams:(method,params)=>validators.check(`${method}.params`,params,`${method}.params`),
@@ -242,14 +273,17 @@ async function start(){
       'Cross-Origin-Resource-Policy':'same-origin',
     }});
   });
-  ses.protocol.handle('foley',req=>{
-    if(req.url.startsWith(`foley://${MEDIA_HOST}/asset/`))return bridge.handleMedia(req);
-    return new Response(null,{status:404});
+  ses.protocol.handle('foley',async req=>{
+    if(!req.url.startsWith(`foley://${MEDIA_HOST}/asset/`))return new Response(null,{status:404});
+    const res=await bridge.handleMedia(req);
+    res.headers.set('Access-Control-Allow-Origin',UI_ORIGIN);
+    return res;
   });
 
   win=new BrowserWindow({width:1280,height:840,show:false,backgroundColor:'#111315',webPreferences:{
     session:ses,
     preload:resolve(repoRoot,'apps/desktop/preload/index.cjs'),
+    additionalArguments:[`--foley-lang=${lang}`],
     sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,webviewTag:false,
     allowRunningInsecureContent:false,spellcheck:false,
   }});
@@ -280,7 +314,7 @@ async function start(){
     try{return {ok:true,value:await bridge.dispatch(payload)};}
     catch(e){
       const code=typeof e?.code==='string'&&/^[A-Z0-9_]{1,80}$/.test(e.code)?e.code:'INTERNAL_ERROR';
-      return {ok:false,code};
+      return {ok:false,code,...engineText(e,code)};
     }
   });
 

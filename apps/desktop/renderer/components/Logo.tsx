@@ -1,3 +1,5 @@
+import { t } from '../i18n/index.ts';
+
 export function LogoMark({ size = 28 }: { size?: number }): JSX.Element {
   return (
     <svg
@@ -6,7 +8,7 @@ export function LogoMark({ size = 28 }: { size?: number }): JSX.Element {
       width={size}
       height={size}
       role="img"
-      aria-label="Foley Sound Studio Logo"
+      aria-label={t('common.logo')}
     >
       <defs>
         <linearGradient id="logo-mint" x1="0" y1="0" x2="1" y2="1">
@@ -48,7 +50,7 @@ export function WaveIllustration(): JSX.Element {
       width="100%"
       height="100%"
       role="img"
-      aria-label="Abstrakte Klangkurve">
+      aria-label={t('common.waveArt')}>
       <defs>
         <linearGradient id="il-mint" x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="#3aa896" stopOpacity="0.45" />

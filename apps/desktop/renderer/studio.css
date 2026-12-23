@@ -1350,6 +1350,10 @@ code,
   overflow: hidden;
 }
 
+.modal--small {
+  width: min(380px, 100%);
+}
+
 .modal__head {
   display: flex;
   align-items: center;
@@ -1551,4 +1555,59 @@ code,
   .app-grid {
     grid-template-columns: 360px minmax(0, 1fr) 400px;
   }
+}
+
+/* ---------- Schneiden: Griffe, Legende, Zeitfelder ---------- */
+.wave--grab-start,
+.wave--grab-end {
+  cursor: ew-resize;
+}
+
+.wave--grab-move {
+  cursor: grab;
+}
+
+.wave--grab-create {
+  cursor: crosshair;
+}
+
+.trim-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 14px 10px;
+  flex-shrink: 0;
+}
+
+.trim-bar__hint {
+  color: var(--warning);
+  font-size: 11px;
+}
+
+.field__error {
+  color: var(--danger);
+  font-size: 11px;
+}
+
+.key-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 8px 14px;
+  list-style: none;
+  color: var(--fg-muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.key-legend kbd {
+  padding: 0 4px;
+  border: 1px solid var(--border-fore);
+  border-radius: var(--radius-xs);
+  background: var(--bg-inset);
+  color: var(--fg-secondary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
 }

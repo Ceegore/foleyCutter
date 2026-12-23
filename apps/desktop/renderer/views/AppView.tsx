@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { t } from '../i18n/index.ts';
 import { useStudioStore } from '../state/StudioStore';
 import { useStudio } from '../state/StudioProvider';
 import { SplashView } from './SplashView';
 import { AppHeader } from './AppHeader';
 import { ImportPanel } from './ImportPanel';
-import { CenterView } from './CenterView';
+import { CenterView, type PlaySequence } from './CenterView';
 import { RightRail } from './RightRail';
 import { ActionRail } from './ActionRail';
 import { Toasts } from '../components/Toasts';
@@ -13,14 +14,15 @@ export function AppView(): JSX.Element {
   const { state } = useStudioStore();
   const { helloError, connected } = useStudio();
   const [showSplash, setShowSplash] = useState(!state.projectId);
-  const playbackRef = useRef<
-    ((ids: string[], loop: boolean, nextRound?: () => Promise<string[]>) => void) | null
-  >(null);
+  const playbackRef = useRef<PlaySequence | null>(null);
+  const playSequence = useCallback<PlaySequence>((candidates, loop, nextRound) => {
+    playbackRef.current?.(candidates, loop, nextRound);
+  }, []);
 
   if (!connected && helloError) {
     return (
       <div className="boot-error" role="alert">
-        <h1>Controller nicht erreichbar</h1>
+        <h1>{t('common.engineUnreachable')}</h1>
         <p>{helloError}</p>
       </div>
     );
@@ -41,11 +43,7 @@ export function AppView(): JSX.Element {
       <main className="app-grid">
         <ImportPanel />
         <CenterView playbackRef={playbackRef} />
-        <RightRail
-          onSequence={(ids, loop, nextRound) => {
-            playbackRef.current?.(ids, loop, nextRound);
-          }}
-        />
+        <RightRail onSequence={playSequence} />
       </main>
       <ActionRail />
       <Toasts />

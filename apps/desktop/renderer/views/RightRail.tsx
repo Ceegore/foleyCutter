@@ -1,24 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEscapeClose } from '../state/useEscapeClose';
 import { useStudio } from '../state/StudioProvider';
-import { useStudioStore } from '../state/StudioStore';
+import { newMutationToken, useStudioStore, type Decision } from '../state/StudioStore';
 import { type Candidate } from '../state/studio-api';
+import { describeError, describeWarning } from '../state/errors';
+import { t } from '../i18n/index.ts';
+import { useLang } from '../i18n/useLang.ts';
 import { Icon } from '../components/Icon';
 import { BusyBar, EmptyState } from '../components/Busy';
-import { formatFrameCompact } from '../components/Format';
+import { InlineError } from '../components/InlineError';
+import { CandidateRow } from './CandidateRow';
+import type { PlaySequence } from './CenterView';
 import './review.css';
 
 export interface RightRailProps {
-  onSequence?: (ids: string[], loop: boolean, nextRound?: () => Promise<string[]>) => void;
+  onSequence?: PlaySequence;
 }
 
-type Decision = 'accepted' | 'rejected' | 'deferred';
 type FilterDecision = 'all' | 'unreviewed' | 'accepted' | 'rejected' | 'deferred' | 'warnings';
-
-interface DecisionFilterOption {
-  value: FilterDecision;
-  label: string;
-}
 
 interface BulkResultItem {
   candidate_id?: string;
@@ -60,56 +59,52 @@ interface UndoOutcome {
 
 const PAGE_LIMIT = 200;
 const BULK_LIMIT = 200;
-const DECISION_FILTERS: ReadonlyArray<DecisionFilterOption> = [
-  { value: 'all', label: 'Alle' },
-  { value: 'unreviewed', label: 'Offen' },
-  { value: 'accepted', label: 'Akzeptiert' },
-  { value: 'rejected', label: 'Abgelehnt' },
-  { value: 'deferred', label: 'Zurückgestellt' },
-  { value: 'warnings', label: 'Mit Warnung' },
+// Beschriftung: review.filter.<wert>
+const DECISION_FILTERS: readonly FilterDecision[] = [
+  'all',
+  'unreviewed',
+  'accepted',
+  'rejected',
+  'deferred',
+  'warnings',
 ];
 
 function errorText(err: unknown): string {
   if (err instanceof Error) return err.message;
-  return 'Unbekannter Fehler';
-}
-
-async function newMutationToken(): Promise<string> {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-function decisionLabel(decision: 'accepted' | 'rejected' | 'deferred'): string {
-  if (decision === 'accepted') return 'Akzeptiert';
-  if (decision === 'rejected') return 'Abgelehnt';
-  return 'Zurückgestellt';
-}
-
-function warningKey(c: Candidate, code: string): string {
-  return `${c.candidate_id}:${c.revision_id}:${code}`;
-}
-
-function warningLabel(code: string): string {
-  return code === 'SEMANTIC_QUALITY_NOT_CHECKED' ? 'Klang bitte selbst prüfen' : code;
+  return t('review.unknownError');
 }
 
 export function RightRail({ onSequence }: RightRailProps): JSX.Element {
-  const { studio, notify } = useStudio();
-  const { state, selectCandidate, selectItem, loadCandidates, setDecision } = useStudioStore();
+  const lang = useLang();
+  const { studio, notify, notifyError } = useStudio();
+  const {
+    state,
+    prefs,
+    setPrefs,
+    loadCandidates,
+    decide,
+    undoLast,
+    recordUndo,
+    dropUndo,
+    hasUndo,
+    isAcked,
+    setAcks,
+    focusCandidate,
+    setVisibleList,
+  } = useStudioStore();
 
   const [filter, setFilter] = useState<FilterDecision>('all');
   const [search, setSearch] = useState('');
   const [offset, setOffset] = useState(0);
   const [filtered, setFiltered] = useState<Candidate[]>([]);
   const [total, setTotal] = useState(0);
+  const [loadedOffset, setLoadedOffset] = useState(0);
   const [counts, setCounts] = useState<ScopeCounts | null>(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
 
   const [marked, setMarked] = useState<Set<string>>(() => new Set());
   const [markingScope, setMarkingScope] = useState(false);
-  const [acked, setAcked] = useState<Set<string>>(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [confirmDecision, setConfirmDecision] = useState<Decision | null>(null);
@@ -121,6 +116,8 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
   useEscapeClose(confirmDecision !== null, () => setConfirmDecision(null), bulkBusy);
 
   const requestIdRef = useRef(0);
+  /** Nach dem Blättern per Pfeiltaste zu wählende Zeile der neuen Seite. */
+  const edgeRef = useRef<'first' | 'last' | null>(null);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -169,10 +166,12 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
         };
         if (!mountedRef.current || requestIdRef.current !== reqId) return;
         setFiltered(Array.isArray(res?.items) ? res.items : []);
+        setLoadedOffset(nextOffset);
         setTotal(typeof res?.total === 'number' ? res.total : 0);
         setCounts(res?.counts && typeof res.counts.total === 'number' ? res.counts : null);
       } catch (err) {
         if (!mountedRef.current || requestIdRef.current !== reqId) return;
+        edgeRef.current = null;
         setListError(errorText(err));
       } finally {
         if (mountedRef.current && requestIdRef.current === reqId) setListLoading(false);
@@ -181,11 +180,21 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     [studio, decisionParam, trimmedSearch, filter],
   );
 
+  const fetchListRef = useRef(fetchList);
+  fetchListRef.current = fetchList;
+  const offsetRef = useRef(offset);
+  offsetRef.current = offset;
+  const refetch = useCallback(() => fetchListRef.current(offsetRef.current), []);
+
   useEffect(() => {
-    if (!studio) return undefined;
     void fetchList(offset);
-    return undefined;
-  }, [studio, fetchList, offset, state.lastRender?.candidate_id, state.candidates]);
+  }, [fetchList, offset]);
+
+  // Schnell aufeinanderfolgende Entscheidungen lösen nur eine Abfrage aus.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void refetch(), 120);
+    return () => window.clearTimeout(timer);
+  }, [state.candidates, refetch]);
 
   // Filterwechsel setzt die Seite zurück; auch der Warnungsfilter ist ein
   // eigener Scope, obwohl er denselben Decision-Parameter nutzt.
@@ -202,7 +211,25 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     }
   }, [offset, total]);
 
-  const visibleItems = filtered;
+  // Der Store kennt Entscheidungen und neue Fassungen vor der Listenabfrage;
+  // je Variante gilt der neuere Stand.
+  const latest = useMemo(
+    () => new Map(state.candidates.map((c) => [c.candidate_id, c])),
+    [state.candidates],
+  );
+  const visibleItems = useMemo(
+    () =>
+      filtered.map((c) => {
+        const known = latest.get(c.candidate_id);
+        return known && known.state_version > c.state_version ? known : c;
+      }),
+    [filtered, latest],
+  );
+
+  const sourceArtifacts = useMemo(
+    () => new Map(state.items.map((i) => [i.track_id, i.artifact_id])),
+    [state.items],
+  );
 
   const stats = useMemo(() => {
     if (counts) {
@@ -229,14 +256,14 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
   const markedCandidates = useMemo<Candidate[]>(() => {
     const known = new Map<string, Candidate>();
     for (const c of state.candidates) known.set(c.candidate_id, c);
-    for (const c of filtered) known.set(c.candidate_id, c);
+    for (const c of visibleItems) known.set(c.candidate_id, c);
     const out: Candidate[] = [];
     for (const id of marked) {
       const c = known.get(id);
       if (c) out.push(c);
     }
     return out;
-  }, [marked, state.candidates, filtered]);
+  }, [marked, state.candidates, visibleItems]);
 
   const toggleMark = useCallback((id: string) => {
     setMarked((prev) => {
@@ -316,22 +343,12 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
 
   const nextSequenceRound = useCallback(async () => {
     const items = await resolvePlaylistRef.current();
-    if (!items.length) notify('Keine abspielbaren Varianten mehr.');
-    return items.map((c) => c.artifact_id);
+    if (!items.length) notify(t('review.sequenceEnded'));
+    return items;
   }, [notify]);
 
   const clearMarks = useCallback(() => {
     setMarked(new Set());
-  }, []);
-
-  const toggleAck = useCallback((c: Candidate, code: string) => {
-    const key = warningKey(c, code);
-    setAcked((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
   }, []);
 
   const missingAcks = useMemo<string[]>(() => {
@@ -339,20 +356,22 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     const missing: string[] = [];
     for (const c of markedCandidates) {
       for (const w of c.warnings) {
-        if (!acked.has(warningKey(c, w))) {
-          missing.push(`${c.name || c.candidate_id.slice(0, 8)}: ${w}`);
+        if (!isAcked(c, w)) {
+          missing.push(`${c.name || c.candidate_id.slice(0, 8)}: ${describeWarning(w)}`);
         }
       }
     }
     return missing;
-  }, [confirmDecision, markedCandidates, acked]);
+    // `lang`: die Liste enthält übersetzte Warnungstexte.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirmDecision, markedCandidates, isAcked, lang]);
 
   const requestBulk = useCallback(
     (decision: Decision) => {
       setBulkError(null);
       setUndoOutcome(null);
       if (!markedCandidates.length) {
-        setBulkError('Keine Variante markiert.');
+        setBulkError(t('review.noneMarked'));
         return;
       }
       setConfirmDecision(decision);
@@ -365,13 +384,13 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     const decision = confirmDecision;
     const items = markedCandidates;
     if (!items.length) {
-      setBulkError('Keine Variante markiert.');
+      setBulkError(t('review.noneMarked'));
       return;
     }
     if (decision === 'accepted') {
       for (const c of items) {
-        if (c.warnings.some((w) => !acked.has(warningKey(c, w)))) {
-          setBulkError('Alle Warnungen der ausgewählten Varianten müssen bestätigt werden.');
+        if (c.warnings.some((w) => !isAcked(c, w))) {
+          setBulkError(t('review.acksRequired'));
           return;
         }
       }
@@ -396,7 +415,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
       };
       if (decision === 'accepted' && c.warnings.length > 0) {
         const wanted = Array.from(new Set(c.warnings));
-        const allAcked = wanted.every((w) => acked.has(warningKey(c, w)));
+        const allAcked = wanted.every((w) => isAcked(c, w));
         if (allAcked) entry['ack'] = wanted.slice();
       }
       return entry;
@@ -406,7 +425,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
       // werden in independente, aber vollständig protokollierte Chunks geteilt.
       for (let start = 0; start < items.length; start += BULK_LIMIT) {
         const chunk = items.slice(start, start + BULK_LIMIT);
-        const token = await newMutationToken();
+        const token = newMutationToken();
         const res = (await studio.call('review.bulk', {
           kind: `review.bulk.${decision}`,
           mutation_token: token,
@@ -422,6 +441,10 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
         const actionId = typeof res?.action_id === 'string' ? res.action_id : '';
         if (actionId && res?.applied_ids?.length) {
           actions.push({ action_id: actionId, applied_ids: res.applied_ids });
+          const ids = res.applied_ids.flatMap((e) => (e.candidate_id ? [e.candidate_id] : []));
+          recordUndo(actionId, ids);
+          // Erledigte Markierungen lösen; Konflikte bleiben markiert.
+          setMarked((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
         }
       }
       if (!mountedRef.current) return;
@@ -436,19 +459,30 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
       const failedConflicts = allResults.filter((r) => r.status === 'conflict');
       if (applied === 0 && (skipped > 0 || conflict > 0)) {
         notify(
-          `Sammelbewertung nicht übernommen · ${applied} übernommen · ${skipped} übersprungen · ${conflict} Konflikt(e)`,
+          t('review.bulkNotApplied', {
+            details: [
+              t('review.countApplied', { count: applied }),
+              t('review.countSkipped', { count: skipped }),
+              t('review.countConflicts', { count: conflict }),
+            ].join(' · '),
+          }),
           'error',
         );
       } else {
         notify(
-          `Sammelbewertung: ${applied} übernommen${skipped ? ` · ${skipped} übersprungen` : ''}${conflict ? ` · ${conflict} Konflikt(e)` : ''}`,
+          t('review.bulkDone', {
+            details: [
+              t('review.countApplied', { count: applied }),
+              ...(skipped ? [t('review.countSkipped', { count: skipped })] : []),
+              ...(conflict ? [t('review.countConflicts', { count: conflict })] : []),
+            ].join(' · '),
+          }),
         );
       }
       if (failedConflicts.length > 0 && failedConflicts[0]?.code) {
-        setBulkError(`Konflikte: ${failedConflicts[0].code}`);
+        setBulkError(failedConflicts[0].code);
       }
       await loadCandidates();
-      await fetchList(offset);
     } catch (err) {
       if (!mountedRef.current) return;
       if (actions.length) {
@@ -461,17 +495,21 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
         setLastBulkActions(actions);
         setConfirmDecision(null);
         await loadCandidates();
-        await fetchList(offset);
       }
       const msg = errorText(err);
       setBulkError(msg);
-      notify(`Sammelbewertung fehlgeschlagen: ${msg}`, 'error');
+      notifyError(msg, t('review.bulkFailedPrefix'));
     } finally {
       if (mountedRef.current) setBulkBusy(false);
     }
-  }, [studio, confirmDecision, markedCandidates, acked, notify, loadCandidates, fetchList, offset]);
+  }, [studio, confirmDecision, markedCandidates, isAcked, notify, notifyError, recordUndo, loadCandidates]);
 
-  const canUndo = useMemo(() => lastBulkActions.length > 0, [lastBulkActions]);
+  // Strg+Z kann die Sammelaktion schon zurückgenommen haben.
+  const canUndo = useMemo(
+    () => lastBulkActions.some((action) => hasUndo(action.action_id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lastBulkActions, state.undoCount, hasUndo],
+  );
 
   const undoBulk = useCallback(async () => {
     if (!studio || lastBulkActions.length === 0) return;
@@ -479,7 +517,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
       action.applied_ids.map((entry) => ({ actionId: action.action_id, entry })),
     );
     if (!applied.length) {
-      setBulkError('Nichts zum Rückgängigmachen.');
+      setBulkError(t('review.nothingToUndo'));
       return;
     }
     setUndoBusy(true);
@@ -501,12 +539,11 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
           const fresh = (await studio.call('candidates.detail', { candidate_id: candidateId })) as Candidate;
           const version =
             typeof fresh?.state_version === 'number' ? fresh.state_version : known.state_version;
-          const token = await newMutationToken();
           await studio.call('review.undo', {
             action_id: actionId,
             candidate_id: candidateId,
             expected_state_version: version,
-            mutation_token: token,
+            mutation_token: newMutationToken(),
           });
           outcomes.push({ candidate_id: candidateId, name, ok: true });
         } catch (err) {
@@ -520,48 +557,27 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
       }
       if (!mountedRef.current) return;
       setUndoOutcome(outcomes);
+      setLastBulkActions([]);
+      dropUndo(lastBulkActions.map((action) => action.action_id));
       const okCount = outcomes.filter((o) => o.ok).length;
       const failCount = outcomes.length - okCount;
       notify(
-        `Rückgängig: ${okCount} übernommen${failCount ? ` · ${failCount} nicht möglich` : ''}`,
+        t('review.undoDone', {
+          details: [
+            t('review.countApplied', { count: okCount }),
+            ...(failCount ? [t('review.countFailed', { count: failCount })] : []),
+          ].join(' · '),
+        }),
         failCount > 0 && okCount === 0 ? 'error' : 'info',
       );
       await loadCandidates();
-      await fetchList(offset);
     } catch (err) {
       if (!mountedRef.current) return;
       setBulkError(errorText(err));
     } finally {
       if (mountedRef.current) setUndoBusy(false);
     }
-  }, [studio, lastBulkActions, markedCandidates, state.candidates, notify, loadCandidates, fetchList, offset]);
-
-  const singleDecision = useCallback(
-    async (candidate: Candidate, decision: Decision) => {
-      try {
-        if (decision === 'accepted' && candidate.warnings.length > 0) {
-          const missing = candidate.warnings.filter((w) => !acked.has(warningKey(candidate, w)));
-          if (missing.length > 0) {
-            notify(
-              `Warnungen nicht bestätigt: ${missing.map(warningLabel).join(', ')}`,
-              'error',
-            );
-            return;
-          }
-        }
-        const ackList =
-          decision === 'accepted' && candidate.warnings.length > 0
-            ? Array.from(new Set(candidate.warnings))
-            : [];
-        await setDecision(candidate, decision, ackList);
-        notify(`${decisionLabel(decision)} – ${candidate.name}`);
-        await fetchList(offset);
-      } catch (err) {
-        notify(errorText(err), 'error');
-      }
-    },
-    [acked, setDecision, notify, fetchList, offset],
-  );
+  }, [studio, lastBulkActions, markedCandidates, state.candidates, notify, dropUndo, loadCandidates]);
 
   const playSequence = useCallback(
     async (loop: boolean) => {
@@ -573,40 +589,26 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
         const ordered = await resolvePlaylistRef.current();
         if (!mountedRef.current) return;
         if (!ordered.length) {
-          notify('Keine abspielbaren Varianten in der aktuellen Auswahl.');
+          notify(t('review.nothingPlayable'));
           return;
         }
         onSequence(
-          ordered.map((c) => c.artifact_id),
+          ordered,
           loop,
           loop ? nextSequenceRound : undefined,
         );
       } catch (err) {
-        if (mountedRef.current) notify(errorText(err), 'error');
+        if (mountedRef.current) notifyError(err);
       }
     },
-    [onSequence, nextSequenceRound, notify],
+    [onSequence, nextSequenceRound, notify, notifyError],
   );
 
-  const playOne = useCallback(
-    (c: Candidate) => {
-      if (!onSequence) return;
-      onSequence([c.artifact_id], false);
-    },
-    [onSequence],
-  );
-
-  const handleSelect = useCallback(
-    (c: Candidate) => {
-      // Die Variantenliste ist projektweit. Eine Auswahl aus einer anderen
-      // Quelle muss die Quelle mitziehen, sonst arbeitet der Editor (z. B.
-      // „Vorschläge“) mit Assignment und Track der falschen Quelle.
-      if (state.selectedAssignmentId !== c.assignment_id) {
-        void selectItem(c.assignment_id);
-      }
-      selectCandidate(c.candidate_id);
-    },
-    [state.selectedAssignmentId, selectItem, selectCandidate],
+  const handlePlay = useCallback((c: Candidate) => focusCandidate(c, 'force'), [focusCandidate]);
+  const handleSelect = useCallback((c: Candidate) => focusCandidate(c), [focusCandidate]);
+  const handleDecide = useCallback(
+    (c: Candidate, decision: Decision) => void decide(c, decision),
+    [decide],
   );
 
   const canPrev = offset > 0;
@@ -622,6 +624,37 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
   }, [activeId, visibleItems, state.candidates]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Pfeiltasten und „Nach Entscheidung weiter“ folgen genau dieser Reihenfolge,
+  // auch über den Seitenrand hinaus.
+  useEffect(() => {
+    setVisibleList({
+      items: visibleItems,
+      page: (direction) => {
+        const next = offset + direction * PAGE_LIMIT;
+        if (next < 0 || next >= total) return false;
+        edgeRef.current = direction > 0 ? 'first' : 'last';
+        setOffset(next);
+        return true;
+      },
+    });
+  }, [visibleItems, offset, total, setVisibleList]);
+  useEffect(() => {
+    const edge = edgeRef.current;
+    if (!edge || loadedOffset !== offset) return;
+    edgeRef.current = null;
+    const target = edge === 'first' ? visibleItems[0] : visibleItems.at(-1);
+    if (target) focusCandidate(target);
+  }, [visibleItems, loadedOffset, offset, focusCandidate]);
+
+  // Nur bei neuer Auswahl nachführen; sonst bleibt die Scrollposition stehen.
+  useEffect(() => {
+    if (!activeId) return;
+    scrollRef.current
+      ?.querySelector(`[data-candidate-id="${CSS.escape(activeId)}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [activeId, loadedOffset]);
+
   const markCount = markedCandidates.length;
   // Markierte Varianten gelten filteruebergreifend; Sequenz/Endlos duerfen
   // auch dann nicht gesperrt sein, wenn der aktuelle Filter keine Treffer hat.
@@ -631,179 +664,39 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
     setUndoOutcome(null);
   }, [confirmDecision]);
 
-  const renderRow = (c: Candidate) => {
-    const active = c.candidate_id === activeId;
-    const isMarked = marked.has(c.candidate_id);
-    const seconds = c.rate > 0 ? (c.end_frame_exclusive - c.start_frame) / c.rate : 0;
-    const ackAll =
-      c.warnings.length > 0 && c.warnings.every((w) => acked.has(warningKey(c, w)));
-    return (
-      <li key={c.candidate_id} className="rr-row">
-        <span className="rr-row__mark">
-          <input
-            type="checkbox"
-            checked={isMarked}
-            onChange={() => toggleMark(c.candidate_id)}
-            aria-label={`Variante ${c.name} markieren`}
-          />
-        </span>
-        <button
-          type="button"
-          className={`candidate-row ${active ? 'is-active' : ''} ${c.decision === 'rejected' ? 'is-rejected' : ''}`}
-          onClick={() => handleSelect(c)}
-          aria-pressed={active}
-        >
-          <span className={`dot dot--${c.decision}`} aria-hidden="true" />
-          <span className="candidate-row__name" title={c.name}>
-            {c.name}
-          </span>
-          <span className="candidate-row__time">{seconds.toFixed(2)}s</span>
-          <span className="candidate-row__frames">{formatFrameCompact(c.start_frame, c.rate)}</span>
-          {c.warnings.length ? (
-            <span
-              className="candidate-row__warn"
-              aria-label={`${c.warnings.length} Warnung(en)`}
-              title={c.warnings.map(warningLabel).join(', ')}
-            >
-              <Icon name="alert" size={12} />
-              <span className="rr-warn-count">{c.warnings.length}</span>
-            </span>
-          ) : null}
-        </button>
-        <button
-          type="button"
-          className="rr-play"
-          onClick={(e) => {
-            e.stopPropagation();
-            playOne(c);
-          }}
-          disabled={!onSequence}
-          aria-label={`${c.name} anhören`}
-          title={onSequence ? 'Variante anhören' : 'Player nicht verbunden'}
-          data-testid={`rr-play-${c.candidate_id}`}
-        >
-          <Icon name="play" size={12} />
-        </button>
-        {c.warnings.length > 0 ? (
-          <div className="rr-warn-panel">
-            <div className="rr-warn-panel__head">
-              <span>
-                {c.warnings.length} Warnung(en), {c.warnings.filter((w) => acked.has(warningKey(c, w))).length} bestätigt
-              </span>
-              <label className="rr-ack-all">
-                <input
-                  type="checkbox"
-                  checked={ackAll}
-                  onChange={() => {
-                    setAcked((prev) => {
-                      const next = new Set(prev);
-                      if (ackAll) {
-                        for (const w of c.warnings) next.delete(warningKey(c, w));
-                      } else {
-                        for (const w of c.warnings) next.add(warningKey(c, w));
-                      }
-                      return next;
-                    });
-                  }}
-                  aria-label={`Alle Warnungen von ${c.name} bestätigen`}
-                />
-                <span>Alle</span>
-              </label>
-            </div>
-            <ul className="rr-warn-list">
-              {c.warnings.map((w) => (
-                <li key={w}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={acked.has(warningKey(c, w))}
-                      onChange={() => toggleAck(c, w)}
-                      aria-label={`Warnung ${w} für ${c.name} bestätigen`}
-                    />
-                    <code title={w}>{warningLabel(w)}</code>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        <div className="rr-row__actions">
-          <button
-            type="button"
-            className="btn btn--sm btn--ghost rr-action rr-action--ok"
-            onClick={() => singleDecision(c, 'accepted')}
-            disabled={c.warnings.some((w) => !acked.has(warningKey(c, w)))}
-            title={
-              c.warnings.some((w) => !acked.has(warningKey(c, w)))
-                ? 'Warnungen müssen bestätigt sein'
-                : 'Variante akzeptieren'
-            }
-          >
-            <Icon name="check" size={12} />
-            Annehmen
-          </button>
-          <button
-            type="button"
-            className="btn btn--sm btn--ghost rr-action rr-action--bad"
-            onClick={(e) => {
-              e.stopPropagation();
-              void singleDecision(c, 'rejected');
-            }}
-            title="Variante ablehnen"
-          >
-            <Icon name="x" size={12} />
-            Ablehnen
-          </button>
-          <button
-            type="button"
-            className="btn btn--sm btn--ghost rr-action rr-action--neutral"
-            onClick={(e) => {
-              e.stopPropagation();
-              void singleDecision(c, 'deferred');
-            }}
-            title="Variante zurückstellen"
-          >
-            <Icon name="pause" size={12} />
-            Zurückstellen
-          </button>
-        </div>
-      </li>
-    );
-  };
-
   return (
-    <aside className="panel panel--right rr-panel" aria-label="Varianten">
+    <aside className="panel panel--right rr-panel" aria-label={t('review.title')}>
       <header className="panel__head">
         <h2>
-          <Icon name="chevron" size={14} /> Varianten
+          <Icon name="chevron" size={14} /> {t('review.title')}
         </h2>
         <button
           type="button"
           className="btn btn--sm btn--ghost"
           onClick={() => {
             void loadCandidates();
-            void fetchList(offset);
+            void refetch();
           }}
           disabled={state.candidatesLoading || listLoading}
-          aria-label="Varianten aktualisieren"
+          aria-label={t('review.refreshAria')}
         >
           <Icon name="refresh" size={12} />
-          Aktualisieren
+          {t('review.refresh')}
         </button>
       </header>
 
-      <div className="rr-toolbar" role="toolbar" aria-label="Varianten Filter und Wiedergabe">
-        <div className="rr-tabs" role="tablist" aria-label="Entscheidungsfilter">
-          {DECISION_FILTERS.map((opt) => (
+      <div className="rr-toolbar" role="toolbar" aria-label={t('review.toolbarAria')}>
+        <div className="rr-tabs" role="tablist" aria-label={t('review.filterAria')}>
+          {DECISION_FILTERS.map((value) => (
             <button
-              key={opt.value}
+              key={value}
               type="button"
               role="tab"
-              aria-selected={filter === opt.value}
-              className={`rr-tab ${filter === opt.value ? 'is-active' : ''}`}
-              onClick={() => setFilter(opt.value)}
+              aria-selected={filter === value}
+              className={`rr-tab ${filter === value ? 'is-active' : ''}`}
+              onClick={() => setFilter(value)}
             >
-              {opt.label}
+              {t(`review.filter.${value}`)}
             </button>
           ))}
         </div>
@@ -813,56 +706,91 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
             className="rr-search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Suche Name/Quelle…"
-            aria-label="Varianten durchsuchen"
+            placeholder={t('review.searchPlaceholder')}
+            aria-label={t('review.searchAria')}
           />
           <button
             type="button"
             className="btn btn--sm rr-seqbtn"
             onClick={() => void playSequence(false)}
             disabled={!onSequence || (visibleItems.length === 0 && !hasPlayableMarked)}
-            title="Nicht abgelehnte Varianten der aktuellen Ansicht einmal abspielen"
+            title={t('review.sequenceTitle')}
           >
             <Icon name="play" size={12} />
-            Sequenz
+            {t('review.sequence')}
           </button>
           <button
             type="button"
             className="btn btn--sm rr-seqbtn"
             onClick={() => void playSequence(true)}
             disabled={!onSequence || (visibleItems.length === 0 && !hasPlayableMarked)}
-            title="Nicht abgelehnte Varianten der aktuellen Ansicht in Schleife abspielen"
+            title={t('review.endlessTitle')}
           >
             <Icon name="loop" size={12} />
-            Endlos
+            {t('review.endless')}
+          </button>
+        </div>
+        <div className="rr-options">
+          <label title={t('review.autoPlayTitle')}>
+            <input
+              type="checkbox"
+              checked={prefs.autoPlay}
+              onChange={(e) => setPrefs({ autoPlay: e.target.checked })}
+              data-testid="pref-autoplay"
+            />
+            {t('review.autoPlay')}
+          </label>
+          <label title={t('review.advanceTitle')}>
+            <input
+              type="checkbox"
+              checked={prefs.advance}
+              onChange={(e) => setPrefs({ advance: e.target.checked })}
+              data-testid="pref-advance"
+            />
+            {t('review.advance')}
+          </label>
+          <button
+            type="button"
+            className="btn btn--sm btn--ghost"
+            onClick={() => void undoLast()}
+            disabled={state.undoCount === 0}
+            title={t('review.undoLastTitle')}
+            data-testid="undo-decision"
+          >
+            {t('review.undoLast')}
           </button>
         </div>
         <div className="candidate-stats rr-stats" aria-live="polite">
-          <span title="Gesamt">
-            {total} gesamt
-            {total > PAGE_LIMIT ? ` · Seite ${Math.floor(offset / PAGE_LIMIT) + 1}/${Math.max(1, Math.ceil(total / PAGE_LIMIT))}` : ''}
+          <span title={t('review.statTotalTitle')}>
+            {total > PAGE_LIMIT
+              ? t('review.statTotalPaged', {
+                  count: total,
+                  page: Math.floor(offset / PAGE_LIMIT) + 1,
+                  pages: Math.max(1, Math.ceil(total / PAGE_LIMIT)),
+                })
+              : t('review.statTotal', { count: total })}
           </span>
-          <span className="candidate-stats__dot candidate-stats__dot--open">{stats.unreviewed} offen</span>
-          <span className="candidate-stats__dot candidate-stats__dot--ok">{stats.accepted} akzeptiert</span>
-          <span className="candidate-stats__dot candidate-stats__dot--rej">{stats.rejected} abgelehnt</span>
+          <span className="candidate-stats__dot candidate-stats__dot--open">{t('review.statOpen', { count: stats.unreviewed })}</span>
+          <span className="candidate-stats__dot candidate-stats__dot--ok">{t('review.statAccepted', { count: stats.accepted })}</span>
+          <span className="candidate-stats__dot candidate-stats__dot--rej">{t('review.statRejected', { count: stats.rejected })}</span>
           {stats.deferred > 0 ? (
-            <span className="candidate-stats__dot">{stats.deferred} zurückgestellt</span>
+            <span className="candidate-stats__dot">{t('review.statDeferred', { count: stats.deferred })}</span>
           ) : null}
           {stats.withWarnings > 0 ? (
             <span className="candidate-stats__dot candidate-stats__dot--warn">
-              {stats.withWarnings} mit Warnung
+              {t('review.statWarnings', { count: stats.withWarnings })}
             </span>
           ) : null}
         </div>
       </div>
 
-      <div className="rr-bulk" role="region" aria-label="Sammelbewertung">
+      <div className="rr-bulk" role="region" aria-label={t('review.bulkAria')}>
         <div className="rr-bulk__head">
           <span>
-            <strong>{markCount}</strong> markiert
+            <strong>{markCount}</strong> {t('review.markedSuffix')}
             {selectedName ? (
               <span className="rr-selected" title={selectedName}>
-                {' '}· aktiv: {selectedName}
+                {' '}{t('review.activeClip', { name: selectedName })}
               </span>
             ) : null}
           </span>
@@ -872,9 +800,9 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
               className="btn btn--sm btn--ghost"
               onClick={() => void markAllFiltered()}
               disabled={total === 0 || state.candidatesLoading || markingScope}
-              title="Alle Kandidaten des aktuellen Server-Filters markieren"
+              title={t('review.markFilteredTitle')}
             >
-              Alle gefilterten
+              {t('review.markFiltered')}
             </button>
             <button
               type="button"
@@ -882,40 +810,40 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
               onClick={clearMarks}
               disabled={markCount === 0}
             >
-              Leeren
+              {t('review.clearMarks')}
             </button>
           </div>
         </div>
-        <div className="rr-bulk__buttons" role="group" aria-label="Sammelaktion">
+        <div className="rr-bulk__buttons" role="group" aria-label={t('review.bulkActionsAria')}>
           <button
             type="button"
             className="btn btn--sm"
             onClick={() => requestBulk('accepted')}
             disabled={!studio || markCount === 0 || bulkBusy}
-            title="Ausgewählte Varianten akzeptieren"
+            title={t('review.bulkAcceptTitle')}
           >
             <Icon name="check" size={12} />
-            Annehmen ({markCount})
+            {t('review.bulkAccept', { count: markCount })}
           </button>
           <button
             type="button"
             className="btn btn--sm"
             onClick={() => requestBulk('rejected')}
             disabled={!studio || markCount === 0 || bulkBusy}
-            title="Ausgewählte Varianten ablehnen"
+            title={t('review.bulkRejectTitle')}
           >
             <Icon name="x" size={12} />
-            Ablehnen ({markCount})
+            {t('review.bulkReject', { count: markCount })}
           </button>
           <button
             type="button"
             className="btn btn--sm"
             onClick={() => requestBulk('deferred')}
             disabled={!studio || markCount === 0 || bulkBusy}
-            title="Ausgewählte Varianten zurückstellen"
+            title={t('review.bulkDeferTitle')}
           >
             <Icon name="pause" size={12} />
-            Zurückstellen ({markCount})
+            {t('review.bulkDefer', { count: markCount })}
           </button>
           {canUndo ? (
             <button
@@ -923,33 +851,34 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
               className="btn btn--sm"
               onClick={() => void undoBulk()}
               disabled={undoBusy}
-              title="Letzte Sammelbewertung rückgängig machen"
+              title={t('review.bulkUndoTitle')}
               data-testid="rr-undo"
             >
               <Icon name="refresh" size={12} />
-              {undoBusy ? 'Rückgängig…' : 'Undo'}
+              {undoBusy ? t('review.bulkUndoBusy') : t('review.bulkUndo')}
             </button>
           ) : null}
         </div>
         {lastBulk && lastBulk.counts ? (
           <div className="rr-bulk__summary" role="status">
-            Zuletzt: {lastBulk.counts.applied ?? 0} übernommen · {lastBulk.counts.skipped ?? 0} übersprungen ·{' '}
-            {lastBulk.counts.conflict ?? 0} Konflikt(e) · {lastBulk.counts.total ?? 0} gesamt
+            {t('review.bulkSummary', {
+              applied: lastBulk.counts.applied ?? 0,
+              skipped: lastBulk.counts.skipped ?? 0,
+              count: lastBulk.counts.conflict ?? 0,
+              total: lastBulk.counts.total ?? 0,
+            })}
           </div>
         ) : null}
-        {bulkError ? (
-          <div className="inline-error" role="alert">
-            <Icon name="alert" size={14} />
-            <span>{bulkError}</span>
-          </div>
-        ) : null}
+        {bulkError ? <InlineError error={bulkError} /> : null}
         {undoOutcome ? (
           <ul className="rr-undo-list" role="list">
             {undoOutcome.map((o) => (
               <li key={o.candidate_id} className={o.ok ? 'rr-undo-ok' : 'rr-undo-fail'}>
                 <Icon name={o.ok ? 'check' : 'alert'} size={12} />
                 <span title={o.name}>{o.name}</span>
-                <span className="rr-undo-code">{o.ok ? 'rückgängig' : o.code ?? 'nicht möglich'}</span>
+                <span className="rr-undo-code" title={o.code}>
+                  {o.ok ? t('review.undone') : o.code ? describeError(o.code) : t('review.notPossible')}
+                </span>
               </li>
             ))}
           </ul>
@@ -965,38 +894,24 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
         >
           <div className="rr-confirm__body">
             <h3 id="rr-confirm-title">
-              {confirmDecision === 'accepted'
-                ? 'Sammelannahme bestätigen'
-                : confirmDecision === 'rejected'
-                  ? 'Sammelablehnung bestätigen'
-                  : 'Sammel-Zurückstellen bestätigen'}
+              {t(`review.confirmTitle.${confirmDecision}`)}
             </h3>
             <p>
-              {markCount} markierte Variante(n) werden
-              {confirmDecision === 'accepted'
-                ? ' angenommen.'
-                : confirmDecision === 'rejected'
-                  ? ' abgelehnt.'
-                  : ' zurückgestellt.'}
+              {t(`review.confirmBody.${confirmDecision}`, { count: markCount })}
             </p>
             {confirmDecision === 'accepted' && missingAcks.length > 0 ? (
               <div className="inline-error" role="alert">
                 <Icon name="alert" size={14} />
                 <span>
-                  {missingAcks.length} offene Warnungsbestätigung(en). Zuerst bestätigen:
-                  {' '}
-                  {missingAcks.slice(0, 3).map((entry) => {
-                    const sep = entry.indexOf(': ');
-                    if (sep < 0) return entry;
-                    return `${entry.slice(0, sep)}: ${warningLabel(entry.slice(sep + 2))}`;
-                  }).join(' · ')}
-                  {missingAcks.length > 3 ? ' …' : ''}
+                  {t('review.missingAcks', {
+                    count: missingAcks.length,
+                    list: missingAcks.slice(0, 3).join(' · ') + (missingAcks.length > 3 ? ' …' : ''),
+                  })}
                 </span>
               </div>
             ) : null}
             <p className="rr-confirm__hint">
-              Software behauptet nicht, dass Varianten angehört wurden – die Bestätigung ist
-              eine ausdrückliche Nutzerentscheidung.
+              {t('review.confirmHint')}
             </p>
           </div>
           <div className="rr-confirm__foot">
@@ -1006,7 +921,7 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
               onClick={() => setConfirmDecision(null)}
               disabled={bulkBusy}
             >
-              Abbrechen
+              {t('review.cancel')}
             </button>
             <button
               type="button"
@@ -1019,64 +934,78 @@ export function RightRail({ onSequence }: RightRailProps): JSX.Element {
               }
               data-testid="rr-bulk-confirm"
             >
-              {bulkBusy ? 'Übernehme…' : 'Bestätigen'}
+              {bulkBusy ? t('review.confirmBusy') : t('review.confirm')}
             </button>
           </div>
         </div>
       ) : null}
 
-      {state.candidatesLoading || listLoading ? (
-        <BusyBar active label="Varianten laden …" />
-      ) : listError ? (
-        <div className="inline-error" role="alert">
-          <Icon name="alert" size={14} />
-          <span>{listError}</span>
-        </div>
-      ) : state.candidatesError ? (
-        <div className="inline-error" role="alert">
-          <Icon name="alert" size={14} />
-          <span>{state.candidatesError}</span>
-        </div>
-      ) : visibleItems.length === 0 ? (
-        <EmptyState
-          title="Keine Varianten"
-          body={
-            total > 0 && filter !== 'all'
-              ? 'Keine Varianten im aktuellen Filter. Filter zurücksetzen.'
-              : 'Rendere im Editor einen Bereich, um eine Variante zu erzeugen.'
-          }
-        />
-      ) : (
-        <div className="rr-scroll" ref={scrollRef}>
+      {/* Die Liste bleibt beim Nachladen stehen; der Hinweis liegt darüber. */}
+      <div className="rr-loading">
+        <BusyBar active={state.candidatesLoading || listLoading} label={t('review.loading')} />
+      </div>
+      {listError ?? state.candidatesError ? (
+        <InlineError error={(listError ?? state.candidatesError)!} />
+      ) : null}
+      <div className="rr-scroll" ref={scrollRef}>
+        {visibleItems.length > 0 ? (
           <ul className="candidate-list rr-list" role="list">
-            {visibleItems.map(renderRow)}
+            {visibleItems.map((c) => (
+              <CandidateRow
+                key={c.candidate_id}
+                candidate={c}
+                active={c.candidate_id === activeId}
+                marked={marked.has(c.candidate_id)}
+                acks={state.acks}
+                studio={studio}
+                sourceArtifactId={sourceArtifacts.get(c.track_id) ?? null}
+                onSelect={handleSelect}
+                onPlay={handlePlay}
+                onMark={toggleMark}
+                onAck={setAcks}
+                onDecide={handleDecide}
+              />
+            ))}
           </ul>
-        </div>
-      )}
+        ) : listLoading || state.candidatesLoading || listError || state.candidatesError ? null : (
+          <EmptyState
+            title={t('review.emptyTitle')}
+            body={
+              filter !== 'all' || trimmedSearch
+                ? t('review.emptyFiltered')
+                : t('review.emptyBody')
+            }
+          />
+        )}
+      </div>
 
-      <footer className="rr-pager" role="navigation" aria-label="Variantenseiten">
+      <footer className="rr-pager" role="navigation" aria-label={t('review.pagerAria')}>
         <button
           type="button"
           className="btn btn--sm btn--ghost"
           onClick={() => setOffset((o) => Math.max(0, o - PAGE_LIMIT))}
           disabled={!canPrev || listLoading}
-          aria-label="Vorherige Seite"
+          aria-label={t('review.prevAria')}
         >
-          Zurück
+          {t('review.prev')}
         </button>
         <span className="rr-pager__label">
           {total === 0
-            ? 'Keine Varianten'
-            : `${offset + 1}–${Math.min(offset + visibleItems.length, total)} von ${total}`}
+            ? t('review.emptyTitle')
+            : t('review.pageRange', {
+                from: offset + 1,
+                to: Math.min(offset + visibleItems.length, total),
+                total,
+              })}
         </span>
         <button
           type="button"
           className="btn btn--sm btn--ghost"
           onClick={() => setOffset((o) => o + PAGE_LIMIT)}
           disabled={!canNext || listLoading}
-          aria-label="Nächste Seite"
+          aria-label={t('review.nextAria')}
         >
-          Weiter
+          {t('review.next')}
         </button>
       </footer>
     </aside>

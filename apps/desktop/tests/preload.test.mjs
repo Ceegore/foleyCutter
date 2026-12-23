@@ -25,12 +25,17 @@ const fakeElectron = {
   },
   webUtils: {getPathForFile(file) { return pathImpl(file); }},
 };
+const loadPreload = () => {
+  const require = createRequire(import.meta.url);
+  delete require.cache[require.resolve('../preload/index.cjs')];
+  require('../preload/index.cjs');
+};
 Module._load = function (request, parent, isMain) {
   if (request === 'electron') return fakeElectron;
   return originalLoad.call(this, request, parent, isMain);
 };
 try {
-  createRequire(import.meta.url)('../preload/index.cjs');
+  loadPreload();
 } finally {
   Module._load = originalLoad;
 }
@@ -49,11 +54,31 @@ test('preload exposes a frozen studio API only', () => {
   assert.ok(Object.isFrozen(api));
 });
 
+test('language of the window is read once from its arguments', async () => {
+  assert.equal(api.lang, 'en');
+  const first = api;
+  Module._load = function (request, parent, isMain) {
+    return request === 'electron' ? fakeElectron : originalLoad.call(this, request, parent, isMain);
+  };
+  try {
+    for (const [arg, lang] of [['--foley-lang=de', 'de'], ['--foley-lang=en', 'en'], ['--foley-lang=xx', 'en']]) {
+      process.argv.push(arg);
+      try {loadPreload();} finally {process.argv.pop();}
+      assert.equal(api.lang, lang);
+    }
+  } finally {
+    Module._load = originalLoad;
+    api = first;
+  }
+  setInvoke(async () => ({ok: true, value: {lang: 'de', engine: true}}));
+  assert.deepEqual(await api.call('ui.language', {lang: 'de'}), {lang: 'de', engine: true});
+});
+
 test('call validates method and params and unwraps IPC results', async () => {
   setInvoke(async () => ({ok: true, value: {ok: 1}}));
   assert.deepEqual(await api.call('hello', {x: 1}), {ok: 1});
   assert.deepEqual(await api.call('hello', null), {ok: 1});
-  assert.equal(invocations[0].body.params.x, 1);
+  assert.equal(invocations.find((i) => i.body.method === 'hello').body.params.x, 1);
   await assert.rejects(() => api.call('bad.method', {}), code('BAD_METHOD'));
   await assert.rejects(() => api.call(5, {}), code('BAD_METHOD'));
   for (const bad of [[], new Date(), 'x', 1, true]) {
@@ -99,9 +124,11 @@ test('choose validates kind and result envelopes', async () => {
 });
 
 test('drop checks File objects, paths and IPC results', async () => {
-  for (const bad of ['x', [], [...Array(501)].map(() => new File(['x'], 'a.wav'))]) {
+  for (const bad of ['x', []]) {
     await assert.rejects(() => api.drop(bad), code('BAD_DROP'));
   }
+  await assert.rejects(() => api.drop([...Array(501)].map(() => new File(['x'], 'a.wav'))),
+    code('TOO_MANY_FILES'));
   for (const bad of ['x', 1, null, {}]) {
     await assert.rejects(() => api.drop([bad]), code('BAD_DROP'));
   }
@@ -117,7 +144,14 @@ test('drop checks File objects, paths and IPC results', async () => {
   const dropped = await api.drop([file]);
   assert.equal(dropped.token, token);
   assert.deepEqual(dropped.names, ['a.wav']);
+  assert.equal(dropped.kind, 'files');
   assert.equal(invocations.at(-1).body.paths[0], 'C:\\work\\a.wav');
+  const many = Array.from({length: 500}, (_, i) => `f${i}.wav`);
+  setInvoke(async () => ({ok: true, value: {token, names: many, kind: 'folder'}}));
+  const five = await api.drop(many.map((n) => new File(['x'], n)));
+  assert.equal(five.names.length, 500);
+  assert.equal(five.kind, 'folder');
+  assert.equal((await api.choose('files')).names.length, 500);
   setInvoke(async () => ({ok: false, code: 'E_DROP'}));
   await assert.rejects(() => api.drop([file]), code('E_DROP'));
   setInvoke(async () => ({ok: true, value: {token: 'bad', names: []}}));
@@ -150,4 +184,34 @@ test('media validates artifact ids and returned URLs', async () => {
   await assert.rejects(() => api.media('art-1'), code('E_MEDIA'));
   setInvoke(async () => {throw new Error('pipe');});
   await assert.rejects(() => api.media('art-1'), code('IPC_FAILED'));
+});
+
+test('recent projects, export memory and progress are typed', async () => {
+  setInvoke(async () => ({ok: true, value: [{id: token, name: 'P', folder: 'D:\\p', extra: 1}]}));
+  assert.deepEqual(await api.recent(), [{id: token, name: 'P', folder: 'D:\\p'}]);
+  assert.deepEqual(await api.forgetRecent(token), [{id: token, name: 'P', folder: 'D:\\p'}]);
+  setInvoke(async () => ({ok: true, value: {}}));
+  await assert.rejects(() => api.recent(), code('BAD_OS_RESULT'));
+  await assert.rejects(() => api.openRecent('D:\\p'), code('BAD_TOKEN'));
+  await assert.rejects(() => api.forgetRecent(1), code('BAD_TOKEN'));
+  setInvoke(async () => ({ok: true, value: {token, names: ['p']}}));
+  assert.deepEqual(await api.openRecent(token), {token, names: ['p']});
+  setInvoke(async () => ({ok: true, value: {kind: 'zip', target: {token, names: ['t']}, work: null}}));
+  assert.deepEqual(await api.exportMemory(), {kind: 'zip', target: {token, names: ['t']}, work: null});
+  setInvoke(async () => ({ok: true, value: {done: 1, total: 2}}));
+  assert.deepEqual(await api.importProgress(), {done: 1, total: 2});
+  setInvoke(async () => ({ok: true, value: null}));
+  assert.equal(await api.exportMemory(), null);
+  assert.equal(await api.importProgress(), null);
+});
+
+test('engine message travels behind the code, details stay on the error', async () => {
+  setInvoke(async () => ({ok: false, code: 'NAME_CONFLICT', message: 'Der Name ist vergeben.', details: {name: 'a'}}));
+  for (const run of [() => api.call('hello'), () => api.choose('open'), () => api.drop([new File(['x'], 'a.wav')])]) {
+    setPath(() => 'C:\\a.wav');
+    await assert.rejects(run, (e) => e.code === 'NAME_CONFLICT'
+      && e.message === 'NAME_CONFLICT: Der Name ist vergeben.' && e.details.name === 'a');
+  }
+  setInvoke(async () => ({ok: false, code: 'bad code', message: 'x'}));
+  await assert.rejects(() => api.call('hello'), (e) => e.message === 'INTERNAL_ERROR');
 });

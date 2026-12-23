@@ -1,93 +1,95 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEscapeClose } from '../state/useEscapeClose';
-import { readStudio } from '../state/studio-api';
-import { useStudioStore } from '../state/StudioStore';
+import { useStudio } from '../state/StudioProvider';
+import { newMutationToken, useStudioStore } from '../state/StudioStore';
+import { describeWarning } from '../state/errors';
+import type { Candidate } from '../state/studio-api';
+import { commitEnd, commitStart, formatTime, frameTitle } from '../state/timing';
 import { Icon } from '../components/Icon';
+import { TimeField } from '../components/TimeField';
+import { InlineError } from '../components/InlineError';
+import { rawError } from './panelBridge';
+import { getLang, t } from '../i18n/index.ts';
 import './loop.css';
 
 interface LoopProposeResult {
-  artifact_id: string;
   rate: number;
-  channels: number;
-  candidate: {
-    start_frame: number;
-    end_frame_exclusive: number;
-    window_rms?: number;
-    window_spectral_variance?: number;
-    total_rms?: number;
-  };
+  candidate: { start_frame: number; end_frame_exclusive: number };
   crossfade: {
     crossfade_frames: number;
     input_frames: number;
     output_frames: number;
+    /** 0..1: wie ähnlich sich Ende und Anfang im Überblendbereich sind. */
+    correlation?: number;
+    algorithm?: string;
   };
-  seam: {
-    wrap_jump_peak: number;
-    wrap_slope_change_peak: number;
-    internal_step_peak: number;
-  };
-  final: {
-    peak: number;
-    rms: number;
-  };
+  seam: { wrap_jump_peak: number; wrap_slope_change_peak: number; internal_step_peak: number };
+  final: { peak: number; rms: number };
   warnings: string[];
-  semantic: 'not_checked';
-  review: 'unreviewed';
 }
 
-interface LoopRenderResult {
-  candidate_id: string;
-  revision_id: string;
-  state_version: number;
-  assignment_id: string;
-  track_id: string;
-  start_frame: number;
-  end_frame_exclusive: number;
-  frames: number;
-  rate: number;
-  name: string;
-  decision: 'unreviewed' | 'accepted' | 'rejected';
-  warnings: string[];
-  artifact_id: string;
+/** loop.render rechnet immer mit 48 kHz; Crossfade-Frames zählen dort. */
+const OUTPUT_RATE = 48000;
+const MAX_CROSSFADE_MS = 60000;
+
+function outputFrames(frames: number, rate: number): number {
+  return Math.round((frames * OUTPUT_RATE) / rate);
 }
 
-const MAX_CROSSFADE_FRAMES = 2880000;
-const MIN_CROSSFADE_FRAMES = 2;
-
-function errText(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  return 'Unbekannter Fehler';
+/** Wie die Engine: ein Achtel des Bereichs, 50 bis 500 ms, nie die Hälfte. */
+function automaticFade(frames: number): number {
+  const wanted = Math.min(OUTPUT_RATE / 2, Math.max(OUTPUT_RATE / 20, Math.round(frames / 8)));
+  const fade = Math.min(wanted, Math.ceil(frames / 2) - 1);
+  return fade >= 2 ? fade : 0;
 }
 
-async function newMutationToken(): Promise<string> {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+/** Millisekunden; '' heißt automatisch (null), Unlesbares ergibt NaN. */
+function parseMs(raw: string): number | null {
+  const text = raw.trim().replace(/\s*ms$/i, '').replace(',', '.');
+  if (!text) return null;
+  const value = /^\d+(\.\d+)?$/.test(text) ? Number(text) : NaN;
+  return value <= MAX_CROSSFADE_MS ? value : NaN;
 }
 
-function fmtSec(frames: number, rate: number): string {
-  if (!rate || rate <= 0) return '—';
-  return `${(frames / rate).toFixed(3)} s`;
+function localDecimal(text: string): string {
+  return getLang() === 'de' ? text.replace('.', ',') : text;
 }
 
-function fmtInt(value: number): string {
-  return value.toLocaleString('de-DE');
+function formatMs(ms: number): string {
+  return localDecimal(String(Math.round(ms * 100) / 100));
+}
+
+function decibel(value: number): string {
+  return value > 0 ? `${localDecimal((20 * Math.log10(value)).toFixed(1))} dB` : '−∞ dB';
+}
+
+function seamText(seam: LoopProposeResult['seam']): { value: string; verdict: string } {
+  const { wrap_jump_peak: jump, internal_step_peak: inside } = seam;
+  if (jump <= 0) return { value: t('loop.noJump'), verdict: t('loop.seamClean') };
+  if (inside <= 0) return { value: decibel(jump), verdict: t('loop.seamListen') };
+  return {
+    value: t('loop.jumpRatio', { level: decibel(jump / inside) }),
+    verdict: jump <= inside ? t('loop.seamClean') : t('loop.seamAudible'),
+  };
 }
 
 export default function LoopPanel(): JSX.Element {
+  const { studio } = useStudio();
   const { state, loadCandidates, selectCandidate, setSelection } = useStudioStore();
-  const studio = useMemo(() => readStudio(), []);
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'propose' | 'render' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [proposal, setProposal] = useState<LoopProposeResult | null>(null);
   const [startFrame, setStartFrame] = useState(0);
   const [endFrame, setEndFrame] = useState(1);
-  const [crossfade, setCrossfade] = useState(0);
+  /** Vorgabe für den Vorschlag bzw. Wert für den Render; leer = automatisch. */
+  const [wishMs, setWishMs] = useState('');
+  const [fadeMs, setFadeMs] = useState('');
   const [baseName, setBaseName] = useState('');
   const [prefix, setPrefix] = useState('');
-  const [renderResult, setRenderResult] = useState<LoopRenderResult | null>(null);
+  const [renderResult, setRenderResult] = useState<Candidate | null>(null);
   const mountedRef = useRef(true);
+  const busyRef = useRef(false);
 
   const activeItem = useMemo(
     () => state.items.find((i) => i.assignment_id === state.selectedAssignmentId) ?? null,
@@ -101,21 +103,26 @@ export default function LoopPanel(): JSX.Element {
     };
   }, []);
 
-  // Ausgangswerte fuer Crossfade: sinnvoller Default ~25 ms bei aktueller Rate,
-  // aber in jedem Fall 0 (Original) falls keine Rate bekannt.
-  const defaultCrossfade = useMemo(() => {
-    if (!activeItem || activeItem.rate <= 0) return 0;
-    const guess = Math.round(activeItem.rate * 0.025);
-    return Math.max(MIN_CROSSFADE_FRAMES, guess);
-  }, [activeItem]);
+  const run = useCallback(async (what: 'propose' | 'render', action: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(what);
+    setError(null);
+    setRenderResult(null);
+    try {
+      await action();
+    } catch (err) {
+      if (mountedRef.current) setError(rawError(err));
+    } finally {
+      busyRef.current = false;
+      if (mountedRef.current) setBusy(null);
+    }
+  }, []);
 
   const close = useCallback(() => {
-    if (busy) return;
-    setOpen(false);
-    setError(null);
-  }, [busy]);
-
-  useEscapeClose(open, close, busy);
+    if (!busyRef.current) setOpen(false);
+  }, []);
+  useEscapeClose(open, close, busy !== null);
 
   const openPanel = useCallback(() => {
     if (!activeItem) return;
@@ -124,118 +131,103 @@ export default function LoopPanel(): JSX.Element {
     setProposal(null);
     setRenderResult(null);
     setStartFrame(0);
-    setEndFrame(activeItem.frames > 0 ? activeItem.frames : 1);
-    setCrossfade(defaultCrossfade);
-    // Basisname aus Dateiname ohne Endung.
-    const base = activeItem.basename.replace(/\.[^.]+$/, '');
-    setBaseName(base.length > 0 ? base : 'loop');
+    setEndFrame(Math.max(1, activeItem.frames));
+    setWishMs('');
+    setFadeMs('');
+    setBaseName(activeItem.basename.replace(/\.[^.]+$/, '') || 'loop');
     setPrefix('');
-  }, [activeItem, defaultCrossfade]);
+  }, [activeItem]);
 
-  const runPropose = useCallback(async () => {
+  const wish = parseMs(wishMs);
+  const wishInvalid = Number.isNaN(wish);
+
+  const runPropose = useCallback(() => {
     if (!studio || !activeItem) return;
-    setBusy(true);
-    setError(null);
-    setRenderResult(null);
-    try {
-      const params: Record<string, unknown> = {
+    void run('propose', async () => {
+      setProposal(null);
+      const frames = Math.round(((wish ?? 0) * activeItem.rate) / 1000);
+      const res = (await studio.call('loop.propose', {
         artifact_id: activeItem.artifact_id,
-      };
-      if (crossfade > 0) params['crossfade_frames'] = crossfade;
-      const res = (await studio.call('loop.propose', params)) as LoopProposeResult;
+        ...(frames > 0 ? { crossfade_frames: frames } : {}),
+      })) as LoopProposeResult;
       if (!mountedRef.current) return;
       setProposal(res);
       setStartFrame(res.candidate.start_frame);
       setEndFrame(res.candidate.end_frame_exclusive);
-      if (res.crossfade && typeof res.crossfade.crossfade_frames === 'number') {
-        setCrossfade(res.crossfade.crossfade_frames);
-      }
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setProposal(null);
-      setError(errText(err));
-    } finally {
-      if (mountedRef.current) setBusy(false);
-    }
-  }, [studio, activeItem, crossfade]);
+      setFadeMs(formatMs((res.crossfade.crossfade_frames * 1000) / res.rate));
+    });
+  }, [studio, activeItem, wish, run]);
 
-  const runRender = useCallback(async () => {
-    if (!studio || !activeItem) return;
-    const trimmedBase = baseName.trim();
-    if (!trimmedBase) {
-      setError('Basisname erforderlich.');
-      return;
-    }
-    if (!(startFrame >= 0 && startFrame < endFrame && endFrame <= activeItem.frames)) {
-      setError('Start/Ende ungültig für diesen Track.');
-      return;
-    }
-    if (crossfade !== 0) {
-      const n = endFrame - startFrame;
-      // Die Engine rendert standardmaessig auf 48 kHz und prueft dort
-      // 2 * L < N. Bei abweichender Quellrate dieselbe Bezugslaenge verwenden.
-      const effectiveN = activeItem.rate === 48000
-        ? n
-        : Math.round(n * 48000 / activeItem.rate);
-      if (!(crossfade >= MIN_CROSSFADE_FRAMES && 2 * crossfade < effectiveN)) {
-        setError('Crossfade-Länge muss 0 oder 2 ≤ L < N/2 (Ausgabe 48 kHz) sein.');
-        return;
-      }
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const token = await newMutationToken();
-      const params: Record<string, unknown> = {
+  const rate = activeItem?.rate ?? OUTPUT_RATE;
+  const total = activeItem?.frames ?? 0;
+  const boundsInvalid = !(startFrame >= 0 && startFrame < endFrame && endFrame <= total);
+  const loopFrames = outputFrames(Math.max(0, endFrame - startFrame), rate);
+  const fade = parseMs(fadeMs);
+  const fadeFrames = fade === null ? automaticFade(loopFrames) : Math.round((fade * OUTPUT_RATE) / 1000);
+  const fadeInvalid =
+    !Number.isFinite(fadeFrames) || (fadeFrames !== 0 && !(fadeFrames >= 2 && 2 * fadeFrames < loopFrames));
+
+  const runRender = useCallback(() => {
+    if (!studio || !activeItem || boundsInvalid || fadeInvalid) return;
+    void run('render', async () => {
+      const p = prefix.trim();
+      const res = (await studio.call('loop.render', {
         assignment_id: activeItem.assignment_id,
         track_id: activeItem.track_id,
         start_frame: startFrame,
         end_frame_exclusive: endFrame,
-        crossfade_frames: crossfade,
-        base_name: trimmedBase,
-        mutation_token: token,
-      };
-      const p = prefix.trim();
-      if (p) params['prefix'] = p;
-      const res = (await studio.call('loop.render', params)) as LoopRenderResult;
+        crossfade_frames: fadeFrames,
+        base_name: baseName.trim(),
+        mutation_token: newMutationToken(),
+        ...(p ? { prefix: p } : {}),
+      })) as Candidate;
       if (!mountedRef.current) return;
-      setRenderResult(res);
       // Die Quellenachse bleibt erhalten. Nur die Kandidatenliste wird
       // aktualisiert; die neue Variante wird aktiv und ihr Bereich im Editor
       // abgebildet (wie beim Render aus dem Editor).
       await loadCandidates();
       selectCandidate(res.candidate_id);
       setSelection(res.start_frame, res.end_frame_exclusive);
-    } catch (err) {
-      if (!mountedRef.current) return;
-      setError(errText(err));
-    } finally {
-      if (mountedRef.current) setBusy(false);
-    }
+      // Erst jetzt ist der Dialog wieder frei.
+      if (mountedRef.current) setRenderResult(res);
+    });
   }, [
     studio,
     activeItem,
-    baseName,
+    boundsInvalid,
+    fadeInvalid,
+    run,
     prefix,
     startFrame,
     endFrame,
-    crossfade,
+    fadeFrames,
+    baseName,
     loadCandidates,
     selectCandidate,
     setSelection,
   ]);
 
-  const crossfadeInvalid = useMemo(() => {
-    if (crossfade === 0 || !activeItem) return false;
-    const n = endFrame - startFrame;
-    const effectiveN = activeItem.rate === 48000
-      ? n
-      : Math.round(n * 48000 / activeItem.rate);
-    return !(crossfade >= MIN_CROSSFADE_FRAMES && 2 * crossfade < effectiveN);
-  }, [crossfade, startFrame, endFrame, activeItem]);
-
-  const boundsInvalid = !(startFrame >= 0 && startFrame < endFrame);
-  const buttonDisabled = !activeItem || busy || !studio;
+  /** Manuelle Änderungen machen die Kennwerte des Vorschlags ungültig. */
+  const setRange = (next: { start: number; end: number } | string): string | null => {
+    if (typeof next === 'string') return next;
+    setStartFrame(next.start);
+    setEndFrame(next.end);
+    setProposal(null);
+    return null;
+  };
+  const range = { start: startFrame, end: endFrame };
+  const seam = proposal ? seamText(proposal.seam) : null;
+  const likeness = proposal?.crossfade.correlation;
+  // {length} und {name} bleiben stehen und werden hier durch Elemente ersetzt.
+  const [sourceBefore, sourceAfter] = t('loop.sourceInfo', {
+    channels: activeItem?.channels === 1 ? t('loop.mono') : t('loop.stereo'),
+  }).split('{length}');
+  const [createdBefore, createdAfter] = renderResult
+    ? t('loop.created', {
+        start: formatTime(renderResult.start_frame, renderResult.rate),
+        end: formatTime(renderResult.end_frame_exclusive, renderResult.rate),
+      }).split('{name}')
+    : [];
 
   return (
     <div className="lp-root">
@@ -243,13 +235,13 @@ export default function LoopPanel(): JSX.Element {
         type="button"
         className="btn btn--sm btn--ghost"
         onClick={openPanel}
-        disabled={buttonDisabled}
-        title={activeItem ? 'Loop-Vorschlag und Crossfade-Render' : 'Zuerst eine Quelle auswählen'}
+        disabled={!activeItem || busy !== null || !studio}
+        title={activeItem ? t('loop.buttonTitle') : t('loop.selectSourceFirst')}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
         <Icon name="loop" size={14} />
-        Loop
+        {t('loop.button')}
       </button>
 
       {open && activeItem ? (
@@ -260,127 +252,115 @@ export default function LoopPanel(): JSX.Element {
             if (e.target === e.currentTarget) close();
           }}
         >
-          <div
-            className="lp-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="lp-title"
-          >
+          <div className="lp-dialog" role="dialog" aria-modal="true" aria-labelledby="lp-title">
             <header className="lp-head">
               <h2 id="lp-title">
-                <Icon name="loop" size={16} /> Loop – {activeItem.basename}
+                <Icon name="loop" size={16} /> {t('loop.title', { name: activeItem.basename })}
               </h2>
               <button
                 type="button"
                 className="btn btn--ghost btn--icon"
                 onClick={close}
-                disabled={busy}
-                aria-label="Loop-Dialog schließen"
+                disabled={busy !== null}
+                aria-label={t('loop.closeDialog')}
               >
                 <Icon name="close" size={14} />
               </button>
             </header>
 
             <div className="lp-body">
-              <div className="lp-note">
-                <span className="badge">Track</span>
-                <span>
-                  {activeItem.channels}ch · {fmtSec(activeItem.frames, activeItem.rate)} ·{' '}
-                  {fmtInt(activeItem.frames)} Frames bei {activeItem.rate} Hz
-                </span>
-              </div>
               <p className="lp-hint">
-                Loop-Render erzeugt eine neue Variante über den normalen Kandidatenpfad. Das Original
-                bleibt unverändert. Semantische Qualität wird nicht geprüft – Ergebnis ist „ungeprüft“.
+                {sourceBefore}
+                <span title={frameTitle(total)}>{formatTime(total, rate)}</span>
+                {sourceAfter}
               </p>
 
               <section className="lp-section" aria-labelledby="lp-propose-title">
                 <h3 id="lp-propose-title" className="lp-title">
-                  Vorschlag (Suche)
+                  {t('loop.proposal')}
                 </h3>
-                <div className="lp-row">
+                <fieldset className="lp-row" disabled={busy !== null}>
                   <label className="field">
-                    <span className="field__label">Crossfade (Frames, 0 = aus)</span>
+                    <span className="field__label">{t('loop.wishLabel')}</span>
                     <span className="field__input">
                       <input
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        max={MAX_CROSSFADE_FRAMES}
-                        value={crossfade}
-                        onChange={(e) => {
-                          const v = Number.parseInt(e.target.value, 10);
-                          if (Number.isFinite(v) && v >= 0 && v <= MAX_CROSSFADE_FRAMES) {
-                            setCrossfade(v);
-                          }
-                        }}
-                        disabled={busy}
-                        aria-label="Crossfade-Frames für Vorschlag"
+                        type="text"
+                        inputMode="decimal"
+                        value={wishMs}
+                        placeholder={t('loop.auto')}
+                        onChange={(e) => setWishMs(e.target.value)}
+                        aria-label={t('loop.wishAria')}
+                        aria-invalid={wishInvalid}
                       />
                     </span>
                   </label>
                   <button
                     type="button"
                     className="btn"
-                    onClick={() => void runPropose()}
-                    disabled={busy || !studio}
+                    onClick={runPropose}
+                    disabled={wishInvalid || !studio}
                     data-testid="loop-propose"
                   >
                     <Icon name="refresh" size={14} />
-                    Vorschlag berechnen
+                    {busy === 'propose' ? t('loop.searching') : t('loop.propose')}
                   </button>
-                </div>
-                {proposal ? (
+                </fieldset>
+                {proposal && seam ? (
                   <div className="lp-result">
                     <div className="lp-metrics">
-                      <div>
-                        <span className="lp-k">Kandidat</span>
+                      <div
+                        title={`${frameTitle(proposal.candidate.start_frame)} – ${frameTitle(proposal.candidate.end_frame_exclusive)}`}
+                      >
+                        <span className="lp-k">{t('loop.steadyRange')}</span>
                         <code>
-                          {fmtInt(proposal.candidate.start_frame)} –{' '}
-                          {fmtInt(proposal.candidate.end_frame_exclusive)}
+                          {formatTime(proposal.candidate.start_frame, proposal.rate)} –{' '}
+                          {formatTime(proposal.candidate.end_frame_exclusive, proposal.rate)}
                         </code>
+                      </div>
+                      <div title={frameTitle(proposal.crossfade.output_frames)}>
+                        <span className="lp-k">{t('loop.length')}</span>
+                        <code>{formatTime(proposal.crossfade.output_frames, proposal.rate)}</code>
                         <span className="lp-muted">
-                          ({fmtSec(proposal.candidate.end_frame_exclusive - proposal.candidate.start_frame, proposal.rate)})
+                          {t('loop.crossfadeValue', {
+                            ms: formatMs(Math.round((proposal.crossfade.crossfade_frames * 1000) / proposal.rate)),
+                          })}
                         </span>
                       </div>
-                      <div>
-                        <span className="lp-k">Eingabe/Ausgabe</span>
+                      <div
+                        title={`wrap_jump_peak ${proposal.seam.wrap_jump_peak}\nwrap_slope_change_peak ${proposal.seam.wrap_slope_change_peak}\ninternal_step_peak ${proposal.seam.internal_step_peak}`}
+                        data-testid="loop-seam"
+                      >
+                        <span className="lp-k">{t('loop.seamJump')}</span>
+                        <code>{seam.value}</code>
+                        <span className="lp-muted">{seam.verdict}</span>
+                      </div>
+                      {typeof likeness === 'number' ? (
+                        <div
+                          title={`correlation ${likeness}\nalgorithm ${proposal.crossfade.algorithm ?? '—'}`}
+                          data-testid="loop-likeness"
+                        >
+                          <span className="lp-k">{t('loop.likeness')}</span>
+                          <code>{t('loop.percent', { value: Math.round(Math.max(0, likeness) * 100) })}</code>
+                          <span className="lp-muted">{t('loop.likenessHint')}</span>
+                        </div>
+                      ) : null}
+                      <div title={`peak ${proposal.final.peak}\nrms ${proposal.final.rms}`}>
+                        <span className="lp-k">{t('loop.level')}</span>
                         <code>
-                          N {fmtInt(proposal.crossfade.input_frames)} →{' '}
-                          {fmtInt(proposal.crossfade.output_frames)}
+                          {t('loop.levelValue', {
+                            peak: decibel(proposal.final.peak),
+                            rms: decibel(proposal.final.rms),
+                          })}
                         </code>
-                        <span className="lp-muted">L = {proposal.crossfade.crossfade_frames}</span>
-                      </div>
-                      <div>
-                        <span className="lp-k">Naht (wrap)</span>
-                        <code>
-                          Δpeak {proposal.seam.wrap_jump_peak.toExponential(2)} · Δslope{' '}
-                          {proposal.seam.wrap_slope_change_peak.toExponential(2)}
-                        </code>
-                      </div>
-                      <div>
-                        <span className="lp-k">interner Schritt</span>
-                        <code>{proposal.seam.internal_step_peak.toExponential(2)}</code>
-                      </div>
-                      <div>
-                        <span className="lp-k">Roh-RMS / Peak</span>
-                        <code>
-                          RMS {proposal.candidate.window_rms?.toFixed(4) ?? '—'} · Peak{' '}
-                          {proposal.final.peak.toFixed(4)} · RMS final {proposal.final.rms.toFixed(4)}
-                        </code>
-                      </div>
-                      <div>
-                        <span className="lp-k">Semantik</span>
-                        <span className="badge badge--warn">nicht geprüft</span>
                       </div>
                     </div>
                     {proposal.warnings.length > 0 ? (
-                      <div className="lp-warn" role="alert">
+                      <div className="lp-warn" role="note">
                         <Icon name="alert" size={14} />
                         <ul>
                           {proposal.warnings.map((w) => (
-                            <li key={w}>
-                              <code>{w}</code>
+                            <li key={w} title={w}>
+                              {describeWarning(w)}
                             </li>
                           ))}
                         </ul>
@@ -388,118 +368,85 @@ export default function LoopPanel(): JSX.Element {
                     ) : null}
                   </div>
                 ) : (
-                  <p className="lp-empty">Noch kein Vorschlag. Crossfade-Länge wählen und berechnen.</p>
+                  <p className="lp-empty">{t('loop.proposeHint')}</p>
                 )}
               </section>
 
               <section className="lp-section" aria-labelledby="lp-render-title">
                 <h3 id="lp-render-title" className="lp-title">
-                  Render (neue Variante)
+                  {t('loop.renderSection')}
                 </h3>
-                <div className="lp-grid">
+                <fieldset className="lp-grid" disabled={busy !== null}>
+                  <TimeField
+                    label={t('loop.start')}
+                    frame={startFrame}
+                    rate={rate}
+                    onCommit={(frame) => setRange(commitStart(range, frame, total))}
+                    testId="loop-start"
+                  />
+                  <TimeField
+                    label={t('loop.end')}
+                    frame={endFrame}
+                    rate={rate}
+                    onCommit={(frame) => setRange(commitEnd(range, frame, total))}
+                    testId="loop-end"
+                  />
                   <label className="field">
-                    <span className="field__label">Start (Frame)</span>
+                    <span className="field__label">{t('loop.fadeLabel')}</span>
                     <span className="field__input">
                       <input
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        max={Math.max(0, activeItem.frames - 1)}
-                        value={startFrame}
+                        type="text"
+                        inputMode="decimal"
+                        value={fadeMs}
+                        placeholder={t('loop.autoValue', {
+                          ms: Math.round((automaticFade(loopFrames) * 1000) / OUTPUT_RATE),
+                        })}
                         onChange={(e) => {
-                          const v = Number.parseInt(e.target.value, 10);
-                          if (Number.isFinite(v)) {
-                            setStartFrame(v);
-                            // Manuelle Aenderungen machen die Kennwerte des
-                            // zuletzt berechneten Vorschlags ungueltig.
-                            setProposal(null);
-                          }
+                          setFadeMs(e.target.value);
+                          setProposal(null);
                         }}
-                        disabled={busy}
-                        aria-label="Start-Frame"
+                        aria-label={t('loop.fadeAria')}
+                        aria-invalid={fadeInvalid}
                       />
                     </span>
                   </label>
                   <label className="field">
-                    <span className="field__label">Ende (exklusiv)</span>
-                    <span className="field__input">
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
-                        max={activeItem.frames}
-                        value={endFrame}
-                        onChange={(e) => {
-                          const v = Number.parseInt(e.target.value, 10);
-                          if (Number.isFinite(v)) {
-                            setEndFrame(v);
-                            setProposal(null);
-                          }
-                        }}
-                        disabled={busy}
-                        aria-label="End-Frame (exklusiv)"
-                      />
-                    </span>
-                  </label>
-                  <label className="field">
-                    <span className="field__label">Crossfade (Frames)</span>
-                    <span className="field__input">
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        max={MAX_CROSSFADE_FRAMES}
-                        value={crossfade}
-                        onChange={(e) => {
-                          const v = Number.parseInt(e.target.value, 10);
-                          if (Number.isFinite(v) && v >= 0 && v <= MAX_CROSSFADE_FRAMES) {
-                            setCrossfade(v);
-                            setProposal(null);
-                          }
-                        }}
-                        disabled={busy}
-                        aria-label="Crossfade-Frames für Render"
-                      />
-                    </span>
-                  </label>
-                  <label className="field">
-                    <span className="field__label">Basisname (Pflicht)</span>
+                    <span className="field__label">{t('loop.baseNameLabel')}</span>
                     <span className="field__input">
                       <input
                         type="text"
                         value={baseName}
                         onChange={(e) => setBaseName(e.target.value)}
-                        placeholder="z. B. wind_loop"
-                        disabled={busy}
-                        aria-label="Basisname"
+                        placeholder={t('loop.baseNamePlaceholder')}
+                        maxLength={120}
+                        aria-label={t('loop.baseNameAria')}
                       />
                     </span>
                   </label>
                   <label className="field">
-                    <span className="field__label">Prefix (optional)</span>
+                    <span className="field__label">{t('loop.prefixLabel')}</span>
                     <span className="field__input">
                       <input
                         type="text"
                         value={prefix}
                         onChange={(e) => setPrefix(e.target.value)}
-                        placeholder="optional"
-                        disabled={busy}
-                        aria-label="Namenspräfix"
+                        placeholder={t('loop.optional')}
+                        maxLength={120}
+                        aria-label={t('loop.prefixAria')}
                       />
                     </span>
                   </label>
-                </div>
+                </fieldset>
                 <div className="lp-meta">
                   <span>
-                    Länge:{' '}
-                    <code>{boundsInvalid ? '—' : fmtSec(endFrame - startFrame, activeItem.rate)}</code>
+                    {t('loop.lengthInline')}{' '}
+                    <code>
+                      {boundsInvalid || fadeInvalid ? '—' : formatTime(loopFrames - fadeFrames, OUTPUT_RATE)}
+                    </code>
                   </span>
-                  <span>
-                    N = {boundsInvalid ? '—' : fmtInt(endFrame - startFrame)} · L = {fmtInt(crossfade)}
-                  </span>
-                  {crossfadeInvalid ? (
+                  {fadeInvalid ? (
                     <span className="lp-error-inline">
-                      <Icon name="alert" size={12} /> ungültige Crossfade-Länge (0 oder 2 ≤ L &lt; N/2)
+                      <Icon name="alert" size={12} /> {t('loop.fadeInvalid')}
                     </span>
                   ) : null}
                 </div>
@@ -507,22 +454,15 @@ export default function LoopPanel(): JSX.Element {
                   <button
                     type="button"
                     className="btn btn--accent"
-                    onClick={() => void runRender()}
+                    onClick={runRender}
                     disabled={
-                      busy ||
-                      !studio ||
-                      boundsInvalid ||
-                      crossfadeInvalid ||
-                      baseName.trim().length === 0
+                      busy !== null || !studio || boundsInvalid || fadeInvalid || baseName.trim().length === 0
                     }
                     data-testid="loop-render"
                   >
                     <Icon name="render" size={14} />
-                    {busy ? 'Rendere …' : 'Als neue Variante rendern'}
+                    {busy === 'render' ? t('loop.rendering') : t('loop.render')}
                   </button>
-                  <span className="lp-hint">
-                    Ergebnis über den normalen Kandidatenpfad; Original bleibt erhalten.
-                  </span>
                 </div>
               </section>
 
@@ -530,24 +470,19 @@ export default function LoopPanel(): JSX.Element {
                 <div className="lp-success" role="status">
                   <Icon name="check" size={14} />
                   <span>
-                    Variante erstellt: <strong>{renderResult.name}</strong> ·{' '}
-                    Bereich {fmtInt(renderResult.start_frame)}–{fmtInt(renderResult.end_frame_exclusive)} Frames · Status{' '}
-                    {renderResult.decision}
+                    {createdBefore}
+                    <strong>{renderResult.name}</strong>
+                    {createdAfter}
                   </span>
                 </div>
               ) : null}
 
-              {error ? (
-                <div className="inline-error" role="alert">
-                  <Icon name="alert" size={14} />
-                  <span>{error}</span>
-                </div>
-              ) : null}
+              {error ? <InlineError error={error} /> : null}
             </div>
 
             <footer className="lp-foot">
-              <button type="button" className="btn btn--ghost" onClick={close} disabled={busy}>
-                Schließen
+              <button type="button" className="btn btn--ghost" onClick={close} disabled={busy !== null}>
+                {t('loop.close')}
               </button>
             </footer>
           </div>

@@ -24,27 +24,40 @@ const METHODS=new Set([
   'provenance.get',
   'settings.get','settings.set','keymap.validate',
   'recovery.inspect','recovery.reconcile',
+  'ui.language',
 ]);
+
+// Sprache fuer das erste Bild; Main haengt sie an die Argumente des Fensters.
+const LANG=process.argv.includes('--foley-lang=de')?'de':'en';
 
 const DIALOG_KINDS=new Set(['create','open','files','folder','target']);
 const TOKEN_RE=/^[a-f0-9]{64}$/;
 const ARTIFACT_RE=/^[A-Za-z0-9_.:\-]{1,200}$/;
+// Wie MAX_FILES in main/lib/import_windows.mjs und MAX_FILES_PER_COMMIT der Engine.
+const MAX_FILES=500;
 const MEDIA_URL_RE=/^foley:\/\/media\/asset\/[a-f0-9]{64}$/;
 
 function err(code){const e=new Error(code);e.code=code;return e;}
+// Ueber die contextBridge kommt von einem Error nur `message` an. Der Code steht
+// deshalb vorn, ein Text der Engine folgt nach dem Doppelpunkt.
+function remoteErr(res){
+  if(!res||typeof res.code!=='string'||!/^[A-Z0-9_]{1,80}$/.test(res.code))return err('INTERNAL_ERROR');
+  const e=err(res.code);
+  if(typeof res.message==='string'&&res.message)e.message=`${res.code}: ${res.message.slice(0,1000)}`;
+  if(res.details&&typeof res.details==='object')e.details=res.details;
+  return e;
+}
 
 function callSafe(method,params){
   return ipcRenderer.invoke(CHANNEL,{method,params}).then(res=>{
     if(res&&res.ok===true)return res.value;
-    const code=(res&&typeof res.code==='string'&&/^[A-Z0-9_]{1,80}$/.test(res.code))?res.code:'INTERNAL_ERROR';
-    throw err(code);
+    throw remoteErr(res);
   },()=>{throw err('IPC_FAILED');});
 }
-function callTop(method,body){
+function callTop(body){
   return ipcRenderer.invoke(CHANNEL,body).then(res=>{
     if(res&&res.ok===true)return res.value;
-    const code=(res&&typeof res.code==='string'&&/^[A-Z0-9_]{1,80}$/.test(res.code))?res.code:'INTERNAL_ERROR';
-    throw err(code);
+    throw remoteErr(res);
   },()=>{throw err('IPC_FAILED');});
 }
 
@@ -59,12 +72,23 @@ function expectToken(t){
   return t;
 }
 function expectNames(n){
-  if(!Array.isArray(n)||n.length>256)throw err('BAD_ARGS');
+  if(!Array.isArray(n)||n.length>MAX_FILES)throw err('BAD_ARGS');
   for(const x of n)if(typeof x!=='string'||x.length===0||x.length>=512)throw err('BAD_ARGS');
   return n.slice();
 }
 
+function expectChoice(res){
+  if(res===null||res===undefined)return null;
+  if(typeof res!=='object'||typeof res.token!=='string'||!Array.isArray(res.names))throw err('BAD_OS_RESULT');
+  return {token:expectToken(res.token),names:expectNames(res.names)};
+}
+function expectRecent(list){
+  if(!Array.isArray(list))throw err('BAD_OS_RESULT');
+  return list.map(p=>({id:expectToken(p.id),name:String(p.name),folder:String(p.folder)}));
+}
+
 contextBridge.exposeInMainWorld('studio',Object.freeze({
+  lang:LANG,
   call(method,params){
     if(typeof method!=='string'||!METHODS.has(method))return Promise.reject(err('BAD_METHOD'));
     let body;
@@ -73,14 +97,11 @@ contextBridge.exposeInMainWorld('studio',Object.freeze({
   },
   choose(kind){
     if(typeof kind!=='string'||!DIALOG_KINDS.has(kind))return Promise.reject(err('BAD_KIND'));
-    return callTop('os.choose',{method:'os.choose',kind}).then(res=>{
-      if(res===null||res===undefined)return null;
-      if(typeof res!=='object'||typeof res.token!=='string'||!Array.isArray(res.names))throw err('BAD_OS_RESULT');
-      return {token:expectToken(res.token),names:expectNames(res.names)};
-    });
+    return callTop({method:'os.choose',kind}).then(expectChoice);
   },
   drop(files){
-    if(!Array.isArray(files)||files.length===0||files.length>500)return Promise.reject(err('BAD_DROP'));
+    if(!Array.isArray(files)||files.length===0)return Promise.reject(err('BAD_DROP'));
+    if(files.length>MAX_FILES)return Promise.reject(err('TOO_MANY_FILES'));
     const paths=[];
     for(const f of files){
       // Only for trusted OS File objects, no synthetic File accepted here.
@@ -92,15 +113,33 @@ contextBridge.exposeInMainWorld('studio',Object.freeze({
     }
     return ipcRenderer.invoke(CHANNEL,{method:'os.drop',paths}).then(res=>{
       if(res&&res.ok===true&&res.value&&typeof res.value.token==='string'){
-        return {token:expectToken(res.value.token),names:expectNames(res.value.names)};
+        return {token:expectToken(res.value.token),names:expectNames(res.value.names),
+          kind:res.value.kind==='folder'?'folder':'files'};
       }
-      const code=(res&&typeof res.code==='string'&&/^[A-Z0-9_]{1,80}$/.test(res.code))?res.code:'INTERNAL_ERROR';
-      throw err(code);
+      throw remoteErr(res);
     },()=>{throw err('IPC_FAILED');});
+  },
+  // Zuletzt geoeffnete Projekte: Anzeige und Kennung, geoeffnet wird ueber ein Token.
+  recent(){return callTop({method:'os.recent'}).then(expectRecent);},
+  openRecent(id){
+    if(typeof id!=='string'||!TOKEN_RE.test(id))return Promise.reject(err('BAD_TOKEN'));
+    return callTop({method:'os.recent.open',id}).then(expectChoice);
+  },
+  forgetRecent(id){
+    if(typeof id!=='string'||!TOKEN_RE.test(id))return Promise.reject(err('BAD_TOKEN'));
+    return callTop({method:'os.recent.forget',id}).then(expectRecent);
+  },
+  exportMemory(){
+    return callTop({method:'os.export_memory'}).then(res=>res?
+      {kind:String(res.kind),target:expectChoice(res.target),work:expectChoice(res.work)}:null);
+  },
+  importProgress(){
+    return callTop({method:'os.import_progress'}).then(res=>res?
+      {done:Number(res.done),total:Number(res.total)}:null);
   },
   media(artifactId){
     if(typeof artifactId!=='string'||!ARTIFACT_RE.test(artifactId))return Promise.reject(err('BAD_ARTIFACT_ID'));
-    return callTop('media.url',{method:'media.url',artifact_id:artifactId}).then(res=>{
+    return callTop({method:'media.url',artifact_id:artifactId}).then(res=>{
       if(!res||typeof res.url!=='string'||res.url.length>512)throw err('BAD_MEDIA_URL');
       let u;
       try{u=new URL(res.url);}catch{throw err('BAD_MEDIA_URL');}
@@ -110,5 +149,3 @@ contextBridge.exposeInMainWorld('studio',Object.freeze({
     });
   },
 }));
-
-void expectObject;

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,rm,symlink,realpath,mkdir} from 'node:fs/promises';
+import {mkdtemp,open,writeFile,rm,symlink,realpath,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -48,8 +48,11 @@ test('stream limit and already-aborted request',async t=>{const {path,registry:r
   const res=await r.handle(new Request(url,{signal:controller.signal}));
   assert.equal(res.status,200);readers.push(res.body.getReader());
  }
- assert.equal((await r.handle(new Request(url))).status,429);
- for(const reader of readers)await reader.cancel().catch(()=>{});
+ // Ein fuenfter Strom verdraengt den aeltesten, statt abgewiesen zu werden.
+ const fifth=await r.handle(new Request(url));assert.equal(fifth.status,200);
+ assert.equal((await fifth.arrayBuffer()).byteLength,big.length);
+ await assert.rejects(async()=>{while(!(await readers[0].read()).done);});
+ for(const reader of readers.slice(1))await reader.cancel().catch(()=>{});
  for(const controller of controllers)controller.abort();
  const aborted=new AbortController();aborted.abort();
  const late=await r.handle(new Request(url,{signal:aborted.signal}));
@@ -61,11 +64,11 @@ test('descriptor, empty-file and size-limit validation',async t=>{const root=awa
  const mp3=join(root,'clip.mp3');await writeFile(mp3,data);
  await assert.rejects(registry.register({path:mp3,sha256:hash}),/BAD_MEDIA_DESCRIPTOR/);
  const empty=join(root,'empty.wav');await writeFile(empty,'');
- await assert.rejects(registry.register({path:empty,sha256:hash}),/MEDIA_CHANGED_OR_LIMIT/);
+ await assert.rejects(registry.register({path:empty,sha256:hash}),/MEDIA_CHANGED/);
  const big=join(root,'big.wav');await writeFile(big,Buffer.alloc(32,1));
  const small=await createMediaRegistry({root,maxBytes:10});
  await assert.rejects(small.register({path:big,
-   sha256:createHash('sha256').update(Buffer.alloc(32,1)).digest('hex')}),/MEDIA_CHANGED_OR_LIMIT/);
+   sha256:createHash('sha256').update(Buffer.alloc(32,1)).digest('hex')}),/MEDIA_TOO_LARGE/);
 });
 test('revoke destroys active streams',async t=>{const {path,registry:r}=await fixture(t);const {url,token}=await r.register({path,sha256:hash});
  const response=await r.handle(new Request(url));const reader=response.body.getReader();
@@ -92,3 +95,19 @@ test('token expiry during checkedOpen yields 404',async t=>{
  assert.equal((await registry.handle(new Request(url))).status,404);
 });
 test('expiry and bounded capability registry',async t=>{let clock=100;const {path,registry:r}=await fixture(t,{now:()=>clock,ttlMs:20,maxTokens:1});const {url}=await r.register({path,sha256:hash});await assert.rejects(r.register({path,sha256:hash}),/MEDIA_TOKEN_LIMIT/);clock=121;assert.equal((await r.handle(new Request(url))).status,404);assert.ok((await r.register({path,sha256:hash})).url);});
+test('engine-verified size replaces hashing; a different size means changed',async t=>{const {path,registry:r}=await fixture(t);
+ // Der falsche Hash beweist, dass die Datei nicht noch einmal gelesen wird.
+ const {url}=await r.register({path,sha256:'0'.repeat(64),sizeBytes:data.length});assert.equal((await r.handle(new Request(url))).status,200);
+ await assert.rejects(r.register({path,sha256:hash,sizeBytes:data.length+1}),/MEDIA_CHANGED/);
+ await assert.rejects(r.register({path,sha256:hash,sizeBytes:-1}),/BAD_MEDIA_DESCRIPTOR/);});
+test('file beyond 128 MiB is served by range, also from its end',async t=>{const {root,registry:r}=await fixture(t);
+ const path=join(root,'long.wav');const size=200*1024*1024;const h=await open(path,'w');await h.write(Buffer.from('TAIL'),0,4,size-4);await h.close();
+ const {url}=await r.register({path,sha256:'0'.repeat(64),sizeBytes:size});
+ const res=await r.handle(new Request(url,{headers:{Range:`bytes=${size-4}-`}}));
+ assert.equal(res.status,206);assert.equal(res.headers.get('Content-Range'),`bytes ${size-4}-${size-1}/${size}`);assert.equal(await res.text(),'TAIL');});
+test('token stays valid while it is used and while a stream is open',async t=>{let clock=0;const {path,registry:r}=await fixture(t,{now:()=>clock,ttlMs:20});
+ const {url}=await r.register({path,sha256:hash});
+ for(clock=15;clock<=60;clock+=15)assert.equal(await (await r.handle(new Request(url))).text(),data.toString());
+ const big=Buffer.alloc(8*1024*1024,7);await writeFile(path,big);const long=(await r.register({path,sha256:'0'.repeat(64),sizeBytes:big.length})).url;
+ const held=await r.handle(new Request(long));clock+=1000;const again=await r.handle(new Request(long,{headers:{Range:'bytes=0-3'}}));assert.equal(again.status,206);await again.arrayBuffer();
+ assert.equal((await held.arrayBuffer()).byteLength,big.length);});

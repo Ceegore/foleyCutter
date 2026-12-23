@@ -25,6 +25,7 @@ mock.module('../../../scripts/local-tools.mjs', {
 });
 mock.module('node:fs', {
   namedExports: {
+    ...realFs,
     readFileSync(path, ...args) {
       if (String(path).endsWith('batch.json')) {
         const err = new Error('locked');
@@ -33,8 +34,6 @@ mock.module('node:fs', {
       }
       return realFs.readFileSync(path, ...args);
     },
-    readdirSync: realFs.readdirSync,
-    constants: realFs.constants,
   },
 });
 

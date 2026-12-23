@@ -1,31 +1,97 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useStudio } from '../state/StudioProvider';
+import type { Candidate, Studio } from '../state/studio-api';
 
 export type PlayerMode = 'single' | 'sequence' | 'loop';
 
-export interface PlayRange {
-  start: number;
-  end: number;
-  frames: number;
+export interface PlayItem {
+  /** Artefakt-ID der abzuspielenden Datei. */
+  id: string;
+  /** Quellframe, an dem Sekunde 0 der Datei liegt. */
+  originFrame: number;
+  /** Rate der Quelle, auf die sich `originFrame` bezieht. */
+  sourceRate: number;
+  candidate?: Candidate;
+  /** Teil einer Liste: die Auswahl folgt der Wiedergabe. */
+  follow?: boolean;
+  /** Ausschnitt innerhalb der Datei in Sekunden. */
+  range?: { start: number; end: number };
+}
+
+export interface Playing {
+  item: PlayItem;
+  mode: PlayerMode;
 }
 
 export interface PlayerHandle {
-  playList(
-    ids: string[],
-    mode: PlayerMode,
-    range?: PlayRange,
-    nextRound?: () => Promise<string[]>,
-  ): Promise<void>;
+  playList(items: PlayItem[], mode: PlayerMode, nextRound?: () => Promise<PlayItem[]>): Promise<void>;
   pause(): void;
   resume(): Promise<void>;
   stop(): void;
+  /** Es läuft etwas und ist nicht pausiert. */
   isActive(): boolean;
+  isPaused(): boolean;
 }
 
 interface UsePlayerOptions {
-  onState?: (state: { status: string; id?: string }) => void;
+  onPlaying?: (playing: Playing | null) => void;
   onError?: (message: string) => void;
-  onProgress?: (current: number, duration: number) => void;
+  onProgress?: (item: PlayItem, seconds: number) => void;
+}
+
+interface Voice {
+  pause(): void;
+  resume(): Promise<void>;
+}
+
+// Main erlaubt genau eine Medienanfrage zur Zeit (MEDIA_BUSY). Anfragen laufen
+// deshalb nacheinander; überholte werden übersprungen, die letzte gewinnt.
+let mediaChain: Promise<unknown> = Promise.resolve();
+// Nur die zuletzt ausgegebene URL ist gültig, höchstens fünf Minuten lang.
+let lastUrl: { id: string; url: string; at: number } | null = null;
+const URL_REUSE_MS = 240000;
+
+function acquireUrl(studio: Studio, id: string, signal: AbortSignal, fresh = false): Promise<string | null> {
+  const run = mediaChain.then(async () => {
+    if (signal.aborted) return null;
+    if (!fresh && lastUrl?.id === id && Date.now() - lastUrl.at < URL_REUSE_MS) return lastUrl.url;
+    const url = await studio.media(id);
+    lastUrl = { id, url, at: Date.now() };
+    return url;
+  });
+  mediaChain = run.catch(() => undefined);
+  return run;
+}
+
+/**
+ * Nahtloses Schleifen braucht die Bytes der Datei. Das geht erst, wenn die CSP
+ * `connect-src foley:` erlaubt; sonst schleift das Audioelement selbst.
+ */
+function canFetchMedia(): boolean {
+  const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]');
+  return /connect-src[^;]*\bfoley:/.test(meta?.getAttribute('content') ?? '');
+}
+let bufferLoopFailed = false;
+
+/**
+ * Ein ausgeschaltetes Funkgerät bleibt für Windows vorhanden, nimmt aber keine
+ * Daten ab: die Wiedergabe „läuft“, ohne voranzukommen. Meldet das einmal.
+ */
+const STALL_MS = 4000;
+function watchClock(running: () => boolean, clock: () => number, onStall: () => void): () => void {
+  let last = clock();
+  let moved = performance.now();
+  const timer = window.setInterval(() => {
+    const now = clock();
+    if (!running() || now !== last) {
+      last = now;
+      moved = performance.now();
+    } else if (performance.now() - moved >= STALL_MS) {
+      window.clearInterval(timer);
+      onStall();
+    }
+  }, 500);
+  return () => window.clearInterval(timer);
 }
 
 export function useSharedMediaPlayer(opts: UsePlayerOptions): PlayerHandle {
@@ -33,29 +99,18 @@ export function useSharedMediaPlayer(opts: UsePlayerOptions): PlayerHandle {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const generationRef = useRef(0);
-  const currentUrlRef = useRef<string | null>(null);
+  const voiceRef = useRef<Voice | null>(null);
+  const runningRef = useRef(false);
+  const pausedRef = useRef(false);
   const optsRef = useRef(opts);
-  useEffect(() => {
-    optsRef.current = opts;
-  }, [opts]);
+  optsRef.current = opts;
 
-  const emit = useCallback((state: { status: string; id?: string }) => {
-    optsRef.current.onState?.(state);
-  }, []);
-
-  const ensureAudio = useCallback((): HTMLAudioElement => {
-    if (!audioRef.current) {
-      const el = new Audio();
-      el.preload = 'none';
-      el.addEventListener('timeupdate', () => {
-        optsRef.current.onProgress?.(el.currentTime, el.duration || 0);
-      });
-      audioRef.current = el;
-    }
-    return audioRef.current;
+  const fail = useCallback((err: unknown) => {
+    optsRef.current.onError?.(err instanceof Error ? err.message : 'PLAYBACK_FAILED');
   }, []);
 
   const releaseCurrent = useCallback(() => {
+    voiceRef.current = null;
     const el = audioRef.current;
     if (!el) return;
     try {
@@ -63,202 +118,311 @@ export function useSharedMediaPlayer(opts: UsePlayerOptions): PlayerHandle {
     } catch {
       /* ignore */
     }
+    el.loop = false;
     el.removeAttribute('src');
     el.load();
-    currentUrlRef.current = null;
   }, []);
 
   const invalidate = useCallback(() => {
     generationRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
+    runningRef.current = false;
+    pausedRef.current = false;
     releaseCurrent();
   }, [releaseCurrent]);
 
-  const playOneInternal = useCallback(
-    async (artifact_id: string, signal: AbortSignal, range?: PlayRange): Promise<void> => {
-      if (!studio) throw new Error('Controller fehlt');
-      const el = ensureAudio();
-      const url = await studio.media(artifact_id);
-      if (signal.aborted) return;
-      const fresh = new URL(url);
-      currentUrlRef.current = fresh.toString();
-      el.src = fresh.toString();
+  /** Spielt ein Element bis zum Ende, Bereichsende oder Abbruch. */
+  const playElement = useCallback(
+    async (item: PlayItem, signal: AbortSignal, loop: boolean): Promise<void> => {
+      if (!studio) throw new Error('CONTROLLER_UNAVAILABLE');
+      const url = await acquireUrl(studio, item.id, signal);
+      if (signal.aborted || url === null) return;
+      const el = (audioRef.current ??= new Audio());
+      el.preload = 'auto';
+      const { range } = item;
       await new Promise<void>((resolve, reject) => {
         let settled = false;
-        const cleanup = () => {
-          el.removeEventListener('ended', onEnd);
-          el.removeEventListener('error', onErr);
-          el.removeEventListener('abort', onAbort);
-        };
-        const finish = (fn: () => void) => {
+        let ready = false;
+        let retried = false;
+        let raf = 0;
+        let endTimer = 0;
+        // Nur mit geladenen Daten; eine langsame Platte ist kein Gerätefehler.
+        const unwatch = watchClock(
+          () => ready && !el.paused && !el.ended && el.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA,
+          () => el.currentTime,
+          () => finish(new Error('AUDIO_DEVICE_STALLED')),
+        );
+        const finish = (err?: Error) => {
           if (settled) return;
           settled = true;
-          cleanup();
-          fn();
+          unwatch();
+          if (voiceRef.current === voice) voiceRef.current = null;
+          cancelAnimationFrame(raf);
+          window.clearTimeout(endTimer);
+          signal.removeEventListener('abort', onAbort);
+          el.removeEventListener('loadedmetadata', onMeta);
+          el.removeEventListener('seeked', begin);
+          el.removeEventListener('playing', onPlaying);
+          el.removeEventListener('timeupdate', check);
+          el.removeEventListener('ended', onEnded);
+          el.removeEventListener('error', onError);
+          if (err) reject(err);
+          else resolve();
         };
-        const onEnd = () => finish(resolve);
-        const onErr = () => {
-          finish(() => {
-            if (signal.aborted) resolve();
-            else reject(new Error('PLAYBACK_FAILED'));
-          });
-        };
-        const onAbort = () => finish(resolve);
-        const clampStart = (): number | null => {
-          if (!range) return null;
-          const dur = el.duration;
-          if (!Number.isFinite(dur) || dur <= 0 || !Number.isFinite(range.frames) || range.frames <= 0) return null;
-          return Math.max(0, Math.min(dur, (range.start / range.frames) * dur));
-        };
-        const clampEnd = (): number | null => {
-          if (!range) return null;
-          const dur = el.duration;
-          if (!Number.isFinite(dur) || dur <= 0 || !Number.isFinite(range.frames) || range.frames <= 0) return null;
-          return Math.max(0, Math.min(dur, (range.end / range.frames) * dur));
-        };
-        const onMetadata = () => {
-          const start = clampStart();
-          if (start != null) {
-            try {
-              el.currentTime = start;
-            } catch {
-              /* ignore */
-            }
-          }
-        };
-        const onTimeUpdate = () => {
-          const end = clampEnd();
-          if (end != null && el.currentTime >= end) {
+        const onAbort = () => finish();
+        const onEnded = () => finish();
+        // `timeupdate` kommt nur etwa viermal je Sekunde. Das Bereichsende wird
+        // deshalb je Bild geprüft und das letzte Stück mit einem Timer getroffen.
+        function check() {
+          if (settled || !ready) return;
+          optsRef.current.onProgress?.(item, el.currentTime);
+          if (!range) return;
+          const left = range.end - el.currentTime;
+          if (left <= 0.001) {
             try {
               el.pause();
             } catch {
               /* ignore */
             }
-            finish(resolve);
+            finish();
+          } else if (left < 0.05 && !endTimer && !el.paused) {
+            endTimer = window.setTimeout(() => {
+              endTimer = 0;
+              check();
+            }, left * 1000);
+          }
+        }
+        const frame = () => {
+          raf = 0;
+          check();
+          if (!settled && !el.paused) raf = requestAnimationFrame(frame);
+        };
+        const onPlaying = () => {
+          if (!raf) raf = requestAnimationFrame(frame);
+        };
+        const start = async () => {
+          try {
+            await el.play();
+          } catch (err) {
+            // Pause oder Stopp während des Anlaufens ist kein Fehler.
+            if (settled || signal.aborted || pausedRef.current) return;
+            // Den Ladefehler meldet `error`; dort ist ein zweiter Versuch möglich.
+            if (el.error) return;
+            finish(err instanceof Error ? err : new Error('PLAYBACK_FAILED'));
           }
         };
-        el.addEventListener('loadedmetadata', onMetadata);
-        el.addEventListener('timeupdate', onTimeUpdate);
-        el.addEventListener('ended', onEnd);
-        el.addEventListener('error', onErr);
-        el.addEventListener('abort', onAbort);
-        const cleanupRange = () => {
-          el.removeEventListener('loadedmetadata', onMetadata);
-          el.removeEventListener('timeupdate', onTimeUpdate);
-        };
-        if (signal.aborted) {
-          finish(resolve);
-          return;
+        function begin() {
+          if (settled || ready) return;
+          ready = true;
+          if (!pausedRef.current) void start();
         }
-        el.play().catch((err: unknown) => {
-          finish(() => reject(err instanceof Error ? err : new Error('PLAYBACK_FAILED')));
-        });
-        signal.addEventListener(
-          'abort',
-          () => {
-            cleanupRange();
-            finish(resolve);
+        function onMeta() {
+          if (range && range.start > 0) el.currentTime = range.start;
+          else begin();
+        }
+        const load = (source: string) => {
+          ready = false;
+          el.loop = loop;
+          el.src = source;
+          // Ohne Startversatz sofort anlaufen lassen; sonst erst nach dem Sprung,
+          // damit der Dateianfang nicht kurz zu hören ist.
+          if (!range) begin();
+        };
+        function onError() {
+          if (settled) return;
+          if (retried || signal.aborted || !studio) {
+            finish(new Error('PLAYBACK_FAILED'));
+            return;
+          }
+          // Eine wiederverwendete URL kann inzwischen widerrufen sein.
+          retried = true;
+          acquireUrl(studio, item.id, signal, true).then(
+            (next) => (next === null || settled ? finish() : load(next)),
+            (err: unknown) => finish(err instanceof Error ? err : new Error('PLAYBACK_FAILED')),
+          );
+        }
+        el.addEventListener('loadedmetadata', onMeta);
+        el.addEventListener('seeked', begin);
+        el.addEventListener('playing', onPlaying);
+        el.addEventListener('timeupdate', check);
+        el.addEventListener('ended', onEnded);
+        el.addEventListener('error', onError);
+        signal.addEventListener('abort', onAbort, { once: true });
+        const voice: Voice = {
+          pause: () => el.pause(),
+          resume: async () => {
+            if (ready) await start();
           },
-          { once: true },
-        );
+        };
+        voiceRef.current = voice;
+        load(url);
       });
     },
-    [studio, ensureAudio],
+    [studio],
+  );
+
+  /** Samplegenaue Schleife über WebAudio. false = hier nicht möglich. */
+  const playBufferLoop = useCallback(
+    async (item: PlayItem, signal: AbortSignal): Promise<boolean> => {
+      if (!studio || bufferLoopFailed || !canFetchMedia()) return false;
+      const url = await acquireUrl(studio, item.id, signal);
+      if (signal.aborted || url === null) return true;
+      let ctx: AudioContext | null = null;
+      try {
+        const response = await fetch(url, { signal });
+        if (!response.ok) return false;
+        const bytes = await response.arrayBuffer();
+        // In der Rate der Datei dekodieren: ein Resampling des Puffers würde
+        // genau an der Naht eine eigene Störung erzeugen.
+        const head = new DataView(bytes);
+        const isWav = bytes.byteLength > 28 && head.getUint32(0) === 0x52494646;
+        ctx = isWav ? new AudioContext({ sampleRate: head.getUint32(24, true) }) : new AudioContext();
+        const buffer = await ctx.decodeAudioData(bytes);
+        if (signal.aborted) return true;
+        const context = ctx;
+        const node = context.createBufferSource();
+        node.buffer = buffer;
+        node.loop = true;
+        node.connect(context.destination);
+        voiceRef.current = { pause: () => void context.suspend(), resume: () => context.resume() };
+        if (pausedRef.current) await context.suspend();
+        const startedAt = context.currentTime;
+        node.start(startedAt);
+        await new Promise<void>((resolve, reject) => {
+          let raf = 0;
+          const unwatch = watchClock(
+            () => !pausedRef.current,
+            () => context.currentTime,
+            () => {
+              signal.removeEventListener('abort', end);
+              end();
+              reject(new Error('AUDIO_DEVICE_STALLED'));
+            },
+          );
+          const tick = () => {
+            optsRef.current.onProgress?.(item, (context.currentTime - startedAt) % buffer.duration);
+            raf = requestAnimationFrame(tick);
+          };
+          tick();
+          function end() {
+            unwatch();
+            cancelAnimationFrame(raf);
+            node.stop();
+            if (signal.aborted) resolve();
+          }
+          if (signal.aborted) end();
+          else signal.addEventListener('abort', end, { once: true });
+        });
+        return true;
+      } catch (err) {
+        if (signal.aborted) return true;
+        if (err instanceof Error && err.message === 'AUDIO_DEVICE_STALLED') throw err;
+        bufferLoopFailed = true;
+        voiceRef.current = null;
+        return false;
+      } finally {
+        void ctx?.close();
+      }
+    },
+    [studio],
   );
 
   const playList = useCallback(
-    async (
-      ids: string[],
-      mode: PlayerMode,
-      range?: PlayRange,
-      nextRound?: () => Promise<string[]>,
-    ) => {
-      if (!Array.isArray(ids) || !ids.length) throw new Error('Leere Wiedergabeliste');
-      if (!['single', 'sequence', 'loop'].includes(mode)) throw new Error('Unbekannter Modus');
+    async (items: PlayItem[], mode: PlayerMode, nextRound?: () => Promise<PlayItem[]>) => {
+      if (!items.length) return;
       invalidate();
       const generation = generationRef.current;
       const ctrl = new AbortController();
       abortRef.current = ctrl;
-      let queue = mode === 'single' ? ids.slice(0, 1) : ids.slice();
-      const current = () => generation === generationRef.current && !ctrl.signal.aborted;
-      while (current()) {
+      runningRef.current = true;
+      const current = () => generation === generationRef.current;
+      const done = () => {
+        runningRef.current = false;
+        pausedRef.current = false;
+        releaseCurrent();
+        optsRef.current.onPlaying?.(null);
+      };
+      let queue = mode === 'single' ? items.slice(0, 1) : items.slice();
+      // Eine einzelne Variante schleift ohne neues Laden je Runde.
+      const seamless = mode === 'loop' && queue.length === 1 && !nextRound;
+      for (;;) {
         let successes = 0;
-        for (const id of queue) {
+        for (const item of queue) {
+          optsRef.current.onPlaying?.({ item, mode });
           if (!current()) return;
-          emit({ status: 'playing', id });
           try {
-            await playOneInternal(id, ctrl.signal, range);
+            if (!(seamless && (await playBufferLoop(item, ctrl.signal)))) {
+              if (!current()) return;
+              await playElement(item, ctrl.signal, seamless);
+            }
             if (!current()) return;
             successes += 1;
           } catch (err) {
             if (!current()) return;
-            const msg = err instanceof Error ? err.message : 'Wiedergabefehler';
-            emit({ status: 'clip_error', id });
-            optsRef.current.onError?.(msg);
+            fail(err);
+            if (err instanceof Error && err.message === 'AUDIO_DEVICE_STALLED') {
+              // Betrifft jede weitere Datei der Liste genauso.
+              done();
+              return;
+            }
           }
         }
-        if (!current()) return;
-        if (!successes) {
-          emit({ status: 'all_failed' });
-          return;
-        }
-        if (mode !== 'loop') {
-          emit({ status: 'ended' });
+        if (!successes || mode !== 'loop') {
+          done();
           return;
         }
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
         if (!current()) return;
         if (nextRound) {
-          let fresh: string[];
+          // Neue Runde: abgelehnte oder entfernte Varianten fallen heraus.
           try {
-            fresh = await nextRound();
+            queue = await nextRound();
           } catch (err) {
             if (!current()) return;
-            const msg = err instanceof Error ? err.message : 'Wiedergabeliste nicht aktualisierbar';
-            optsRef.current.onError?.(msg);
-            emit({ status: 'all_failed' });
-            return;
+            fail(err);
+            queue = [];
           }
           if (!current()) return;
-          if (!Array.isArray(fresh) || fresh.length === 0) {
-            emit({ status: 'ended' });
+          if (!queue.length) {
+            done();
             return;
           }
-          // Neue Runde: aktuelle Liste als Snapshot verwenden; entfernte oder
-          // abgelehnte Varianten sind im frischen Snapshot nicht mehr enthalten.
-          queue = fresh.slice();
         }
       }
     },
-    [invalidate, emit, playOneInternal],
+    [invalidate, releaseCurrent, playElement, playBufferLoop, fail],
   );
 
   const pause = useCallback(() => {
-    audioRef.current?.pause();
-    emit({ status: 'paused' });
-  }, [emit]);
+    if (!runningRef.current) return;
+    // Gilt auch, solange die Datei noch lädt: sie startet dann erst bei resume.
+    pausedRef.current = true;
+    try {
+      voiceRef.current?.pause();
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   const resume = useCallback(async () => {
-    const el = audioRef.current;
-    if (!el || !currentUrlRef.current || el.ended) return;
+    if (!runningRef.current || !pausedRef.current) return;
+    pausedRef.current = false;
     try {
-      await el.play();
-      emit({ status: 'playing' });
+      await voiceRef.current?.resume();
     } catch (err) {
-      optsRef.current.onError?.(err instanceof Error ? err.message : 'Resume fehlgeschlagen');
+      fail(err);
     }
-  }, [emit]);
+  }, [fail]);
 
   const stop = useCallback(() => {
+    if (!runningRef.current) return;
     invalidate();
-    emit({ status: 'stopped' });
-  }, [invalidate, emit]);
+    optsRef.current.onPlaying?.(null);
+  }, [invalidate]);
 
-  const isActive = useCallback(() => {
-    const el = audioRef.current;
-    return !!el && !el.paused && !!currentUrlRef.current;
-  }, []);
+  const isActive = useCallback(() => runningRef.current && !pausedRef.current, []);
+  const isPaused = useCallback(() => runningRef.current && pausedRef.current, []);
 
   useEffect(() => {
     return () => {
@@ -267,10 +431,9 @@ export function useSharedMediaPlayer(opts: UsePlayerOptions): PlayerHandle {
     };
   }, [invalidate]);
 
-  // Stable handle: callers may keep it in effect dependency lists without
-  // triggering cleanup on every render.
+  // Stabiles Objekt: darf in Effekt-Abhängigkeiten stehen.
   return useMemo(
-    () => ({ playList, pause, resume, stop, isActive }),
-    [playList, pause, resume, stop, isActive],
+    () => ({ playList, pause, resume, stop, isActive, isPaused }),
+    [playList, pause, resume, stop, isActive, isPaused],
   );
 }

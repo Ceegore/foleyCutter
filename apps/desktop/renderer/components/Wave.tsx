@@ -1,26 +1,44 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PeaksResult } from '../state/studio-api';
+import { locale, t } from '../i18n/index.ts';
+import { contextView, dragKindAt, formatTime, viewShows, type DragKind, type FrameRange } from '../state/timing';
 
-export interface WaveSelection {
-  start: number;
-  end: number;
+export type WaveSelection = FrameRange;
+
+export interface WaveFocus extends FrameRange {
+  nonce: number;
 }
 
 interface WaveProps {
   peaks: PeaksResult | null;
+  /** Feinere Peaks für einen Teilbereich; ersetzt die Übersicht, wo sie reicht. */
+  detail?: PeaksResult | null;
   selection: WaveSelection | null;
   playhead: number | null;
-  totalFrames?: number;
+  totalFrames: number;
+  rate: number;
+  /** Wechsel (andere Quelle) setzt den Zoom zurück. */
+  resetKey?: string;
+  /** Neue `nonce` holt den Bereich mit Umfeld ins Bild. */
+  focus?: WaveFocus | null;
+  onViewChange?(view: FrameRange): void;
   onChange(sel: WaveSelection): void;
   onSeek?(frame: number): void;
   height?: number;
   ariaLabel?: string;
-  disabled?: boolean;
 }
 
-type Drag = { kind: 'create' | 'start' | 'end' | 'move'; originFrame: number; anchorFrame: number } | null;
+interface Drag {
+  kind: DragKind;
+  originX: number;
+  originFrame: number;
+  from: WaveSelection;
+  moved: boolean;
+}
 
-type Viewport = { start: number; end: number };
+type Viewport = FrameRange;
+
+const DRAG_THRESHOLD_PX = 3;
 
 function frameAt(
   clientX: number,
@@ -33,34 +51,37 @@ function frameAt(
   return Math.max(0, Math.min(totalFrames, Math.round(view.start + ratio * (view.end - view.start))));
 }
 
-function formatSeconds(secs: number, totalSecs: number): string {
-  const maxDigits = totalSecs >= 100 ? 0 : totalSecs >= 10 ? 1 : 2;
-  return `${secs.toFixed(maxDigits)} s`;
+function tickLabel(secs: number, step: number): string {
+  const digits = step >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(step)));
+  if (secs < 60) return `${secs.toFixed(digits)} s`;
+  const minutes = Math.floor(secs / 60 + 1e-9);
+  const rest = Math.max(0, secs - minutes * 60).toFixed(digits);
+  return `${minutes}:${rest.padStart(digits ? digits + 3 : 2, '0')}`;
 }
 
 export function Wave({
   peaks,
+  detail = null,
   selection,
   playhead,
-  totalFrames,
+  totalFrames: frames,
+  rate,
+  resetKey = '',
+  focus = null,
+  onViewChange,
   onChange,
   onSeek,
   height = 220,
-  ariaLabel = 'Wellenform',
-  disabled = false,
+  ariaLabel = t('editor.waveform'),
 }: WaveProps): JSX.Element {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [drag, setDrag] = useState<Drag>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const [hoverKind, setHoverKind] = useState<DragKind>('create');
   const [hoverFrame, setHoverFrame] = useState<number | null>(null);
-  const [zoom, setZoom] = useState<{ start: number; end: number } | null>(null);
-  const rate = peaks?.rate ?? 0;
-  const frames =
-    totalFrames != null && totalFrames > 0
-      ? totalFrames
-      : selection
-        ? Math.max(selection.end, peaks?.frames ?? 1)
-        : peaks?.frames ?? 0;
+  const [zoom, setZoom] = useState<Viewport | null>(null);
+  const [seen, setSeen] = useState<{ key: string; nonce: number }>({ key: resetKey, nonce: 0 });
+  const disabled = frames <= 0;
 
   // Viewport (sichtbarer Frame-Bereich) wird bei Größen-/Datenwechsel gültig geklemmt.
   const view = useMemo<Viewport>(() => {
@@ -69,6 +90,24 @@ export function Wave({
     const end = Math.max(start + 1, Math.min(frames, Math.ceil(zoom.end)));
     return { start, end };
   }, [zoom, frames]);
+
+  // Zustand beim Rendern nachziehen statt im Effekt: so erscheint nie ein Bild
+  // mit neuer Quelle und altem Zoom.
+  const nonce = focus?.nonce ?? 0;
+  if (seen.key !== resetKey || seen.nonce !== nonce) {
+    const newSource = seen.key !== resetKey;
+    setSeen({ key: resetKey, nonce });
+    if (focus && nonce !== seen.nonce && frames > 0) {
+      if (newSource || !viewShows(view, focus)) setZoom(contextView(focus, rate, frames));
+    } else if (newSource) {
+      setZoom(null);
+    }
+  }
+
+  useEffect(() => {
+    onViewChange?.(view);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
 
   const span = Math.max(1, view.end - view.start);
   const isZoomed = view.start > 0 || view.end < frames;
@@ -105,7 +144,10 @@ export function Wave({
 
   const zoomBy = (factor: number, aroundFrame?: number) => {
     if (frames <= 0) return;
-    const anchor = aroundFrame ?? Math.round((view.start + view.end) / 2);
+    // Ohne Mausposition um den sichtbaren Teil der Auswahl zoomen.
+    const mid = selection ? (selection.start + selection.end) / 2 : NaN;
+    const anchor =
+      aroundFrame ?? (mid >= view.start && mid <= view.end ? Math.round(mid) : Math.round((view.start + view.end) / 2));
     const currentSpan = view.end - view.start;
     const nextSpan = Math.max(16, Math.min(frames, Math.round(currentSpan * factor)));
     const ratio = currentSpan === 0 ? 0.5 : (anchor - view.start) / currentSpan;
@@ -127,7 +169,7 @@ export function Wave({
   };
 
   useEffect(() => {
-    if (playhead != null && isZoomed) followPlayhead(playhead);
+    if (playhead != null && isZoomed && !dragRef.current) followPlayhead(playhead);
     // followPlayhead hängt vom aktuellen view ab; gewollt nur bei Playhead-Änderung.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playhead]);
@@ -195,10 +237,10 @@ export function Wave({
         const steps = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300, 600];
         const step = steps.find((s) => s >= rawStep) ?? steps[steps.length - 1] ?? 1;
         const firstSec = Math.ceil((vStart * secPerFrame) / step) * step;
-        const totalSecs = frames * secPerFrame;
         ctx.font = '10px "Cascadia Mono", Consolas, monospace';
         ctx.textBaseline = 'middle';
-        for (let s = firstSec; s <= vEnd * secPerFrame + 1e-9; s += step) {
+        for (let i = 0; firstSec + i * step <= vEnd * secPerFrame + 1e-9; i += 1) {
+          const s = firstSec + i * step;
           const frameAtTick = s / secPerFrame;
           const rel = (frameAtTick - vStart) / vSpan;
           if (rel < 0 || rel > 1) continue;
@@ -209,7 +251,7 @@ export function Wave({
           ctx.lineTo(x, rulerH);
           ctx.stroke();
           ctx.fillStyle = 'rgba(164, 180, 176, 0.85)';
-          const label = formatSeconds(s, totalSecs);
+          const label = tickLabel(s, step);
           ctx.fillText(label, Math.min(Math.max(4, x + 4), w - ctx.measureText(label).width - 4), rulerH / 2);
         }
       }
@@ -239,17 +281,35 @@ export function Wave({
           ctx.fillStyle = 'rgba(127, 240, 205, 0.10)';
           ctx.fillRect(sx, waveTop, Math.max(1, ex - sx), waveH);
           ctx.fillStyle = 'rgba(127, 240, 205, 0.85)';
-          ctx.fillRect(sx, waveTop, 1, waveH);
-          ctx.fillRect(ex - 1, waveTop, 1, waveH);
+          // Kanten mit Griffen; nur zeichnen, wenn die Kante im Fenster liegt.
+          if (selection.start >= vStart) {
+            ctx.fillRect(sx, waveTop, 1, waveH);
+            ctx.fillRect(sx - 5, h - 16, 6, 16);
+          }
+          if (selection.end <= vEnd) {
+            ctx.fillRect(ex - 1, waveTop, 1, waveH);
+            ctx.fillRect(ex - 1, h - 16, 6, 16);
+          }
         }
       }
 
       // Wellenform mit amplitude-relativer Darstellung und Dynamik-Erhalt
-      const data = peaks?.min && peaks.max ? peaks : null;
+      const spanOf = (p: PeaksResult) => {
+        const from = p.start_frame ?? 0;
+        return { from, to: p.end_frame_exclusive ?? (p.frames > 0 ? p.frames : frames) };
+      };
+      const covers = detail ? spanOf(detail) : null;
+      const data =
+        detail && covers && covers.from <= vStart && covers.to >= vEnd
+          ? detail
+          : peaks?.min && peaks.max
+            ? peaks
+            : null;
       if (data) {
         const bins = Math.min(data.min.length, data.max.length);
-        const peakFrames = peaks?.frames && peaks.frames > 0 ? peaks.frames : frames || 1;
-        const xStartBin = (vStart / peakFrames) * bins;
+        const { from, to } = spanOf(data);
+        const peakFrames = Math.max(1, to - from);
+        const xStartBin = ((vStart - from) / peakFrames) * bins;
         const pxPerBin = ((vSpan / peakFrames) * bins) / Math.max(1, w);
 
         // echte Spitzenampitude im sichtbaren Bereich für relative Skalierung
@@ -270,10 +330,11 @@ export function Wave({
 
         ctx.fillStyle = 'rgba(127, 240, 205, 0.78)';
         const cols = Math.max(1, Math.floor(w));
-        const pixelsPerCol = 1;
-        for (let x = 0; x < cols; x += pixelsPerCol) {
-          const binStart = xStartBin + (x / w) * pxPerBin * w;
-          const binEnd = binStart + (pxPerBin * w) / w;
+        let prevLo: number | null = null;
+        let prevHi = 0;
+        for (let x = 0; x < cols; x += 1) {
+          const binStart = xStartBin + x * pxPerBin;
+          const binEnd = binStart + pxPerBin;
           const i0 = Math.max(0, Math.floor(binStart));
           const i1 = Math.min(bins - 1, Math.max(i0, Math.floor(binEnd)));
           let lo = 1;
@@ -285,6 +346,16 @@ export function Wave({
             if (v1 > hi) hi = v1;
           }
           if (hi < lo) continue;
+          // Tief gezoomt besteht jede Spalte aus Einzelwerten; mit der Nachbarspalte
+          // verbinden, damit eine Linie statt loser Punkte entsteht.
+          const ownLo = lo;
+          const ownHi = hi;
+          if (prevLo !== null && pxPerBin < 2) {
+            if (prevHi < lo) lo = prevHi;
+            if (prevLo > hi) hi = prevLo;
+          }
+          prevLo = ownLo;
+          prevHi = ownHi;
           lo = Math.max(-1, Math.min(1, lo * useGain));
           hi = Math.max(-1, Math.min(1, hi * useGain));
           const yTop = mid - hi * peaksHeight;
@@ -317,74 +388,57 @@ export function Wave({
     const ro = new ResizeObserver(draw);
     ro.observe(wrap);
     return () => ro.disconnect();
-  }, [peaks, selection, playhead, frames, view, rate]);
+  }, [peaks, detail, selection, playhead, frames, view, rate]);
+
+  const kindAt = (ev: React.PointerEvent<HTMLDivElement>, rect: DOMRect): DragKind =>
+    dragKindAt(ev.clientX - rect.left, selection, view, rect.width, frames, ev.shiftKey);
 
   const onPointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
-    if (disabled) return;
     const wrap = wrapRef.current;
-    if (!wrap) return;
+    if (disabled || !wrap || ev.button !== 0) return;
     wrap.setPointerCapture(ev.pointerId);
     const rect = wrap.getBoundingClientRect();
     const f = frameAt(ev.clientX, rect, frames, view);
-    if (ev.shiftKey || !selection) {
-      setDrag({ kind: 'create', originFrame: f, anchorFrame: f });
-      onChange({ start: f, end: Math.min(frames, f + 1) });
-    } else {
-      const sx = selection.start;
-      const ex = selection.end;
-      const bandStart = ((sx - view.start) / span) * rect.width;
-      const bandEnd = ((ex - view.start) / span) * rect.width;
-      const px = ev.clientX - rect.left;
-      const tol = 8;
-      if (Math.abs(px - bandStart) <= tol) {
-        setDrag({ kind: 'start', originFrame: f, anchorFrame: sx });
-      } else if (Math.abs(px - bandEnd) <= tol) {
-        setDrag({ kind: 'end', originFrame: f, anchorFrame: ex });
-      } else if (px > bandStart && px < bandEnd) {
-        setDrag({ kind: 'move', originFrame: f, anchorFrame: sx });
-      } else {
-        setDrag({ kind: 'create', originFrame: f, anchorFrame: f });
-        onChange({ start: f, end: Math.min(frames, f + 1) });
-      }
-    }
+    dragRef.current = {
+      kind: kindAt(ev, rect),
+      originX: ev.clientX,
+      originFrame: f,
+      from: selection ?? { start: f, end: f },
+      moved: false,
+    };
   };
 
   const onPointerMove = (ev: React.PointerEvent<HTMLDivElement>) => {
     const wrap = wrapRef.current;
-    if (!wrap) return;
+    if (!wrap || disabled) return;
     const rect = wrap.getBoundingClientRect();
     const f = frameAt(ev.clientX, rect, frames, view);
     setHoverFrame(f);
-    if (!drag) return;
+    const drag = dragRef.current;
+    if (!drag) {
+      setHoverKind(kindAt(ev, rect));
+      return;
+    }
+    // Ein Klick ohne Bewegung verändert die Auswahl nicht.
+    if (!drag.moved && Math.abs(ev.clientX - drag.originX) < DRAG_THRESHOLD_PX) return;
+    drag.moved = true;
+    const delta = f - drag.originFrame;
+    const { start, end } = drag.from;
     if (drag.kind === 'create') {
-      const start = Math.min(drag.originFrame, f);
-      const end = Math.max(drag.originFrame, f);
-      onChange({ start, end: Math.max(start + 1, end) });
-    } else if (drag.kind === 'start' && selection) {
-      const start = Math.max(0, Math.min(f, selection.end - 1));
-      onChange({ start, end: selection.end });
-    } else if (drag.kind === 'end' && selection) {
-      const end = Math.max(selection.start + 1, Math.min(frames, f));
-      onChange({ start: selection.start, end });
-    } else if (drag.kind === 'move' && selection) {
-      const len = selection.end - selection.start;
-      const delta = f - drag.originFrame;
-      let ns = drag.anchorFrame + delta;
-      if (ns < 0) ns = 0;
-      if (ns + len > frames) ns = frames - len;
-      onChange({ start: ns, end: ns + len });
+      const a = Math.min(drag.originFrame, f);
+      onChange({ start: a, end: Math.max(a + 1, drag.originFrame, f) });
+    } else if (drag.kind === 'start') {
+      onChange({ start: Math.max(0, Math.min(end - 1, start + delta)), end });
+    } else if (drag.kind === 'end') {
+      onChange({ start, end: Math.min(frames, Math.max(start + 1, end + delta)) });
+    } else {
+      const shift = Math.max(-start, Math.min(frames - end, delta));
+      onChange({ start: start + shift, end: end + shift });
     }
   };
 
-  const onPointerUp = (ev: React.PointerEvent<HTMLDivElement>) => {
-    if (wrapRef.current) {
-      try {
-        wrapRef.current.releasePointerCapture(ev.pointerId);
-      } catch {
-        /* ignore */
-      }
-    }
-    setDrag(null);
+  const endDrag = () => {
+    dragRef.current = null;
   };
 
   const onDoubleClick = (ev: React.MouseEvent<HTMLDivElement>) => {
@@ -395,55 +449,27 @@ export function Wave({
     onSeek(frameAt(ev.clientX, rect, frames, view));
   };
 
+  // Nur Zoom und Verschieben; alles andere (auch ungezoomte Pfeiltasten)
+  // bleibt bei den globalen Kürzeln.
   const onKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>) => {
-    if (disabled || frames <= 0) return;
-    const big = span > 64;
-    switch (ev.key) {
-      case '+':
-      case '=':
-        ev.preventDefault();
-        zoomBy(0.8, playhead ?? undefined);
-        break;
-      case '-':
-      case '_':
-        ev.preventDefault();
-        zoomBy(1.25, playhead ?? undefined);
-        break;
-      case '0':
-        ev.preventDefault();
-        applyZoom(null);
-        break;
-      case 'ArrowLeft':
-        ev.preventDefault();
-        if (isZoomed && ev.altKey) panBy(-Math.max(1, Math.round(span * 0.1)));
-        else if (isZoomed) panBy(-Math.max(1, Math.round(span * 0.05)));
-        else if (onSeek) onSeek(Math.max(0, (playhead ?? 0) - (big ? 1 : 1)));
-        break;
-      case 'ArrowRight':
-        ev.preventDefault();
-        if (isZoomed && ev.altKey) panBy(Math.max(1, Math.round(span * 0.1)));
-        else if (isZoomed) panBy(Math.max(1, Math.round(span * 0.05)));
-        else if (onSeek) onSeek(Math.min(Math.max(0, frames - 1), (playhead ?? 0) + 1));
-        break;
-      case 'PageUp':
-        ev.preventDefault();
-        panBy(-Math.max(1, Math.round(span * 0.5)));
-        break;
-      case 'PageDown':
-        ev.preventDefault();
-        panBy(Math.max(1, Math.round(span * 0.5)));
-        break;
-      case 'Home':
-        ev.preventDefault();
-        if (onSeek) onSeek(view.start);
-        break;
-      case 'End':
-        ev.preventDefault();
-        if (onSeek) onSeek(Math.max(0, view.end - 1));
-        break;
-      default:
-        break;
+    if (disabled || ev.ctrlKey || ev.metaKey) return;
+    const pan = (share: number) => panBy(Math.sign(share) * Math.max(1, Math.round(span * Math.abs(share))));
+    let action: (() => void) | null = null;
+    if (ev.key === '+' || ev.key === '=') action = () => zoomBy(0.8);
+    else if (ev.key === '-' || ev.key === '_') action = () => zoomBy(1.25);
+    else if (ev.key === '0') action = () => applyZoom(null);
+    else if (isZoomed) {
+      const step = ev.altKey ? 0.1 : 0.05;
+      if (ev.key === 'ArrowLeft') action = () => pan(-step);
+      else if (ev.key === 'ArrowRight') action = () => pan(step);
+      else if (ev.key === 'PageUp') action = () => pan(-0.5);
+      else if (ev.key === 'PageDown') action = () => pan(0.5);
+      else if (ev.key === 'Home') action = () => panBy(-frames);
+      else if (ev.key === 'End') action = () => panBy(frames);
     }
+    if (!action) return;
+    ev.preventDefault();
+    action();
   };
 
   const overlay = useMemo(() => {
@@ -454,14 +480,19 @@ export function Wave({
   return (
     <div
       ref={wrapRef}
-      className={`wave ${disabled ? 'wave--disabled' : ''} ${isZoomed ? 'wave--zoomed' : ''}`}
+      className={`wave wave--grab-${hoverKind} ${disabled ? 'wave--disabled' : ''} ${isZoomed ? 'wave--zoomed' : ''}`}
       style={{ height }}
       role="application"
-      aria-label={`${ariaLabel} – ${formatFrameLabel(view.start, rate)} bis ${formatFrameLabel(view.end, rate)}, ${isZoomed ? 'gezoomt' : 'Gesamtansicht'}`}
+      aria-label={t(isZoomed ? 'editor.waveAriaZoomed' : 'editor.waveAriaFull', {
+        label: ariaLabel,
+        from: formatFrameLabel(view.start, rate),
+        to: formatFrameLabel(view.end, rate),
+      })}
       tabIndex={0}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
       onPointerLeave={() => setHoverFrame(null)}
       onDoubleClick={onDoubleClick}
       onKeyDown={onKeyDown}
@@ -475,7 +506,7 @@ export function Wave({
       <div
         className="wave__zoom"
         role="group"
-        aria-label="Zoomsteuerung"
+        aria-label={t('editor.zoomAria')}
         // Buttons im Overlay duerfen keinen Auswahl-Drag der Wellenform starten;
         // sonst wird der Klick per Pointer-Capture verschluckt und zoomt nicht.
         onPointerDown={(e) => e.stopPropagation()}
@@ -484,20 +515,20 @@ export function Wave({
         <button
           type="button"
           className="wave__zoombtn"
-          onClick={() => zoomBy(1.25, playhead ?? undefined)}
+          onClick={() => zoomBy(1.25)}
           disabled={disabled || frames <= 1}
-          aria-label="Verkleinern"
-          title="Verkleinern (−)"
+          aria-label={t('editor.zoomOut')}
+          title={t('editor.zoomOutTitle')}
         >
           −
         </button>
         <button
           type="button"
           className="wave__zoombtn"
-          onClick={() => zoomBy(0.8, playhead ?? undefined)}
+          onClick={() => zoomBy(0.8)}
           disabled={disabled || frames <= 1 || span <= 16}
-          aria-label="Vergrößern"
-          title="Vergrößern (+)"
+          aria-label={t('editor.zoomIn')}
+          title={t('editor.zoomInTitle')}
         >
           +
         </button>
@@ -506,10 +537,10 @@ export function Wave({
           className="wave__zoombtn wave__zoombtn--wide"
           onClick={() => applyZoom(null)}
           disabled={disabled || !isZoomed}
-          aria-label="Gesamtansicht anzeigen"
-          title="Gesamtansicht (0)"
+          aria-label={t('editor.zoomFullAria')}
+          title={t('editor.zoomFullTitle')}
         >
-          Gesamt
+          {t('editor.zoomFull')}
         </button>
       </div>
     </div>
@@ -518,7 +549,7 @@ export function Wave({
 
 function formatFrameLabel(frame: number, rate: number): string {
   if (rate > 0) {
-    return `${(frame / rate).toFixed(2)} s`;
+    return formatTime(frame, rate);
   }
-  return `${frame.toLocaleString('de-DE')} f`;
+  return t('editor.framesShort', { n: frame.toLocaleString(locale()) });
 }

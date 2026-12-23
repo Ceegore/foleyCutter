@@ -1,49 +1,27 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import type { FormatChoice } from '../state/recipes';
+import { t } from '../i18n/index.ts';
 import './format.css';
-
-export interface FormatChoice {
-  container: 'wav' | 'flac';
-  bits: 16 | 24;
-  rate: 'native' | '48000';
-  channels: 'native' | 'mono';
-  dc_remove: boolean;
-  fade_in: number;
-  fade_out: number;
-  safe_pre: number;
-  safe_tail: number;
-  peak_target_mdb: number | null;
-  mode: 'one_shot';
-  crossfade: 0;
-}
-
-export const initialFormat: FormatChoice = {
-  container: 'wav',
-  bits: 24,
-  rate: '48000',
-  channels: 'native',
-  dc_remove: false,
-  fade_in: 0,
-  fade_out: 0,
-  safe_pre: 0,
-  safe_tail: 0,
-  peak_target_mdb: null,
-  mode: 'one_shot',
-  crossfade: 0,
-};
 
 interface Props {
   value: FormatChoice;
   onChange: (v: FormatChoice) => void;
 }
 
-const MAX_FRAMES = 2880000;
+type FadeKey = 'fade_in_ms' | 'fade_out_ms';
+
+const MAX_FADE_MS = 30000;
 const MAX_GAIN_ABS = 12;
 
-function parseFrameCount(raw: string): number | null {
-  if (!/^\d{1,8}$/.test(raw)) return null;
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < 0 || n > MAX_FRAMES) return null;
-  return n;
+function parseFadeMs(raw: string): number | null {
+  const text = raw.trim().replace(',', '.');
+  if (!/^\d{1,5}(\.\d{0,3})?$/.test(text)) return null;
+  const ms = Number(text);
+  return ms <= MAX_FADE_MS ? ms : null;
+}
+
+function formatFadeMs(ms: number): string {
+  return String(Number(ms.toFixed(2)));
 }
 
 function parsePeakTargetDb(raw: string): number | null | 'invalid' {
@@ -57,8 +35,7 @@ function parsePeakTargetDb(raw: string): number | null | 'invalid' {
 
 function formatPeakTarget(mdb: number | null): string {
   if (mdb === null) return '';
-  const db = mdb / 1000;
-  return Number.isInteger(db) ? String(db) : db.toFixed(1);
+  return String(mdb / 1000);
 }
 
 function channelLossDb(oldChannels: number, newChannels: number): number {
@@ -70,12 +47,10 @@ function channelLossDb(oldChannels: number, newChannels: number): number {
 
 export default function FormatControls({ value, onChange }: Props) {
   const [open, setOpen] = useState(false);
-  const [framesDraft, setFramesDraft] = useState<Record<'fade_in' | 'fade_out' | 'safe_pre' | 'safe_tail', string>>({
-    fade_in: String(value.fade_in),
-    fade_out: String(value.fade_out),
-    safe_pre: String(value.safe_pre),
-    safe_tail: String(value.safe_tail),
-  });
+  const [fadeDraft, setFadeDraft] = useState<Record<FadeKey, string>>(() => ({
+    fade_in_ms: formatFadeMs(value.fade_in_ms),
+    fade_out_ms: formatFadeMs(value.fade_out_ms),
+  }));
   const [peakDraft, setPeakDraft] = useState<string>(formatPeakTarget(value.peak_target_mdb));
   const [notices, setNotices] = useState<string[]>([]);
   const baseId = useId();
@@ -84,32 +59,38 @@ export default function FormatControls({ value, onChange }: Props) {
     onChange({ ...value, ...patch });
   };
 
-  const changeFrames = (key: 'fade_in' | 'fade_out' | 'safe_pre' | 'safe_tail', raw: string) => {
-    setFramesDraft((d) => ({ ...d, [key]: raw }));
-    const parsed = parseFrameCount(raw);
+  // Eine andere Variante bringt ihr eigenes Rezept mit. Eigene Eingaben bleiben
+  // stehen, solange sie denselben Wert bedeuten (z. B. „2,0“).
+  useEffect(() => {
+    setFadeDraft((d) => ({
+      fade_in_ms:
+        parseFadeMs(d.fade_in_ms) === value.fade_in_ms ? d.fade_in_ms : formatFadeMs(value.fade_in_ms),
+      fade_out_ms:
+        parseFadeMs(d.fade_out_ms) === value.fade_out_ms ? d.fade_out_ms : formatFadeMs(value.fade_out_ms),
+    }));
+  }, [value.fade_in_ms, value.fade_out_ms]);
+  useEffect(() => {
+    setPeakDraft((d) =>
+      parsePeakTargetDb(d) === value.peak_target_mdb ? d : formatPeakTarget(value.peak_target_mdb),
+    );
+  }, [value.peak_target_mdb]);
+
+  const changeFade = (key: FadeKey, raw: string) => {
+    setFadeDraft((d) => ({ ...d, [key]: raw }));
+    const parsed = parseFadeMs(raw);
     if (parsed === null) {
-      setNotices([`${key}: ganze Framezahl 0–${MAX_FRAMES} nötig; Vorschlag bleibt unverändert.`]);
+      setNotices([t('editor.format.fadeInvalid', { max: MAX_FADE_MS })]);
       return;
     }
     update({ [key]: parsed } as Partial<FormatChoice>);
-    const nextNotices: string[] = [];
-    if (key === 'fade_in' && parsed > value.safe_pre) {
-      nextNotices.push('Fade-In überschreitet die verfügbare Vorlauf-Region; Review nötig.');
-    }
-    if (key === 'fade_out' && parsed > value.safe_tail) {
-      nextNotices.push('Fade-Out überschreitet die verfügbare Tail-Region; Review nötig.');
-    }
-    if (key === 'fade_in' && value.fade_in > 0 && value.fade_out > 0) {
-      nextNotices.push('Beide Fades aktiv: Länge wird erst mit der tatsächlichen Clip-Länge geprüft.');
-    }
-    setNotices(nextNotices);
+    setNotices([]);
   };
 
   const changePeakTarget = (raw: string) => {
     setPeakDraft(raw);
     const parsed = parsePeakTargetDb(raw);
     if (parsed === 'invalid') {
-      setNotices(['Peak-Ziel zwischen -60 und -3 dBFS angeben oder leer lassen (Gain aus).']);
+      setNotices([t('editor.format.peakInvalid')]);
       return;
     }
     update({ peak_target_mdb: parsed });
@@ -120,8 +101,8 @@ export default function FormatControls({ value, onChange }: Props) {
     if (channels === 'mono') {
       const loss = channelLossDb(2, 1);
       setNotices([
-        'Mono-Mittelung: bei Stereo-Quellen wird Stereo-Energie gemittelt; Phasenauslöschung wird beim Render geprüft.',
-        `Möglicher Mono-Verlust bis ${loss.toFixed(1)} dB bei Phasengegensatz (Hinweis, kein Qualitätsstandard).`,
+        t('editor.format.noticeMono'),
+        t('editor.format.noticeMonoLoss', { loss: loss.toFixed(1) }),
       ]);
     } else {
       setNotices([]);
@@ -132,7 +113,7 @@ export default function FormatControls({ value, onChange }: Props) {
   const changeDc = (dc_remove: boolean) => {
     if (dc_remove) {
       setNotices([
-        'DC-Korrektur: Mittelwert je Kanal wird abgezogen; kurze asymmetrische Impulse können dadurch verändert werden.',
+        t('editor.format.noticeDc'),
       ]);
     } else {
       setNotices([]);
@@ -143,7 +124,7 @@ export default function FormatControls({ value, onChange }: Props) {
   const changeRate = (rate: 'native' | '48000') => {
     if (rate === '48000') {
       setNotices([
-        '48 kHz: rationales Resampling (Kaiser, gcd); Ziel-Framezahl ceil(N·out/in), kein verstecktes Trimmen.',
+        t('editor.format.noticeRate'),
       ]);
     } else {
       setNotices([]);
@@ -153,7 +134,7 @@ export default function FormatControls({ value, onChange }: Props) {
 
   const changeBits = (bits: 16 | 24) => {
     if (bits === 16) {
-      setNotices(['PCM16: Dither aus; neue Übersteuerung oder neu entstandene Stille blockieren den Export.']);
+      setNotices([t('editor.format.noticeBits')]);
     } else {
       setNotices([]);
     }
@@ -162,17 +143,28 @@ export default function FormatControls({ value, onChange }: Props) {
 
   const changeContainer = (container: 'wav' | 'flac') => {
     if (container === 'flac') {
-      setNotices(['FLAC: lossless, Bytegleichheit zum gewählten Integerformat wird nach Encode geprüft.']);
+      setNotices([t('editor.format.noticeFlac')]);
     } else {
       setNotices([]);
     }
     update({ container });
   };
 
-  const summary = `${value.container.toUpperCase()}${value.bits} · ${value.rate === 'native' ? 'native Rate' : '48 kHz'} · ${value.channels === 'mono' ? 'Mono' : 'native Kanäle'}`;
+  const summary = [
+    `${value.container.toUpperCase()}${value.bits}`,
+    value.rate === 'native' ? t('editor.format.summary.nativeRate') : '48 kHz',
+    t(value.channels === 'mono' ? 'editor.format.summary.mono' : 'editor.format.summary.nativeChannels'),
+    t('editor.format.summary.fades', {
+      in: formatFadeMs(value.fade_in_ms),
+      out: formatFadeMs(value.fade_out_ms),
+    }),
+    ...(value.peak_target_mdb !== null
+      ? [t('editor.format.summary.peak', { value: formatPeakTarget(value.peak_target_mdb) })]
+      : []),
+  ].join(' · ');
 
   return (
-    <section className="format-controls" aria-label="Exportformat und Render-Details">
+    <section className="format-controls" aria-label={t('editor.format.aria')}>
       <button
         type="button"
         className="format-controls__header"
@@ -184,16 +176,16 @@ export default function FormatControls({ value, onChange }: Props) {
         <span className="format-controls__chev" aria-hidden="true">
           {open ? '▾' : '▸'}
         </span>
-        <span className="format-controls__title">Format &amp; Render</span>
+        <span className="format-controls__title">{t('editor.format.title')}</span>
         <span className="format-controls__summary">{summary}</span>
       </button>
 
       {open && (
         <div className="format-controls__panel" id={`${baseId}-panel`} role="region" aria-labelledby={`${baseId}-toggle`}>
           <div className="format-controls__grid">
-            <label className="format-controls__field">
-              <span className="format-controls__label">Container</span>
-              <span className="format-controls__seg" role="group" aria-label="Container">
+            <div className="format-controls__field">
+              <span className="format-controls__label">{t('editor.format.container')}</span>
+              <span className="format-controls__seg" role="group" aria-label={t('editor.format.container')}>
                 {(['wav', 'flac'] as const).map((c) => (
                   <button
                     key={c}
@@ -206,11 +198,11 @@ export default function FormatControls({ value, onChange }: Props) {
                   </button>
                 ))}
               </span>
-            </label>
+            </div>
 
-            <label className="format-controls__field">
-              <span className="format-controls__label">Bit-Tiefe</span>
-              <span className="format-controls__seg" role="group" aria-label="Bit-Tiefe">
+            <div className="format-controls__field">
+              <span className="format-controls__label">{t('editor.format.bits')}</span>
+              <span className="format-controls__seg" role="group" aria-label={t('editor.format.bits')}>
                 {([16, 24] as const).map((b) => (
                   <button
                     key={b}
@@ -223,18 +215,18 @@ export default function FormatControls({ value, onChange }: Props) {
                   </button>
                 ))}
               </span>
-            </label>
+            </div>
 
-            <label className="format-controls__field">
-              <span className="format-controls__label">Sample-Rate</span>
-              <span className="format-controls__seg" role="group" aria-label="Sample-Rate">
+            <div className="format-controls__field">
+              <span className="format-controls__label">{t('editor.format.rate')}</span>
+              <span className="format-controls__seg" role="group" aria-label={t('editor.format.rate')}>
                 <button
                   type="button"
                   className={`format-controls__segbtn${value.rate === 'native' ? ' is-active' : ''}`}
                   aria-pressed={value.rate === 'native'}
                   onClick={() => changeRate('native')}
                 >
-                  Native
+                  {t('editor.format.native')}
                 </button>
                 <button
                   type="button"
@@ -245,18 +237,18 @@ export default function FormatControls({ value, onChange }: Props) {
                   48 kHz
                 </button>
               </span>
-            </label>
+            </div>
 
-            <label className="format-controls__field">
-              <span className="format-controls__label">Kanäle</span>
-              <span className="format-controls__seg" role="group" aria-label="Kanäle">
+            <div className="format-controls__field">
+              <span className="format-controls__label">{t('editor.format.channels')}</span>
+              <span className="format-controls__seg" role="group" aria-label={t('editor.format.channels')}>
                 <button
                   type="button"
                   className={`format-controls__segbtn${value.channels === 'native' ? ' is-active' : ''}`}
                   aria-pressed={value.channels === 'native'}
                   onClick={() => changeChannels('native')}
                 >
-                  Native
+                  {t('editor.format.native')}
                 </button>
                 <button
                   type="button"
@@ -264,10 +256,10 @@ export default function FormatControls({ value, onChange }: Props) {
                   aria-pressed={value.channels === 'mono'}
                   onClick={() => changeChannels('mono')}
                 >
-                  Mono
+                  {t('editor.format.mono')}
                 </button>
               </span>
-            </label>
+            </div>
 
             <div className="format-controls__field format-controls__field--wide">
               <label className="format-controls__check">
@@ -276,76 +268,50 @@ export default function FormatControls({ value, onChange }: Props) {
                   checked={value.dc_remove}
                   onChange={(e) => changeDc(e.target.checked)}
                 />
-                <span>DC-Offset entfernen (Mittelwert je Kanal)</span>
+                <span>{t('editor.format.dcRemove')}</span>
               </label>
             </div>
 
             <label className="format-controls__field">
-              <span className="format-controls__label">Fade-In</span>
-              <span className="format-controls__num">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={framesDraft.fade_in}
-                  onChange={(e) => changeFrames('fade_in', e.target.value)}
-                  aria-label="Fade-In in Frames"
-                />
-                <span className="format-controls__suffix">F</span>
-              </span>
-            </label>
-
-            <label className="format-controls__field">
-              <span className="format-controls__label">Fade-Out</span>
-              <span className="format-controls__num">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={framesDraft.fade_out}
-                  onChange={(e) => changeFrames('fade_out', e.target.value)}
-                  aria-label="Fade-Out in Frames"
-                />
-                <span className="format-controls__suffix">F</span>
-              </span>
-            </label>
-
-            <label className="format-controls__field">
-              <span className="format-controls__label">Sicherer Vorlauf</span>
-              <span className="format-controls__num">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={framesDraft.safe_pre}
-                  onChange={(e) => changeFrames('safe_pre', e.target.value)}
-                  aria-label="Verifizierter Vorlauf in Frames"
-                />
-                <span className="format-controls__suffix">F</span>
-              </span>
-            </label>
-
-            <label className="format-controls__field">
-              <span className="format-controls__label">Sicherer Tail</span>
-              <span className="format-controls__num">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={framesDraft.safe_tail}
-                  onChange={(e) => changeFrames('safe_tail', e.target.value)}
-                  aria-label="Verifizierter Tail in Frames"
-                />
-                <span className="format-controls__suffix">F</span>
-              </span>
-            </label>
-
-            <label className="format-controls__field">
-              <span className="format-controls__label">Peak-Ziel</span>
+              <span className="format-controls__label">{t('editor.format.fadeIn')}</span>
               <span className="format-controls__num">
                 <input
                   type="text"
                   inputMode="decimal"
-                  placeholder="aus"
+                  value={fadeDraft.fade_in_ms}
+                  onChange={(e) => changeFade('fade_in_ms', e.target.value)}
+                  disabled={value.mode === 'loop'}
+                  aria-label={t('editor.format.fadeInAria')}
+                />
+                <span className="format-controls__suffix">ms</span>
+              </span>
+            </label>
+
+            <label className="format-controls__field">
+              <span className="format-controls__label">{t('editor.format.fadeOut')}</span>
+              <span className="format-controls__num">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={fadeDraft.fade_out_ms}
+                  onChange={(e) => changeFade('fade_out_ms', e.target.value)}
+                  disabled={value.mode === 'loop'}
+                  aria-label={t('editor.format.fadeOutAria')}
+                />
+                <span className="format-controls__suffix">ms</span>
+              </span>
+            </label>
+
+            <label className="format-controls__field">
+              <span className="format-controls__label">{t('editor.format.peakTarget')}</span>
+              <span className="format-controls__num">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder={t('editor.format.peakOff')}
                   value={peakDraft}
                   onChange={(e) => changePeakTarget(e.target.value)}
-                  aria-label="Peak-Ziel in dBFS (leer = Gain aus)"
+                  aria-label={t('editor.format.peakTargetAria')}
                 />
                 <span className="format-controls__suffix">dBFS</span>
               </span>
@@ -354,8 +320,7 @@ export default function FormatControls({ value, onChange }: Props) {
 
           {value.peak_target_mdb !== null && (
             <p className="format-controls__hint">
-              Konstanter Gain auf max. +{MAX_GAIN_ABS} dB begrenzt; Zielbereich -60 bis -3 dBFS. Stille und
-              nicht darstellbare Samples blockieren statt heimlich zu sättigen.
+              {t('editor.format.gainHint', { max: MAX_GAIN_ABS })}
             </p>
           )}
 

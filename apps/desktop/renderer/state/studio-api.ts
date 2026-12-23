@@ -1,3 +1,5 @@
+import type { Lang } from '../i18n/index.ts';
+
 export interface ImportedItem {
   assignment_id: string;
   track_id: string;
@@ -7,6 +9,13 @@ export interface ImportedItem {
   basename: string;
   source_id: string;
   channels: number;
+  /** Gewählte Tonspur der Datei. */
+  stream_index?: number;
+  source_channels?: number;
+  /** Fassung dieser Quelle, wenn dieselbe Datei verändert erneut importiert wurde. */
+  version?: number;
+  versions?: number;
+  warnings?: string[];
 }
 
 export interface Candidate {
@@ -23,9 +32,14 @@ export interface Candidate {
   decision: 'unreviewed' | 'accepted' | 'rejected' | 'deferred';
   warnings: string[];
   artifact_id: string;
+  proposal_id?: string | null;
+  /** Render-Rezept der aktuellen Fassung; vor Gebrauch durch `parseRecipe`. */
+  recipe?: unknown;
 }
 
 export interface PeaksResult {
+  start_frame?: number;
+  end_frame_exclusive?: number;
   min: number[];
   max: number[];
   frames: number;
@@ -43,9 +57,21 @@ export interface ChooseResult {
   names: string[];
 }
 
-export interface DropResult {
-  token: string;
-  names: string[];
+export interface DropResult extends ChooseResult {
+  kind: 'files' | 'folder';
+}
+
+export interface RecentProject {
+  id: string;
+  name: string;
+  folder: string;
+}
+
+/** Letztes Exportziel des offenen Projekts. */
+export interface ExportMemory {
+  kind: string;
+  target: ChooseResult | null;
+  work: ChooseResult | null;
 }
 
 export interface CallOptions {
@@ -61,13 +87,27 @@ export type StudioMethod =
   | keyof RpcContract
   | keyof BatchContract
   | keyof ExtrasContract
-  | keyof RequestsContract;
+  | keyof RequestsContract
+  | 'ui.language';
+
+/** Antwort auf `ui.language`; `engine` sagt, ob auch die Engine umgestellt hat. */
+export interface LanguageResult {
+  lang: Lang;
+  engine: boolean;
+}
 
 export interface Studio {
+  /** Sprache beim Öffnen des Fensters. */
+  readonly lang: Lang;
   call(method: StudioMethod, params?: Record<string, unknown>, opts?: CallOptions): Promise<unknown>;
   choose(kind: 'create' | 'open' | 'files' | 'folder' | 'target'): Promise<ChooseResult | null>;
   drop(files: File[]): Promise<DropResult>;
   media(artifact_id: string): Promise<string>;
+  recent(): Promise<RecentProject[]>;
+  openRecent(id: string): Promise<ChooseResult | null>;
+  forgetRecent(id: string): Promise<RecentProject[]>;
+  exportMemory(): Promise<ExportMemory | null>;
+  importProgress(): Promise<{ done: number; total: number } | null>;
 }
 
 export interface ReviewSetResult {

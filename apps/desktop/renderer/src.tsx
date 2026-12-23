@@ -5,6 +5,9 @@ import { StudioProvider } from './state/StudioProvider';
 import { StudioStoreProvider } from './state/StudioStore';
 import { AppView } from './views/AppView';
 import { readStudio } from './state/studio-api';
+import { startLang } from './state/prefs';
+import { getLang, setLang, t } from './i18n/index.ts';
+import { useLang } from './i18n/useLang.ts';
 
 declare global {
   namespace JSX {
@@ -14,10 +17,16 @@ declare global {
 
 const rootEl = document.getElementById('root');
 if (!rootEl) {
-  throw new Error('Wurzelelement fehlt.');
+  throw new Error('Root element is missing.');
 }
 
+// Vor dem ersten Zeichnen, damit nie kurz die andere Sprache erscheint.
+setLang(startLang(readStudio()?.lang));
+document.documentElement.lang = getLang();
+
 function Boot(): JSX.Element {
+  // Ein Sprachwechsel zeichnet von hier aus alles neu; der Zustand bleibt.
+  useLang();
   const [fatal, setFatal] = useState<string | null>(null);
   const checked = useRef(false);
 
@@ -26,7 +35,7 @@ function Boot(): JSX.Element {
     checked.current = true;
     const studio = readStudio();
     if (!studio) {
-      setFatal('Die Desktop-Brücke ist nicht verfügbar. Bitte die Anwendung im Electron-Fenster starten.');
+      setFatal(t('common.boot.noBridge'));
       return;
     }
     studio
@@ -34,12 +43,12 @@ function Boot(): JSX.Element {
       .then((res) => {
         const version = (res as { protocol_version?: unknown } | null | undefined)?.protocol_version;
         if (version !== 1) {
-          setFatal('Der Controller meldet ein inkompatibles Protokoll.');
+          setFatal(t('common.boot.badProtocol'));
         }
       })
       .catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : 'Unbekannter Fehler';
-        setFatal(`Der Controller antwortet nicht: ${message}`);
+        const message = err instanceof Error ? err.message : t('common.boot.unknownError');
+        setFatal(t('common.boot.noAnswer', { message }));
       });
   }, []);
 

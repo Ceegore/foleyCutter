@@ -17,6 +17,7 @@ export type IconName =
   | 'render'
   | 'close'
   | 'chevron'
+  | 'gear'
   | 'dot';
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name'> {
@@ -101,6 +102,14 @@ const paths: Record<IconName, JSX.Element> = {
     </g>
   ),
   chevron: <path d="M8 6l6 6-6 6" />,
+  gear: (
+    <g>
+      <circle cx="12" cy="12" r="2.8" />
+      <circle cx="12" cy="12" r="6.8" />
+      <path d="M12 5.2V2.4M12 21.6v-2.8M5.2 12H2.4M21.6 12h-2.8" />
+      <path d="M7.2 7.2l-2-2M18.8 18.8l-2-2M7.2 16.8l-2 2M18.8 5.2l-2 2" />
+    </g>
+  ),
   dot: <circle cx="12" cy="12" r="4" />,
 };
 

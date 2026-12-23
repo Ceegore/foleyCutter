@@ -78,7 +78,7 @@ test('optional, empty, null, boolean and invalid values',()=>{
     p('Loop: NEIN'),p('Quellen: a.mp4; b.mp4; c.mp4')));
   assert.deepEqual(got.document.requests,[{id:'R',expected_count:null,loop:false,
     source_names:['a.mp4','b.mp4','c.mp4']}]);
-  assert.throws(()=>extractRequests(root(h('Request: R'),p('Soll: 1x'))),
+  assert.throws(()=>extractRequests(root(h('Request: R'),p('Soll: viele'))),
     /BAD_EXPECTED_COUNT/);
   assert.throws(()=>extractRequests(root(h('Request: R'),p('Loop: maybe'))),
     /BAD_LOOP/);
@@ -92,68 +92,65 @@ test('two heading requests and field lists',()=>{
     {id:'B-2',scope:'request'}]);
 });
 
-test('invalid heading IDs and unsupported headings',()=>{
-  assert.throws(()=>extractRequests(root(h('Request: '),p('Name: x'))),
-    /NO_SUPPORTED_REQUESTS/);
-  assert.throws(()=>extractRequests(root(h('Request: a b'),p('Name: x'))),
-    /NO_SUPPORTED_REQUESTS/);
-  const longId='R'+'x'.repeat(128);
-  const got=extractRequests(root(
-    {type:'heading',children:[t('Request: '),{type:'link',url:'https://example.invalid',
-      children:[t(longId)]}]},
-    h('Request: R2')));
-  assert.deepEqual(got.document.requests,[{id:'R2'}]);
-  assert.deepEqual(got.warnings,['UNSUPPORTED_HEADING']);
+test('a heading without a usable ID becomes a named request',()=>{
+  assert.deepEqual(extractRequests(root(h('Request: '),p('Name: x'))).document.requests,[{label:'x'}]);
+  assert.deepEqual(extractRequests(root(h('Request: a b'),p('Soll: 2'))).document.requests,
+    [{expected_count:2,label:'a b'}]);
+  assert.deepEqual(extractRequests(parse('## Auftrag: DOOR – Tür zu\n\n- Anzahl: 3\n')).document.requests,
+    [{id:'DOOR',expected_count:3,label:'Tür zu'}]);
 });
 
-test('unknown table headers cannot silently disappear',()=>{
+test('unknown columns are ignored with a warning that names them',()=>{
+  const got=extractRequests(parse('| ID | Dateiname | Anzahl | Notiz |\n|---|---|---|---|\n| DOOR | tuer | 3 | laut |\n'));
+  assert.deepEqual(got.document.requests,[{id:'DOOR',filename:'tuer',expected_count:3}]);
+  assert.deepEqual(got.warnings,['UNKNOWN_COLUMN']);
+  assert.deepEqual(got.issues,[{severity:'warning',code:'UNKNOWN_COLUMN',line:1,detail:'Notiz'}]);
+  assert.deepEqual(got.lines,[3]);
   assert.throws(()=>extractRequests(root(table(
-    row('ID','weird'),row('R','x')))),/AMBIGUOUS_OR_UNKNOWN_HEADER/);
-  assert.throws(()=>extractRequests(root(table(
-    row('ID','Name','name'),row('R','a','b')))),/AMBIGUOUS_OR_UNKNOWN_HEADER/);
+    row('ID','Name','name'),row('R','a','b')))),/AMBIGUOUS_FIELD/);
 });
 
-test('table without ID and ragged table rows',()=>{
-  assert.throws(()=>extractRequests(root(table(row('Name'),row('foo')))),
-    /NO_SUPPORTED_REQUESTS/);
-  assert.throws(()=>extractRequests(root(table(row('ID','Name'),row('R')))),
-    /TABLE_WIDTH/);
-  assert.throws(()=>extractRequests(root(table(row('ID'),row('R','extra')))),
-    /TABLE_WIDTH/);
+test('one bad row is reported with its line, the others import',()=>{
+  const got=extractRequests(parse('| ID | Name | Soll |\n|---|---|---|\n| A | a | viele |\n| B | b | 3x |\n|  |  |  |\n'));
+  assert.deepEqual(got.document.requests,[{id:'B',label:'b',expected_count:3}]);
+  assert.deepEqual(got.issues,[{severity:'error',code:'BAD_EXPECTED_COUNT',line:3,detail:'viele'}]);
 });
 
-test('table header with unsupported inline is skipped with warning',()=>{
-  const got=extractRequests(root(
-    table({type:'tableRow',children:[{type:'tableCell',children:[
-      {type:'link',url:'https://example.invalid',children:[t('ID')]}]}]}),
-    h('Request: R')));
-  assert.deepEqual(got.document.requests,[{id:'R'}]);
-  assert.deepEqual(got.warnings,['UNSUPPORTED_TABLE']);
+test('table without ID column and ragged rows',()=>{
+  assert.deepEqual(extractRequests(root(table(row('Name'),row('foo')))).document.requests,[{label:'foo'}]);
+  assert.throws(()=>extractRequests(root(table(row('Farbe'),row('rot')))),/NO_SUPPORTED_REQUESTS/);
+  assert.deepEqual(extractRequests(root(table(row('ID','Name'),row('R'),row('S','x','extra')))).document.requests,
+    [{id:'R'},{id:'S',label:'x'}]);
 });
 
-test('links are not resolved as filename text',()=>{
-  assert.throws(()=>extractRequests(root(h('Request: R'),{type:'paragraph',
-    children:[t('Filename: '),{type:'link',url:'https://example.com',children:[t('x.wav')]}]})),
-  /UNSUPPORTED_INLINE/);
-  assert.throws(()=>extractRequests(root(h('Request: R'),{type:'paragraph',
-    children:[{type:'html',value:'<b>x</b>'}]})),/UNSUPPORTED_INLINE/);
+test('links contribute their text, inline HTML is ignored with a warning',()=>{
+  const got=extractRequests(parse('## Request: R\n\n- Dateiname: [x.wav](http://example.invalid)\n- Beschreibung: <b>laut</b>\n'));
+  assert.deepEqual(got.document.requests,[{id:'R',filename:'x.wav',target_description:'laut'}]);
+  assert.deepEqual(got.warnings,['HTML_IGNORED']);
 });
 
-test('field context supports break, emphasis and inline code',()=>{
-  const got=extractRequests(root(h('Request: R'),{type:'paragraph',children:[
-    t('Filename: '),{type:'emphasis',children:[t('a')]},{type:'break'},
-    {type:'inlineCode',value:'b'},t('.wav')]}));
-  assert.deepEqual(got.document.requests,[{id:'R',filename:'a\nb.wav'}]);
+test('consecutive lines are separate fields',()=>{
+  const got=extractRequests(parse('## Request: DOOR\nDateiname: tuer_zu.wav\nSoll: 3\n'));
+  assert.deepEqual(got.document.requests,[{id:'DOOR',filename:'tuer_zu.wav',expected_count:3}]);
+  const hard=extractRequests(root(h('Request: R'),{type:'paragraph',children:[
+    t('Filename: '),{type:'emphasis',children:[t('a')]},{type:'break'},t('Soll: 2')]}));
+  assert.deepEqual(hard.document.requests,[{id:'R',filename:'a',expected_count:2}]);
 });
 
-test('unknown section content and field lists',()=>{
+test('unknown section content and sub-bullets',()=>{
   const got=extractRequests(root(h('Request: R'),p('just prose'),p('Name: x')));
   assert.deepEqual(got.document.requests,[{id:'R',label:'x'}]);
   assert.deepEqual(got.warnings,['UNSUPPORTED_SECTION_CONTENT']);
-  assert.throws(()=>extractRequests(root(h('Request: R'),{type:'list',children:[
-    {type:'listItem',children:[]}]})),/UNSUPPORTED_FIELD_LIST/);
-  assert.throws(()=>extractRequests(root(h('Request: R'),{type:'list',children:[
-    {type:'listItem',children:[p('Name: x'),p('Name: y')]}]})),/UNSUPPORTED_FIELD_LIST/);
+  const sub=extractRequests(parse('## Request: DOOR\n\n- Dateiname: tuer\n  - Variante laut\n- Soll: 2\n'));
+  assert.deepEqual(sub.document.requests,[{id:'DOOR',filename:'tuer',expected_count:2}]);
+  assert.deepEqual(sub.issues,[{severity:'warning',code:'SUB_LIST_IGNORED',line:4,detail:'Variante laut'}]);
+});
+
+test('plain list and fenced catalogue are handed to the Python parser',()=>{
+  assert.deepEqual(extractRequests(parse('# Folge 3\n\n1. Tür zu (3x)\n2. Glas klirrt\n')),
+    {kind:'txt',raw:'\n\n- Tür zu (3x)\n- Glas klirrt'});
+  assert.deepEqual(extractRequests(parse('```json\n{"requests":[]}\n```\n')),
+    {kind:'json',raw:'\n{"requests":[]}'});
 });
 
 test('example fences and HTML ignored, explicit raw JSON block preserved',()=>{

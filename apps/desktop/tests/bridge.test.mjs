@@ -7,6 +7,7 @@ import {createMediaRegistry} from '../main/lib/media_registry.mjs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createBridge,createProjectTokenStore,CHANNEL} from '../main/bridge.mjs';
+import {createUiMemory} from '../main/lib/ui_memory.mjs';
 
 async function makeWorkspace(){
   const root=await realpath(await mkdtemp(join(tmpdir(),'studio-bridge-')));
@@ -30,7 +31,7 @@ function fakeContract(){
     'tracks.list':{params:obj({}),result:obj({items:{type:'array'}},[ 'items'])},
     'editor.commit':{params:obj({assignment_id:{type:'string'},track_id:{type:'string'},start_frame:{type:'integer'},end_frame_exclusive:{type:'integer'},mutation_token:{type:'string'}},[ 'assignment_id','track_id','start_frame','end_frame_exclusive','mutation_token']),result:obj({candidate_id:{type:'string'}},['candidate_id'])},
     'media.peaks':{params:obj({artifact_id:{type:'string'}},['artifact_id']),result:obj({min:{type:'array'},max:{type:'array'},frames:{type:'integer'},rate:{type:'integer'}},[ 'min','max','frames','rate'])},
-    'media.info':{params:obj({artifact_id:{type:'string'}},['artifact_id']),result:obj({artifact_id:{type:'string'},path:{type:'string'},sha256:{type:'string',pattern:'^[a-f0-9]{64}$'}},[ 'artifact_id','path','sha256'])},
+    'media.info':{params:obj({artifact_id:{type:'string'}},['artifact_id']),result:obj({artifact_id:{type:'string'},path:{type:'string'},sha256:{type:'string',pattern:'^[a-f0-9]{64}$'},size_bytes:{type:'integer'}},[ 'artifact_id','path','sha256'])},
     'export.preview':{params:obj({candidate_ids:{type:'array',minItems:1,items:{type:'string'}},target:{type:'string'},kind:{enum:['folder','zip']},mode:{enum:['full','delta']},zip_name:{type:'string'}},[ 'candidate_ids','target','kind','mode']),result:obj({preview_hash:{type:'string'},count:{type:'integer'},items:{type:'array'},blocked:{type:'array'}},[ 'preview_hash','count','items','blocked'])},
     'export.start':{params:obj({candidate_ids:{type:'array',minItems:1,items:{type:'string'}},target:{type:'string'},kind:{enum:['folder','zip']},mode:{enum:['full','delta']},zip_name:{type:'string'},preview_hash:{type:'string'},mutation_token:{type:'string'}},[ 'candidate_ids','target','kind','mode','preview_hash','mutation_token']),result:obj({run_id:{type:'string'},count:{type:'integer'},verified:{type:'boolean'},name:{type:'string'}},[ 'run_id','count','verified','name'])},
     'request.parse':{params:obj({},[],true),result:obj({},[],true)},
@@ -127,6 +128,7 @@ function makeBridge(ws,opts={}){
   if(!opts.useRealRegistry)bridgeOpts.registry=fakeRegistry;
   if(opts.registry)bridgeOpts.registry=opts.registry;
   if(opts.client)bridgeOpts.client=opts.client;
+  if(opts.memory)bridgeOpts.memory=opts.memory;
   if(opts.dialogs)bridgeOpts.dialogs=opts.dialogs;
   // Real registry: main injects createRegistry(root); the bridge picks the project root.
   if(opts.useRealRegistry)bridgeOpts.createRegistry=root=>createMediaRegistry({root});
@@ -260,14 +262,15 @@ test('folder preview with more than 16 folders chunks without commit paging',asy
   const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
   await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
   const dirs=[];
-  for(let i=0;i<17;i++){const dir=join(ws.root,`bulk-folder-${i}`);await mkdir(dir);dirs.push(dir);}
+  for(let i=0;i<17;i++){const dir=join(ws.root,`bulk-folder-${i}`);await mkdir(dir);await writeFile(join(dir,`take${i}.wav`),'x');await writeFile(join(dir,'readme.txt'),'x');dirs.push(dir);}
   sink.queue['folder']=dirs;
   const picked=await bridge.dispatch({method:'os.choose',kind:'folder'});
   assert.equal(picked.names.length,17);
   const out=await bridge.dispatch({method:'import.preview',params:{
     path_token:picked.token,kind:'folder',recurse:true}});
   assert.equal(out.items.length,17);
-  assert.deepEqual(out.errors,[]);
+  assert.deepEqual(new Set(out.errors.map(e=>e.code)),new Set(['UNSUPPORTED_SOURCE_FORMAT']));
+  assert.deepEqual(out.items.map(i=>i.ref),Array.from({length:17},(_,i)=>i));
   const previewCalls=calls.filter(c=>c.method==='import.preview');
   assert.equal(previewCalls.length,2);
   assert.deepEqual(previewCalls.map(c=>c.params.paths.length),[16,1]);
@@ -275,7 +278,82 @@ test('folder preview with more than 16 folders chunks without commit paging',asy
     assert.equal(Object.hasOwn(c.params,'file_limit'),false);
     assert.equal(Object.hasOwn(c.params,'file_offset'),false);
     assert.equal(Object.hasOwn(c.params,'listing_id'),false);
+    assert.equal(c.params.recurse,false);
   }
+});
+
+test('commit imports exactly the previewed list with per-file streams',async()=>{
+  const ws=await makeWorkspace();const {bridge,calls,sink}=makeBridge(ws);
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  const dir=join(ws.root,'two');await mkdir(dir);
+  for(const n of ['a.wav','b.wav'])await writeFile(join(dir,n),'x');
+  sink.queue['folder']=[dir];
+  const picked=await bridge.dispatch({method:'os.choose',kind:'folder'});
+  const params={path_token:picked.token,kind:'folder',recurse:true};
+  await bridge.dispatch({method:'import.preview',params});
+  await writeFile(join(dir,'aa-late.wav'),'x');
+  const commit={...params,copy_mode:'copy',mutation_token:'m'};
+  await assert.rejects(()=>bridge.dispatch({method:'import.commit',params:{...commit,streams:{x:1}}}),e=>e.code==='BAD_STREAM_INDEX');
+  await assert.rejects(()=>bridge.dispatch({method:'import.commit',params:{...commit,stream_index:1}}),e=>e.code==='PARAMS_FORBIDDEN');
+  await bridge.dispatch({method:'import.commit',params:commit});
+  const sent=calls.filter(c=>c.method==='import.commit');
+  assert.deepEqual(sent.map(c=>c.params.paths),[[join(dir,'a.wav'),join(dir,'b.wav')]]);
+  assert.equal(await bridge.dispatch({method:'os.import_progress'}),null);
+});
+
+test('dropped folder and mixed selections import as folder',async()=>{
+  const ws=await makeWorkspace();const {bridge,tokens}=makeBridge(ws);
+  const out=await bridge.dispatch({method:'os.drop',paths:[ws.notEmpty,ws.file1]});
+  assert.equal(out.kind,'folder');
+  assert.deepEqual(tokens.resolve('folder',out.token).paths,[ws.notEmpty,ws.file1]);
+  assert.equal((await bridge.dispatch({method:'os.drop',paths:[ws.file1]})).kind,'files');
+});
+
+test('recent projects and export target come back as tokens, never as writable paths',async()=>{
+  const ws=await makeWorkspace();
+  const memory=createUiMemory(join(ws.root,'mem','ui.json'));
+  const first=makeBridge(ws,{memory});
+  const pc=await first.bridge.dispatch({method:'os.choose',kind:'create'});
+  await first.bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  assert.equal(await first.bridge.dispatch({method:'os.export_memory'}),null);
+  const target=await first.bridge.dispatch({method:'os.choose',kind:'target'});
+  await first.bridge.dispatch({method:'export.start',params:{candidate_ids:['c-1'],target_token:target.token,kind:'folder',mode:'full',preview_hash:'ph',mutation_token:'t'}});
+
+  const again=makeBridge(ws,{memory:createUiMemory(join(ws.root,'mem','ui.json'))});
+  const [recent]=await again.bridge.dispatch({method:'os.recent'});
+  assert.equal(recent.name,'demo');
+  assert.equal(recent.folder,ws.emptyDir);
+  await assert.rejects(()=>again.bridge.dispatch({method:'os.recent.open',id:'f'.repeat(64)}),e=>e.code==='PROJECT_MISSING');
+  const open=await again.bridge.dispatch({method:'os.recent.open',id:recent.id});
+  await again.bridge.dispatch({method:'project.open',params:{path_token:open.token}});
+  const back=await again.bridge.dispatch({method:'os.export_memory'});
+  assert.equal(back.kind,'folder');
+  assert.equal(back.work,null);
+  assert.deepEqual(again.tokens.resolve('target',back.target.token).paths,[ws.realTarget]);
+  await again.bridge.dispatch({method:'os.choose',kind:'target'});
+  assert.equal(again.sink.at(-1).opts.defaultPath,ws.realTarget);
+  await rm(ws.realTarget,{recursive:true});
+  assert.equal(await again.bridge.dispatch({method:'os.export_memory'}),null);
+  assert.deepEqual(await again.bridge.dispatch({method:'os.recent.forget',id:recent.id}),[]);
+});
+
+test('media.info is asked once per unchanged file',async()=>{
+  const ws=await makeWorkspace();
+  const mediaInfo={artifact_id:'art-1',path:'',sha256:'a'.repeat(64),size_bytes:4};
+  const {bridge,calls}=makeBridge(ws,{useRealRegistry:true,mediaInfo});
+  const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
+  await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
+  mediaInfo.path=join(ws.emptyDir,'long.wav');await writeFile(mediaInfo.path,'RIFF');
+  const asked=()=>calls.filter(c=>c.method==='media.info').length;
+  const {url}=await bridge.dispatch({method:'media.url',artifact_id:'art-1'});
+  await bridge.dispatch({method:'media.url',artifact_id:'art-1'});
+  assert.equal(asked(),1);
+  assert.equal((await bridge.handleMedia(new Request(url))).status,404);
+  await writeFile(mediaInfo.path,'RIFFX');
+  await assert.rejects(()=>bridge.dispatch({method:'media.url',artifact_id:'art-1'}),e=>e.code==='MEDIA_CHANGED');
+  assert.equal(asked(),2);
+  bridge.close();
 });
 
 test('drop resolves trusted absolute paths only',async()=>{
@@ -405,8 +483,6 @@ test('markdown parse errors map to stable bridge codes',async()=>{
   const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
   await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
   const parse=markdown=>bridge.dispatch({method:'request.parse',params:{markdown}});
-  await assert.rejects(()=>parse('# Request: R\n\nFilename: [x](https://example.invalid)'),
-    e=>e.code==='UNSUPPORTED_INLINE');
   await assert.rejects(()=>parse('plain prose'),e=>e.code==='NO_SUPPORTED_REQUESTS');
   await assert.rejects(()=>parse(''),e=>e.code==='BAD_PARAMS');
   await assert.rejects(()=>parse('x'.repeat(900*1024+1)),e=>e.code==='MARKDOWN_TOO_LARGE');
@@ -424,6 +500,15 @@ test('export.verify/status rewrite target and work tokens',async()=>{
   assert.equal(sent.path,ws.realTarget);
   assert.ok(!Object.hasOwn(sent,'target'));
   assert.ok(!Object.hasOwn(sent,'kind'));
+  // Ohne Namen gilt der juengste Export im Ziel, mit Namen genau dieser.
+  const runs=['foley-export-20260101T000000Z-aaaaaaaa','foley-export-20260201T000000Z-bbbbbbbb'];
+  for(const run of runs)await mkdir(join(ws.realTarget,run));
+  const newest=await bridge.dispatch({method:'export.verify',params:{target_token:target.token,kind:'folder'}});
+  assert.equal(newest.checked,runs[1]);
+  await bridge.dispatch({method:'export.verify',params:{target_token:target.token,kind:'folder',run_name:runs[0]}});
+  sent=calls.filter(c=>c.method==='export.verify').pop().params;
+  assert.deepEqual(sent,{path:join(ws.realTarget,runs[0])});
+  await assert.rejects(()=>bridge.dispatch({method:'export.verify',params:{target_token:target.token,kind:'folder',run_name:'..'}}),e=>e.code==='BAD_PARAMS');
   await bridge.dispatch({method:'export.verify',params:{
     target_token:target.token,kind:'zip',zip_name:'out.zip'}});
   sent=calls.filter(c=>c.method==='export.verify').pop().params;
@@ -555,11 +640,10 @@ test('drop and dispatch payload validation paths',async()=>{
   const {bridge}=makeBridge(ws);
   await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:'x'}),e=>e.code==='BAD_PAYLOAD');
   await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[]}),e=>e.code==='DROP_INVALID');
-  await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[...Array(501)].map(()=>ws.file1)}),e=>e.code==='DROP_INVALID');
+  await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[...Array(501)].map(()=>ws.file1)}),e=>e.code==='TOO_MANY_FILES');
   await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:['relative.wav']}),e=>e.code==='DROP_INVALID_PATH');
   await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[ws.file1+'\0']}),e=>e.code==='DROP_INVALID_PATH');
   await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[join(ws.root,'missing.wav')]}),e=>e.code==='DIALOG_PATH');
-  await assert.rejects(()=>bridge.dispatch({method:'os.drop',paths:[ws.notEmpty]}),e=>e.code==='DIALOG_NOT_FILE');
   const ok=await bridge.dispatch({method:'os.drop',paths:[ws.file1]});
   assert.equal(ok.names.length,1);
   for(const payload of [null,[],42,{method:1}]){
@@ -851,6 +935,7 @@ test('import guard rejects after close, freeze or session reset',async()=>{
   const pc=await bridge.dispatch({method:'os.choose',kind:'create'});
   await bridge.dispatch({method:'project.create',params:{path_token:pc.token}});
   const paths=Array.from({length:17},(_,i)=>join(ws.emptyDir,`f${i}.wav`));
+  for(const p of paths)await writeFile(p,'x');
   const token=made.tokens.mint('files',paths,paths.map((p)=>p.split(/[\\/]/).pop()));
   await assert.rejects(()=>bridge.dispatch({method:'import.preview',params:{path_token:token.token}}),
     (e)=>e.code===(action==='close'?'CONTROLLER_UNAVAILABLE':action==='freeze'?'FROZEN':'SESSION_CHANGED'));

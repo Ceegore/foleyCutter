@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEscapeClose } from '../state/useEscapeClose';
+import { useStudio } from '../state/StudioProvider';
+import { newMutationToken, useStudioStore } from '../state/StudioStore';
+import { Icon } from '../components/Icon';
+import { InlineError } from '../components/InlineError';
+import { describeError } from '../state/errors';
+import { hasKey, t } from '../i18n/index.ts';
+import { rawCode, rawError } from './panelBridge';
 import '../requests.css';
-import { readStudio } from '../state/studio-api';
 
 interface ParseRow {
   external_key: string;
@@ -10,12 +16,12 @@ interface ParseRow {
   filename: string | null;
   expected_count: number | null;
   scope: 'request' | 'source';
-  loop: boolean;
-  source_names: string[];
-  target_description: string | null;
-  prompt: string | null;
-  parser_rule: string;
-  input_hash: string;
+}
+
+interface ParseIssue {
+  severity: 'error' | 'warning' | 'info';
+  code: string;
+  message: string;
 }
 
 interface ParseResult {
@@ -23,54 +29,61 @@ interface ParseResult {
   catalog_hash: string;
   rows: ParseRow[];
   warnings: string[];
-}
-
-interface CommitChanged {
-  external_key: string;
-  revision: number;
-  request_id: string;
-  changed: boolean;
+  issues?: ParseIssue[];
+  issues_total?: number;
 }
 
 interface CommitResult {
-  catalog_hash: string;
-  changed: CommitChanged[];
+  changed: Array<{ external_key: string; changed: boolean }>;
+  mapping_applied?: number;
 }
 
 interface Counts {
   active: number;
   accepted: number;
-  rejected: number;
   open: number;
-  deferred: number;
   export_ready: number;
+}
+
+interface SourceProgress {
+  source_id: string;
+  basename: string;
+  expected_count: number | null;
+  counts: Counts;
+  missing: number | null;
 }
 
 interface RequestItem {
   request_id: string;
   external_key: string;
-  revision: number;
   label: string;
   base_name: string;
   expected_count: number | null;
+  expected_total?: number | null;
   scope: 'request' | 'source';
   counts: Counts;
   missing: number | null;
-  surplus: number | null;
+  per_source?: SourceProgress[];
 }
 
 interface MappingRow {
   alias_id: string;
   assignment_id: string | null;
   state_version: number | null;
-  source_sha256: string;
   basename: string;
   rule: 'manual' | 'source_name' | 'stem' | 'unresolved';
   request_external_key: string | null;
-  request_id: string | null;
-  request_revision: number | null;
   options: string[];
   status: 'matched' | 'ambiguous' | 'unassigned';
+  applied?: boolean;
+}
+
+interface AssignPreview {
+  alias_id: string;
+  request_external_key: string | null;
+  movable: number;
+  move_preview_hash: string;
+  clips: Array<{ candidate_id: string; current_name: string; name_if_moved: string; locked: boolean }>;
 }
 
 interface ListResult {
@@ -79,18 +92,20 @@ interface ListResult {
   limit: number;
   offset: number;
   mapping: MappingRow[];
-  catalog_hash: string;
   preview_hash: string;
+  assign_preview?: AssignPreview | null;
 }
 
 interface NamingItem {
   candidate_id: string;
   current_state_version: number;
-  namespace: string;
-  variant_no: number;
   current_stem: string;
+  current_name?: string;
   proposed_name: string;
+  changed?: boolean;
   locked: boolean;
+  conflict?: boolean;
+  note?: string | null;
 }
 
 interface NamingPreview {
@@ -106,250 +121,326 @@ export interface RequestsPanelProps {
   onChange: () => void | Promise<void>;
 }
 
-function errCode(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  return 'FEHLER';
-}
+type Mode = 'json' | 'txt' | 'markdown';
+const MODES: ReadonlyArray<{ value: Mode; label: string }> = [
+  { value: 'json', label: 'JSON' },
+  { value: 'txt', label: 'TXT' },
+  { value: 'markdown', label: 'Markdown' },
+];
 
 const MAX_TEXT = 4 * 1024 * 1024;
+const PAGE = 200;
+const SHOWN_ISSUES = 50;
 
-export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
-  const studio = readStudio();
+function ruleText(rule: MappingRow['rule']): string {
+  if (rule === 'unresolved') return '—';
+  const key = `requests.rule.${rule}`;
+  return hasKey(key) ? t(key) : rule;
+}
+
+function statusText(row: MappingRow): string {
+  if (row.status === 'ambiguous') return t('requests.status.ambiguous');
+  if (row.status === 'unassigned') return t('requests.status.unassigned');
+  if (row.applied === false) return t('requests.status.proposal');
+  return row.rule === 'manual' ? t('requests.status.manual') : t('requests.status.auto');
+}
+
+/** Name ohne Variantennummer und Endung; nur dieser Teil ist änderbar. */
+function baseStem(name: string): string {
+  return name.replace(/_v\d+\.[a-z0-9]+$/i, '');
+}
+
+function currentName(it: NamingItem): string {
+  return it.current_name ?? it.current_stem;
+}
+
+export default function RequestsPanel({ onChange }: RequestsPanelProps): JSX.Element {
+  const { studio, notify } = useStudio();
+  const { state } = useStudioStore();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [mode, setMode] = useState<'json' | 'txt' | 'markdown'>('json');
+  const [mode, setMode] = useState<Mode>('json');
   const [text, setText] = useState('');
   const [parsed, setParsed] = useState<ParseResult | null>(null);
   const [warnAck, setWarnAck] = useState(false);
-
   const [commitInfo, setCommitInfo] = useState<CommitResult | null>(null);
+
   const [listing, setListing] = useState<ListResult | null>(null);
-  const [requestOffset, setRequestOffset] = useState(0);
   const [selectedAlias, setSelectedAlias] = useState<string | null>(null);
-  const [assignKey, setAssignKey] = useState<string>('');
+  const [assignKey, setAssignKey] = useState('');
+  const [assignPreview, setAssignPreview] = useState<AssignPreview | null>(null);
+  // Vorhandene Clips behalten Auftrag und Namen, solange niemand etwas anderes sagt.
+  const [moveExisting, setMoveExisting] = useState(false);
 
   const [prefix, setPrefix] = useState('');
   const [naming, setNaming] = useState<NamingPreview | null>(null);
-  const [namingOffset, setNamingOffset] = useState(0);
-  const [appliedNaming, setAppliedNaming] = useState<number | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [appliedNaming, setAppliedNaming] = useState<string | null>(null);
 
-  const tokenRef = useRef(0);
-  const nextToken = useCallback((base: string): string => {
-    tokenRef.current += 1;
-    return `${base}-${Date.now().toString(36)}-${tokenRef.current}`;
+  const busyRef = useRef(false);
+  const mountedRef = useRef(true);
+  const listSeq = useRef(0);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  /** Eine Aktion zur Zeit; Fehler landen immer in der Fehlerzeile. */
+  const run = useCallback(async (action: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      if (mountedRef.current) setError(rawError(err));
+    } finally {
+      busyRef.current = false;
+      if (mountedRef.current) setBusy(false);
+    }
   }, []);
 
   const close = useCallback(() => {
-    if (busy) return;
+    if (busyRef.current) return;
     setOpen(false);
     setError(null);
-  }, [busy]);
-
+  }, []);
   useEscapeClose(open, close, busy);
 
-  const loadList = useCallback(async (nextOffset: number) => {
-    if (!studio) throw new Error('STUDIO_MISSING');
-    try {
-      const raw = await studio.call('request.list', { limit: 200, offset: nextOffset });
-      setListing(raw as ListResult);
-      setRequestOffset(nextOffset);
-    } catch (err) {
-      setError(errCode(err));
-    }
-  }, [studio]);
+  const loadList = useCallback(
+    async (offset: number) => {
+      if (!studio) return;
+      listSeq.current += 1;
+      const seq = listSeq.current;
+      const raw = (await studio.call('request.list', { limit: PAGE, offset })) as ListResult;
+      if (mountedRef.current && seq === listSeq.current) setListing(raw);
+    },
+    [studio],
+  );
+  const offset = listing?.offset ?? 0;
 
   useEffect(() => {
-    if (open) void loadList(0);
-  }, [open, loadList]);
+    if (!open) return;
+    setAppliedNaming(null);
+    setNaming(null);
+    setListing(null);
+  }, [open]);
 
-  // Ein Moduswechsel macht eine Vorschau aus dem anderen Format ungueltig.
+  // Beim Öffnen und wenn im Hintergrund Quellen oder Varianten dazukommen.
+  const offsetRef = useRef(0);
+  offsetRef.current = offset;
   useEffect(() => {
+    if (!open || busyRef.current) return;
+    loadList(offsetRef.current).catch((err: unknown) => {
+      if (mountedRef.current) setError(rawError(err));
+    });
+  }, [open, loadList, state.candidates, state.items]);
+
+  // Jede Änderung an Text oder Format macht Vorschau und Bestätigung ungültig.
+  const resetParse = useCallback(() => {
     setParsed(null);
     setWarnAck(false);
     setCommitInfo(null);
     setError(null);
-  }, [mode]);
+  }, []);
 
-  const onParse = useCallback(async () => {
-    if (!studio) {
-      setError('STUDIO_MISSING');
-      return;
-    }
+  const onParse = useCallback(() => {
+    if (!studio) return;
     const body = text.trim();
-    if (!body) {
-      setError('EINGABE_LEER');
-      return;
-    }
+    resetParse();
     if (body.length > MAX_TEXT) {
-      setError('EINGABE_ZU_GROSS');
+      setError('TEXT_TOO_LARGE');
       return;
     }
-    setBusy(true);
-    setError(null);
-    setCommitInfo(null);
-    setWarnAck(false);
-    try {
-      const params: Record<string, unknown> =
-        mode === 'markdown' ? { markdown: body } : { input: body };
-      // Für markdown wird 'markdown' an den Main gereicht; Main wandelt
-      // AST nach 'input' um. Bei json/txt wird der Rohtext als input
-      // übergeben (Main klassifiziert per strict_json/TXT-Fallback).
-      const raw = await studio.call('request.parse', params);
-      setParsed(raw as ParseResult);
-    } catch (err) {
-      setParsed(null);
-      setError(errCode(err));
-    } finally {
-      setBusy(false);
-    }
-  }, [studio, text, mode]);
+    void run(async () => {
+      // Markdown geht als eigener Parameter an Main, das den Text zerlegt.
+      const raw = await studio.call('request.parse', mode === 'markdown' ? { markdown: body } : { input: body });
+      if (mountedRef.current) setParsed(raw as ParseResult);
+    });
+  }, [studio, text, mode, run, resetParse]);
 
-  const onCommit = useCallback(async () => {
+  const onCommit = useCallback(() => {
     if (!studio || !parsed) return;
-    if (parsed.warnings.length > 0 && !warnAck) {
-      setError('WARNUNGEN_BESTAETIGEN');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
+    void run(async () => {
       const body = text.trim();
-      const params: Record<string, unknown> = {
+      const res = (await studio.call('request.commit', {
         expected_catalog_hash: parsed.catalog_hash,
-        mutation_token: nextToken('commit'),
-      };
-      // Markdown muss wie bei der Vorschau durch den Main-AST-Parser gehen.
-      if (mode === 'markdown') params.markdown = body;
-      else params.input = body;
-      if (parsed.warnings.length > 0) params.confirmed_warnings = true;
-      const raw = await studio.call('request.commit', params);
-      setCommitInfo(raw as CommitResult);
-      // Der Katalog hat sich geaendert; die Vorschau samt Kataloghash und
-      // Warnungsbestaetigung ist nicht mehr gueltig. Ein erneutes Uebernehmen
-      // wuerde sonst mit STALE_REQUEST_CATALOG scheitern.
+        mutation_token: newMutationToken(),
+        ...(mode === 'markdown' ? { markdown: body } : { input: body }),
+        ...(parsed.warnings.length > 0 ? { confirmed_warnings: true } : {}),
+      })) as CommitResult;
+      if (!mountedRef.current) return;
+      setCommitInfo(res);
+      // Der Katalog hat sich geaendert; Vorschau samt Kataloghash gilt nicht mehr.
       setParsed(null);
       setWarnAck(false);
-      await loadList(0);
-    } catch (err) {
-      setError(errCode(err));
-    } finally {
-      setBusy(false);
-    }
-  }, [studio, parsed, text, warnAck, nextToken, loadList, mode]);
+      await Promise.all([loadList(0), onChange()]);
+    });
+  }, [studio, parsed, text, mode, run, loadList, onChange]);
 
-  const onAssign = useCallback(async () => {
-    if (!studio || !listing || !selectedAlias) return;
-    const row = listing.mapping.find((m) => m.alias_id === selectedAlias);
-    if (!row) {
-      setError('AUSWAHL_UNBEKANNT');
-      return;
-    }
-    const target = assignKey.trim();
-    if (row.status === 'unassigned' && !target) {
-      setError('ZUORDNUNG_UNAUFLOESBAR');
-      return;
-    }
-    if (row.assignment_id === null || row.state_version === null) {
-      setError('ZUORDNUNG_OHNE_ASSIGNMENT');
-      return;
-    }
-    if (!listing.preview_hash) {
-      setError('PREVIEW_HASH_FEHLT');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await studio.call('request.assign', {
-        alias_id: row.alias_id,
-        request_external_key: target || null,
-        expected_state_version: row.state_version,
-        preview_hash: listing.preview_hash,
-        mutation_token: nextToken('assign'),
-      });
-      await loadList(requestOffset);
-    } catch (err) {
-      setError(errCode(err));
-    } finally {
-      setBusy(false);
-    }
-  }, [studio, listing, selectedAlias, assignKey, nextToken, loadList, requestOffset]);
-
-  const onNamingPreview = useCallback(async (nextOffset = namingOffset) => {
-    if (!studio) {
-      setError('STUDIO_MISSING');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    setAppliedNaming(null);
-    try {
-      const raw = await studio.call('naming.preview', {
-        prefix,
-        limit: 200,
-        offset: nextOffset,
-      }) as NamingPreview;
-      setNaming(raw);
-      setNamingOffset(raw.offset ?? nextOffset);
-    } catch (err) {
-      setNaming(null);
-      setError(errCode(err));
-    } finally {
-      setBusy(false);
-    }
-  }, [studio, prefix, namingOffset]);
-
-  const namingLocked = Boolean(naming?.items.some((it) => it.locked));
-
-  const onNamingApply = useCallback(async () => {
-    if (!studio || !naming || naming.items.length === 0) return;
-    if (naming.items.some((it) => it.locked)) {
-      setError('NAMED_ARTIFACT_LOCKED');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const items = naming.items.map((it) => ({
-        candidate_id: it.candidate_id,
-        expected_state_version: it.current_state_version,
-        proposed_name: it.proposed_name,
-      }));
-      const raw = await studio.call('naming.apply', {
-        preview_hash: naming.preview_hash,
-        items,
-        mutation_token: nextToken('naming'),
-      });
-      const res = raw as { committed: { candidate_id: string }[]; count: number };
-      setAppliedNaming(res.count);
-      setNaming(null);
-      await loadList(requestOffset);
-    } catch (err) {
-      setError(errCode(err));
-    } finally {
-      setBusy(false);
-    }
-  }, [studio, naming, nextToken, loadList, requestOffset]);
-
-  const canCommit = parsed !== null && parsed.rows.length > 0 &&
-    (parsed.warnings.length === 0 || warnAck);
   const selected = listing?.mapping.find((m) => m.alias_id === selectedAlias) ?? null;
-  const pageLimit = listing?.limit ?? 200;
-  const pageOffset = listing?.offset ?? 0;
-  const pageCount = listing ? Math.max(1, Math.ceil(listing.total / pageLimit)) : 1;
-  const pageNo = Math.floor(pageOffset / pageLimit) + 1;
+  const target = assignKey.trim();
+  const knownKeys = useMemo(
+    () => Array.from(new Set([...(selected?.options ?? []), ...(listing?.items.map((i) => i.external_key) ?? [])])),
+    [selected, listing],
+  );
+  const targetKnown = knownKeys.includes(target);
+
+  // Zeigt vor dem Zuordnen, welche vorhandenen Clips umziehen würden.
+  useEffect(() => {
+    setAssignPreview(null);
+    if (!studio || !selectedAlias || !targetKnown) return undefined;
+    let live = true;
+    studio
+      .call('request.list', {
+        limit: 1,
+        offset: 0,
+        assign_preview: { alias_id: selectedAlias, request_external_key: target },
+      })
+      .then(
+        (raw) => {
+          if (live) setAssignPreview((raw as ListResult).assign_preview ?? null);
+        },
+        (err: unknown) => {
+          if (live) setError(rawError(err));
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, [studio, selectedAlias, target, targetKnown, listing]);
+
+  const assignUnchanged = selected !== null && !target && !selected.request_external_key;
+  const onAssign = useCallback(() => {
+    if (!studio || !listing || !selected) return;
+    void run(async () => {
+      if (selected.state_version === null) throw new Error('UNKNOWN_ASSIGNMENT');
+      const move =
+        moveExisting && assignPreview?.request_external_key === target && assignPreview.movable > 0
+          ? { move_existing: true, move_preview_hash: assignPreview.move_preview_hash }
+          : {};
+      try {
+        const res = (await studio.call('request.assign', {
+          alias_id: selected.alias_id,
+          request_external_key: target || null,
+          expected_state_version: selected.state_version,
+          preview_hash: listing.preview_hash,
+          mutation_token: newMutationToken(),
+          ...move,
+        })) as { moved?: number };
+        const name = selected.basename;
+        notify(
+          !target
+            ? t('requests.unassigned', { name })
+            : res?.moved
+              ? t('requests.assignedRenamed', { name, target, count: res.moved })
+              : t('requests.assigned', { name, target }),
+        );
+      } catch (err) {
+        // Nach einem Konflikt zeigt die Liste sofort den aktuellen Stand.
+        if (rawCode(err).startsWith('STALE_')) await loadList(offset);
+        throw err;
+      }
+      await Promise.all([loadList(offset), onChange()]);
+    });
+  }, [studio, listing, selected, target, assignPreview, moveExisting, offset, run, notify, loadList, onChange]);
+
+  const fetchNaming = useCallback(
+    async (at: number, candidateIds?: string[]) => {
+      if (!studio) return;
+      const raw = (await studio.call('naming.preview', {
+        prefix,
+        limit: PAGE,
+        offset: at,
+        ...(candidateIds ? { candidate_ids: candidateIds } : {}),
+      })) as NamingPreview;
+      if (!mountedRef.current) return;
+      setNaming(raw);
+      setDrafts({});
+    },
+    [studio, prefix],
+  );
+
+  const onNamingPreview = useCallback(
+    (at = 0, candidateIds?: string[]) => {
+      setAppliedNaming(null);
+      void run(() => fetchNaming(at, candidateIds));
+    },
+    [run, fetchNaming],
+  );
+
+  const applyNames = useCallback(
+    async (preview: NamingPreview): Promise<number> => {
+      const res = (await studio!.call('naming.apply', {
+        preview_hash: preview.preview_hash,
+        items: preview.items.map((it) => ({
+          candidate_id: it.candidate_id,
+          expected_state_version: it.current_state_version,
+          proposed_name: it.proposed_name,
+        })),
+        mutation_token: newMutationToken(),
+      })) as { committed?: Array<{ changed?: boolean }>; count: number };
+      await onChange();
+      return res.committed?.filter((c) => c.changed !== false).length ?? res.count;
+    },
+    [studio, onChange],
+  );
+
+  const stuck = naming?.items.filter((it) => it.locked || it.conflict) ?? [];
+  const changes = naming?.items.filter((it) => it.changed !== false).length ?? 0;
+  const canApplyPrefix = naming !== null && naming.prefix !== '' && changes > 0 && stuck.length === 0;
+
+  const onNamingApply = useCallback(() => {
+    if (!studio || !naming) return;
+    void run(async () => {
+      const count = await applyNames(naming);
+      if (!mountedRef.current) return;
+      setAppliedNaming(t('requests.namesApplied', { count }));
+      setNaming(null);
+      await loadList(offset);
+    });
+  }, [studio, naming, run, applyNames, loadList, offset]);
+
+  const onRename = useCallback(
+    (it: NamingItem) => {
+      const wanted = drafts[it.candidate_id]?.trim();
+      if (!studio || !naming || !wanted) return;
+      setAppliedNaming(null);
+      void run(async () => {
+        const preview = (await studio.call('naming.preview', {
+          renames: [{ candidate_id: it.candidate_id, base_stem: wanted }],
+        })) as NamingPreview;
+        const next = preview.items[0];
+        if (!next) throw new Error('CANDIDATE_NOT_FOUND');
+        if (next.locked) throw new Error('NAMED_ARTIFACT_LOCKED');
+        if (next.conflict) throw new Error('NAME_CONFLICT');
+        await applyNames(preview);
+        if (!mountedRef.current) return;
+        setAppliedNaming(
+          next.note
+            ? t('requests.renamedNote', { name: next.proposed_name, note: next.note })
+            : t('requests.renamed', { name: next.proposed_name }),
+        );
+        await fetchNaming(naming.offset);
+      });
+    },
+    [studio, naming, drafts, run, applyNames, fetchNaming],
+  );
+
+  const canCommit = parsed !== null && parsed.rows.length > 0 && (parsed.warnings.length === 0 || warnAck);
+  const issues = parsed?.issues ?? [];
+  const pageLimit = listing?.limit ?? PAGE;
+  const movable = assignPreview?.request_external_key === target ? assignPreview.movable : 0;
 
   return (
     <>
-      <button
-        type="button"
-        className="btn btn--sm"
-        onClick={() => setOpen(true)}
-        disabled={!studio}
-      >
-        Aufträge
+      <button type="button" className="btn btn--sm" onClick={() => setOpen(true)} disabled={!studio}>
+        {t('requests.open')}
       </button>
       {open ? (
         <div
@@ -359,42 +450,40 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
             if (e.target === e.currentTarget) close();
           }}
         >
-          <div
-            className="modal rq-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="rq-title"
-          >
+          <div className="modal rq-modal" role="dialog" aria-modal="true" aria-labelledby="rq-title">
             <div className="modal__head">
-              <h2 id="rq-title">Aufträge &amp; Namen</h2>
+              <h2 id="rq-title">{t('requests.title')}</h2>
               <button
                 type="button"
                 className="btn btn--ghost btn--icon"
                 onClick={close}
                 disabled={busy}
-                aria-label="Schließen"
+                aria-label={t('requests.close')}
               >
                 ✕
               </button>
             </div>
             <div className="modal__body rq-body">
-              {error ? <div className="inline-error" role="alert">{error}</div> : null}
+              {error ? <InlineError error={error} /> : null}
 
               <section className="rq-section">
                 <div className="rq-section__head">
-                  <span>Import</span>
-                  <div className="rq-seg" role="tablist">
-                    {(['json', 'txt', 'markdown'] as const).map((m) => (
+                  <span>{t('requests.import')}</span>
+                  <div className="rq-seg" role="tablist" aria-label={t('requests.format')}>
+                    {MODES.map((m) => (
                       <button
-                        key={m}
+                        key={m.value}
                         type="button"
                         role="tab"
-                        aria-selected={mode === m}
-                        className={'rq-seg__btn' + (mode === m ? ' is-active' : '')}
-                        onClick={() => setMode(m)}
+                        aria-selected={mode === m.value}
+                        className={'rq-seg__btn' + (mode === m.value ? ' is-active' : '')}
+                        onClick={() => {
+                          setMode(m.value);
+                          resetParse();
+                        }}
                         disabled={busy}
                       >
-                        {m === 'json' ? 'JSON' : m === 'txt' ? 'TXT' : 'Markdown'}
+                        {m.label}
                       </button>
                     ))}
                   </div>
@@ -403,64 +492,66 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                   className="rq-text"
                   value={text}
                   onChange={(e) => {
-                    // Jede Textaenderung macht Vorschau und Warnungsbestaetigung
-                    // ungueltig; sonst wuerde "Uebernehmen" auf veralteten
-                    // geparsten Daten bzw. in STALE_REQUEST_CATALOG laufen.
                     setText(e.target.value);
-                    setParsed(null);
-                    setWarnAck(false);
-                    setCommitInfo(null);
-                    setError(null);
+                    resetParse();
                   }}
                   spellCheck={false}
-                  placeholder={
-                    mode === 'markdown'
-                      ? '# Aufträge\n\nTabelle/Header mit ID (Main parst AST)'
-                      : 'Schema-Version:1 …'
-                  }
+                  aria-label={t('requests.text')}
+                  placeholder={t(`requests.placeholder.${mode}`)}
                   disabled={busy}
                 />
                 <div className="rq-actions">
                   <button
                     type="button"
                     className="btn btn--sm"
-                    onClick={() => void onParse()}
+                    onClick={onParse}
                     disabled={busy || !text.trim()}
                   >
-                    Vorschau
+                    {t('requests.preview')}
                   </button>
                   <button
                     type="button"
                     className="btn btn--sm btn--accent"
-                    onClick={() => void onCommit()}
+                    onClick={onCommit}
                     disabled={busy || !canCommit}
                   >
-                    Übernehmen
+                    {t('requests.commit')}
                   </button>
-                  {parsed ? (
-                    <span className="rq-meta">
-                      {parsed.source.toUpperCase()} · {parsed.rows.length} Zeilen
-                    </span>
-                  ) : null}
+                  {parsed ? <span className="rq-meta">{t('requests.count', { count: parsed.rows.length })}</span> : null}
                 </div>
-                {parsed && parsed.warnings.length > 0 ? (
+                {parsed && (issues.length > 0 || parsed.warnings.length > 0) ? (
                   <div className="warnbox">
                     <div>
-                      <strong>Warnungen ({parsed.warnings.length})</strong>
+                      <strong>
+                        {t('requests.notes', { count: parsed.issues_total ?? (issues.length || parsed.warnings.length) })}
+                      </strong>
                       <ul>
-                        {parsed.warnings.map((w) => (
-                          <li key={w}><code>{w}</code></li>
-                        ))}
+                        {issues.length > 0
+                          ? issues.slice(0, SHOWN_ISSUES).map((it, i) => (
+                              <li key={`${it.code}-${i}`} className={`rq-issue rq-issue--${it.severity}`} title={it.code}>
+                                {it.message}
+                              </li>
+                            ))
+                          : parsed.warnings.map((w) => (
+                              <li key={w} title={w}>
+                                {describeError(w)}
+                              </li>
+                            ))}
+                        {(parsed.issues_total ?? issues.length) > SHOWN_ISSUES ? (
+                          <li>{t('requests.moreNotes', { count: (parsed.issues_total ?? issues.length) - SHOWN_ISSUES })}</li>
+                        ) : null}
                       </ul>
-                      <label className="rq-check">
-                        <input
-                          type="checkbox"
-                          checked={warnAck}
-                          onChange={(e) => setWarnAck(e.target.checked)}
-                          disabled={busy}
-                        />
-                        Warnungen bestätigt
-                      </label>
+                      {parsed.warnings.length > 0 ? (
+                        <label className="rq-check">
+                          <input
+                            type="checkbox"
+                            checked={warnAck}
+                            onChange={(e) => setWarnAck(e.target.checked)}
+                            disabled={busy}
+                          />
+                          {t('requests.warningsAck')}
+                        </label>
+                      ) : null}
                     </div>
                   </div>
                 ) : null}
@@ -469,21 +560,21 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                     <table className="rq-table">
                       <thead>
                         <tr>
-                          <th>ID</th>
-                          <th>Stamm</th>
-                          <th>Regel</th>
-                          <th>Soll</th>
-                          <th>Scope</th>
+                          <th>{t('requests.colKey')}</th>
+                          <th>{t('requests.colName')}</th>
+                          <th>{t('requests.colTarget')}</th>
+                          <th>{t('requests.colScope')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {parsed.rows.map((r) => (
                           <tr key={r.external_key}>
-                            <td><code>{r.external_key}</code></td>
+                            <td>
+                              <code>{r.external_key}</code>
+                            </td>
                             <td title={r.filename ?? r.label}>{r.base_name}</td>
-                            <td>{r.parser_rule}</td>
-                            <td>{r.expected_count === null ? '—' : r.expected_count}</td>
-                            <td>{r.scope}</td>
+                            <td>{r.expected_count ?? '—'}</td>
+                            <td>{r.scope === 'source' ? t('requests.scopeSource') : t('requests.scopeTotal')}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -492,74 +583,87 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                 ) : null}
                 {commitInfo ? (
                   <div className="inline-success">
-                    Katalog übernommen · {commitInfo.changed.filter((c) => c.changed).length}
-                    {' '}neu / {commitInfo.changed.filter((c) => !c.changed).length} unverändert
+                    {t('requests.catalogApplied', {
+                      changed: commitInfo.changed.filter((c) => c.changed).length,
+                      unchanged: commitInfo.changed.filter((c) => !c.changed).length,
+                    })}
+                    {commitInfo.mapping_applied
+                      ? ` · ${t('requests.mappedAuto', { count: commitInfo.mapping_applied })}`
+                      : ''}
                   </div>
                 ) : null}
               </section>
 
               <section className="rq-section">
                 <div className="rq-section__head">
-                  <span>Aufträge</span>
-                  <span className="rq-meta">{listing ? listing.total : 0}</span>
+                  <span>{t('requests.requests')}</span>
+                  <span className="rq-meta">{listing?.total ?? 0}</span>
                 </div>
                 {listing && listing.items.length > 0 ? (
                   <div className="rq-table-wrap">
                     <table className="rq-table">
                       <thead>
                         <tr>
-                          <th>ID</th>
-                          <th>Rev</th>
-                          <th>Soll</th>
-                          <th>Akz.</th>
-                          <th>Offen</th>
-                          <th>Fehlt</th>
+                          <th>{t('requests.colKey')}</th>
+                          <th>{t('requests.colName')}</th>
+                          <th>{t('requests.colTarget')}</th>
+                          <th title={t('requests.colAcceptedFull')}>{t('requests.colAccepted')}</th>
+                          <th>{t('requests.colOpen')}</th>
+                          <th>{t('requests.colMissing')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {listing.items.map((it) => (
-                          <tr key={it.request_id}>
-                            <td title={it.label}><code>{it.external_key}</code></td>
-                            <td>{it.revision}</td>
-                            <td>{it.expected_count === null ? '—' : it.expected_count}</td>
+                          <Fragment key={it.request_id}>
+                          <tr title={it.label}>
+                            <td>
+                              <code>{it.external_key}</code>
+                            </td>
+                            <td>{it.base_name}</td>
+                            <td>
+                              {it.expected_total ?? it.expected_count ?? '—'}
+                              {it.scope === 'source' && it.expected_count !== null
+                                ? ` ${t('requests.perSource', { count: it.expected_count })}`
+                                : ''}
+                            </td>
                             <td>{it.counts.accepted}</td>
                             <td>{it.counts.open}</td>
-                            <td>{it.missing === null ? '—' : it.missing}</td>
+                            <td className={it.missing ? 'rq-missing' : ''}>{it.missing ?? '—'}</td>
                           </tr>
+                          {(it.per_source ?? []).map((s) => (
+                            <tr key={s.source_id} className="rq-source">
+                              <td colSpan={2} title={s.basename}>
+                                {s.basename}
+                              </td>
+                              <td>{s.expected_count ?? '—'}</td>
+                              <td>{s.counts.accepted}</td>
+                              <td>{s.counts.open}</td>
+                              <td className={s.missing ? 'rq-missing' : ''}>{s.missing ?? '—'}</td>
+                            </tr>
+                          ))}
+                          </Fragment>
                         ))}
                       </tbody>
                     </table>
                   </div>
                 ) : (
-                  <p className="rq-empty">Keine Aufträge im Katalog.</p>
+                  <p className="rq-empty">{t('requests.empty')}</p>
                 )}
-                {listing && listing.total > pageLimit ? (
-                  <div className="rq-actions">
-                    <button
-                      type="button"
-                      className="btn btn--sm btn--ghost"
-                      onClick={() => void loadList(Math.max(0, pageOffset - pageLimit))}
-                      disabled={busy || pageOffset <= 0}
-                    >
-                      Zurück
-                    </button>
-                    <span className="rq-meta">Seite {pageNo} von {pageCount}</span>
-                    <button
-                      type="button"
-                      className="btn btn--sm btn--ghost"
-                      onClick={() => void loadList(pageOffset + pageLimit)}
-                      disabled={busy || pageOffset + pageLimit >= listing.total}
-                    >
-                      Weiter
-                    </button>
-                  </div>
+                {listing ? (
+                  <Pager
+                    offset={offset}
+                    limit={pageLimit}
+                    total={listing.total}
+                    busy={busy}
+                    onPage={(at) => void run(() => loadList(at))}
+                  />
                 ) : null}
               </section>
 
               <section className="rq-section">
                 <div className="rq-section__head">
-                  <span>Zuordnung</span>
-                  <span className="rq-meta">{listing ? listing.mapping.length : 0}</span>
+                  <span>{t('requests.assignment')}</span>
+                  <span className="rq-meta">{listing?.mapping.length ?? 0}</span>
                 </div>
                 {listing && listing.mapping.length > 0 ? (
                   <>
@@ -567,60 +671,100 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                       <table className="rq-table">
                         <thead>
                           <tr>
-                            <th>Quelle</th>
-                            <th>Regel</th>
-                            <th>Status</th>
-                            <th>Request</th>
+                            <th>{t('requests.colSource')}</th>
+                            <th>{t('requests.colRequest')}</th>
+                            <th>{t('requests.colStatus')}</th>
+                            <th>{t('requests.colReason')}</th>
                           </tr>
                         </thead>
                         <tbody>
-                          {listing.mapping.map((m) => (
-                            <tr
-                              key={m.alias_id}
-                              className={selectedAlias === m.alias_id ? 'is-active' : ''}
-                              onClick={() => {
-                                setSelectedAlias(m.alias_id);
-                                setAssignKey(m.request_external_key ?? '');
-                              }}
-                            >
-                              <td title={m.basename}>{m.basename}</td>
-                              <td>{m.rule}</td>
-                              <td>{m.status}</td>
-                              <td>{m.request_external_key ?? '—'}</td>
-                            </tr>
-                          ))}
+                          {listing.mapping.map((m) => {
+                            const select = () => {
+                              setSelectedAlias(m.alias_id);
+                              setAssignKey(m.request_external_key ?? '');
+                              setMoveExisting(false);
+                            };
+                            return (
+                              <tr
+                                key={m.alias_id}
+                                className={selectedAlias === m.alias_id ? 'is-active' : ''}
+                                onClick={select}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') select();
+                                }}
+                                tabIndex={0}
+                                aria-selected={selectedAlias === m.alias_id}
+                                data-status={m.status}
+                                data-rule={m.rule}
+                              >
+                                <td title={m.basename}>{m.basename}</td>
+                                <td>{m.request_external_key ?? '—'}</td>
+                                <td>{statusText(m)}</td>
+                                <td>{ruleText(m.rule)}</td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
                     {selected ? (
-                      <div className="rq-actions">
-                        <span className="rq-meta">Ziel:</span>
-                        <input
-                          className="rq-input"
-                          value={assignKey}
-                          onChange={(e) => setAssignKey(e.target.value)}
-                          placeholder={selected.options[0] ?? 'Request-ID'}
-                          disabled={busy}
-                        />
-                        <button
-                          type="button"
-                          className="btn btn--sm"
-                          onClick={() => void onAssign()}
-                          disabled={busy}
-                        >
-                          Zuordnen
-                        </button>
-                      </div>
+                      <>
+                        <div className="rq-actions">
+                          <span className="rq-meta">{t('requests.assignFor', { name: selected.basename })}</span>
+                          <input
+                            className="rq-input"
+                            value={assignKey}
+                            onChange={(e) => setAssignKey(e.target.value)}
+                            placeholder={selected.options[0] ?? t('requests.keyPlaceholder')}
+                            aria-label={t('requests.keyLabel')}
+                            list="rq-keys"
+                            disabled={busy}
+                          />
+                          <datalist id="rq-keys">
+                            {knownKeys.map((k) => (
+                              <option key={k} value={k} />
+                            ))}
+                          </datalist>
+                          <button
+                            type="button"
+                            className="btn btn--sm"
+                            onClick={onAssign}
+                            disabled={busy || assignUnchanged}
+                          >
+                            {t('requests.assign')}
+                          </button>
+                        </div>
+                        {movable > 0 ? (
+                          <label className="rq-check">
+                            <input
+                              type="checkbox"
+                              checked={moveExisting}
+                              onChange={(e) => setMoveExisting(e.target.checked)}
+                              disabled={busy}
+                              data-testid="assign-move"
+                            />
+                            <span title={assignPreview?.clips.map((c) => `${c.current_name} → ${c.name_if_moved}`).join('\n')}>
+                              {assignPreview?.clips[0]
+                                ? t('requests.moveClipsExample', {
+                                    count: movable,
+                                    from: assignPreview.clips[0].current_name,
+                                    to: assignPreview.clips[0].name_if_moved,
+                                  })
+                                : t('requests.moveClips', { count: movable })}
+                            </span>
+                          </label>
+                        ) : null}
+                      </>
                     ) : null}
                   </>
                 ) : (
-                  <p className="rq-empty">Keine Quellen importiert.</p>
+                  <p className="rq-empty">{t('requests.noSources')}</p>
                 )}
               </section>
 
               <section className="rq-section">
                 <div className="rq-section__head">
-                  <span>Namenspräfix</span>
+                  <span>{t('requests.namingTitle')}</span>
                 </div>
                 <div className="rq-actions">
                   <input
@@ -629,35 +773,49 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                     onChange={(e) => {
                       setPrefix(e.target.value);
                       setNaming(null);
-                      setNamingOffset(0);
                       setAppliedNaming(null);
                     }}
                     maxLength={120}
-                    placeholder="z. B. PK_SFX"
+                    placeholder={t('requests.prefixPlaceholder')}
+                    aria-label={t('requests.prefixLabel')}
                     disabled={busy}
                   />
-                  <button
-                    type="button"
-                    className="btn btn--sm"
-                    onClick={() => void onNamingPreview()}
-                    disabled={busy}
-                  >
-                    Vorschau
+                  <button type="button" className="btn btn--sm" onClick={() => onNamingPreview(0)} disabled={busy}>
+                    {t('requests.preview')}
                   </button>
                   <button
                     type="button"
                     className="btn btn--sm btn--accent"
-                    onClick={() => void onNamingApply()}
-                    disabled={busy || !naming || naming.items.length === 0 || namingLocked}
-                    title={namingLocked ? 'Gespeicherte Audioartefakte sind schreibgeschützt' : 'Vorschlag anwenden'}
+                    onClick={onNamingApply}
+                    disabled={busy || !canApplyPrefix}
+                    title={prefix.trim() ? t('requests.prefixApplyHint') : t('requests.prefixMissingHint')}
                   >
-                    Anwenden
+                    {t('requests.prefixApply')}
                   </button>
                 </div>
-                {namingLocked ? (
-                  <div className="inline-warn" role="note">
-                    Mindestens eine Variante hat ein veröffentlichtes Audioartefakt und ist
-                    schreibgeschützt. Umbenennen ist dafür gesperrt.
+                {!naming ? (
+                  <p className="rq-empty">
+                    {t('requests.namingEmptyHint')}
+                  </p>
+                ) : null}
+                {stuck.length > 0 && naming ? (
+                  <div className="rq-actions">
+                    <span className="rq-meta">
+                      {t('requests.stuck', { count: stuck.length })}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() =>
+                        onNamingPreview(
+                          0,
+                          naming.items.filter((it) => !stuck.includes(it)).map((it) => it.candidate_id),
+                        )
+                      }
+                      disabled={busy || stuck.length === naming.items.length}
+                    >
+                      {t('requests.skipStuck')}
+                    </button>
                   </div>
                 ) : null}
                 {naming && naming.items.length > 0 ? (
@@ -665,52 +823,81 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                     <table className="rq-table">
                       <thead>
                         <tr>
-                          <th>Stamm</th>
-                          <th>Neu</th>
-                          <th>Status</th>
+                          <th>{t('requests.colCurrent')}</th>
+                          {naming.prefix ? <th>{t('requests.colPrefixed')}</th> : null}
+                          <th>{t('requests.colOwnName')}</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {naming.items.map((it) => (
-                          <tr key={it.candidate_id}>
-                            <td title={it.current_stem}><code>{it.current_stem}</code></td>
-                            <td title={it.proposed_name}><code>{it.proposed_name}</code></td>
-                            <td>{it.locked ? 'Gesperrt' : 'Änderbar'}</td>
-                          </tr>
-                        ))}
+                        {naming.items.map((it) => {
+                          const stem = baseStem(currentName(it));
+                          const draft = drafts[it.candidate_id] ?? stem;
+                          const edited = draft.trim() !== '' && draft.trim() !== stem;
+                          return (
+                            <tr key={it.candidate_id} title={it.note ?? undefined}>
+                              <td>
+                                <code>{currentName(it)}</code>
+                                {it.note && !it.locked && !it.conflict ? (
+                                  <span className="rq-note">{it.note}</span>
+                                ) : null}
+                              </td>
+                              {naming.prefix ? (
+                                <td>
+                                  <code>{it.proposed_name}</code>
+                                  {it.locked || it.conflict ? (
+                                    <span className="rq-stuck">
+                                      <Icon name="alert" size={12} />{' '}
+                                      {describeError(it.locked ? 'NAMED_ARTIFACT_LOCKED' : 'NAME_CONFLICT')}
+                                    </span>
+                                  ) : null}
+                                </td>
+                              ) : null}
+                              <td>
+                                <span className="rq-rename">
+                                  <input
+                                    className="rq-name"
+                                    value={draft}
+                                    onChange={(e) =>
+                                      setDrafts((prev) => ({ ...prev, [it.candidate_id]: e.target.value }))
+                                    }
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter' && edited) onRename(it);
+                                    }}
+                                    maxLength={200}
+                                    disabled={busy}
+                                    aria-label={t('requests.newNameFor', { name: currentName(it) })}
+                                  />
+                                  {edited ? (
+                                    <button
+                                      type="button"
+                                      className="btn btn--sm"
+                                      onClick={() => onRename(it)}
+                                      disabled={busy}
+                                    >
+                                      {t('requests.rename')}
+                                    </button>
+                                  ) : null}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
-                ) : naming && naming.items.length === 0 ? (
-                  <p className="rq-empty">Keine Kandidaten für Präfix.</p>
+                ) : naming ? (
+                  <p className="rq-empty">{t('requests.noClips')}</p>
                 ) : null}
-                {naming && naming.total > naming.limit ? (
-                  <div className="rq-actions">
-                    <button
-                      type="button"
-                      className="btn btn--sm btn--ghost"
-                      onClick={() => void onNamingPreview(Math.max(0, naming.offset - naming.limit))}
-                      disabled={busy || naming.offset <= 0}
-                    >
-                      Zurück
-                    </button>
-                    <span className="rq-meta">
-                      Seite {Math.floor(naming.offset / naming.limit) + 1} von{' '}
-                      {Math.max(1, Math.ceil(naming.total / naming.limit))}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn--sm btn--ghost"
-                      onClick={() => void onNamingPreview(naming.offset + naming.limit)}
-                      disabled={busy || naming.offset + naming.limit >= naming.total}
-                    >
-                      Weiter
-                    </button>
-                  </div>
+                {naming ? (
+                  <Pager
+                    offset={naming.offset}
+                    limit={naming.limit}
+                    total={naming.total}
+                    busy={busy}
+                    onPage={onNamingPreview}
+                  />
                 ) : null}
-                {appliedNaming !== null ? (
-                  <div className="inline-success">{appliedNaming} Namen übernommen.</div>
-                ) : null}
+                {appliedNaming !== null ? <div className="inline-success">{appliedNaming}</div> : null}
               </section>
             </div>
             <div className="modal__foot">
@@ -719,27 +906,61 @@ export default function RequestsPanel(_: RequestsPanelProps): JSX.Element {
                 className="btn btn--sm"
                 onClick={() => {
                   setText('');
-                  setParsed(null);
-                  setWarnAck(false);
-                  setCommitInfo(null);
-                  setError(null);
+                  resetParse();
                 }}
                 disabled={busy}
               >
-                Leeren
+                {t('requests.clear')}
               </button>
-              <button
-                type="button"
-                className="btn btn--sm"
-                onClick={close}
-                disabled={busy}
-              >
-                Schließen
+              <button type="button" className="btn btn--sm" onClick={close} disabled={busy}>
+                {t('requests.close')}
               </button>
             </div>
           </div>
         </div>
       ) : null}
     </>
+  );
+}
+
+function Pager({
+  offset,
+  limit,
+  total,
+  busy,
+  onPage,
+}: {
+  offset: number;
+  limit: number;
+  total: number;
+  busy: boolean;
+  onPage(offset: number): void;
+}): JSX.Element | null {
+  if (total <= limit) return null;
+  return (
+    <div className="rq-actions">
+      <button
+        type="button"
+        className="btn btn--sm btn--ghost"
+        onClick={() => onPage(Math.max(0, offset - limit))}
+        disabled={busy || offset <= 0}
+      >
+        {t('requests.pagePrevious')}
+      </button>
+      <span className="rq-meta">
+        {t('requests.page', {
+          page: Math.floor(offset / limit) + 1,
+          total: Math.max(1, Math.ceil(total / limit)),
+        })}
+      </span>
+      <button
+        type="button"
+        className="btn btn--sm btn--ghost"
+        onClick={() => onPage(offset + limit)}
+        disabled={busy || offset + limit >= total}
+      >
+        {t('requests.pageNext')}
+      </button>
+    </div>
   );
 }

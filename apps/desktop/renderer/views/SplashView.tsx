@@ -1,16 +1,20 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { t } from '../i18n/index.ts';
 import { useStudio } from '../state/StudioProvider';
 import { useStudioStore } from '../state/StudioStore';
+import type { ChooseResult, RecentProject } from '../state/studio-api';
 import { Icon } from '../components/Icon';
 import { LogoMark, WaveIllustration } from '../components/Logo';
 import { BusyBar } from '../components/Busy';
+import { InlineError } from '../components/InlineError';
+import { rawError } from './panelBridge';
+import { SettingsButton } from './SettingsButton';
+import './splash.css';
 
 interface ProjectResult {
   project_id?: string;
   name?: string;
   root?: string;
-  epoch?: string;
-  schema_version?: number;
 }
 
 export function SplashView({ onReady }: { onReady(): void }): JSX.Element {
@@ -18,57 +22,80 @@ export function SplashView({ onReady }: { onReady(): void }): JSX.Element {
   const { openProject } = useStudioStore();
   const [busy, setBusy] = useState<'create' | 'open' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [recent, setRecent] = useState<RecentProject[]>([]);
+  const busyRef = useRef(false);
+  const mountedRef = useRef(true);
 
-  const handle = useCallback(
-    async (kind: 'create' | 'open') => {
-      if (!studio) {
-        setError('Desktop-Brücke nicht verfügbar.');
-        return;
-      }
+  useEffect(() => {
+    mountedRef.current = true;
+    const read = studio?.recent;
+    read?.().then(
+      (list) => {
+        if (mountedRef.current) setRecent(list);
+      },
+      () => undefined, // Komfort; öffnen geht auch über den Dialog
+    );
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [studio]);
+
+  const run = useCallback(
+    async (kind: 'create' | 'open', pick: () => Promise<ChooseResult | null>) => {
+      if (!studio || busyRef.current) return;
+      busyRef.current = true;
       setError(null);
       setBusy(kind);
       try {
-        const choice = await studio.choose(kind);
-        if (!choice) {
-          setBusy(null);
-          return;
-        }
-        const method = kind === 'create' ? 'project.create' : 'project.open';
-        const res = (await studio.call(method, { path_token: choice.token })) as ProjectResult;
-        if (!res || typeof res.project_id !== 'string' || !res.project_id) {
-          throw new Error('Controller lieferte keine gültige Projekt-ID.');
-        }
+        const choice = await pick();
+        if (!choice) return;
+        const res = (await studio.call(kind === 'create' ? 'project.create' : 'project.open', {
+          path_token: choice.token,
+        })) as ProjectResult;
+        if (!res || typeof res.project_id !== 'string' || !res.project_id) throw new Error('BAD_RESULT');
         await openProject(res);
         onReady();
         notify(
-          kind === 'create'
-            ? `Projekt angelegt${res.name ? `: ${res.name}` : ''}`
-            : `Projekt geöffnet${res.name ? `: ${res.name}` : ''}`,
+          res.name
+            ? t(kind === 'create' ? 'common.projectCreatedNamed' : 'common.projectOpenedNamed', { name: res.name })
+            : t(kind === 'create' ? 'common.projectCreated' : 'common.projectOpened'),
         );
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unbekannter Fehler';
-        setError(msg);
-        notify(`Projekt ${kind === 'create' ? 'erstellen' : 'öffnen'} fehlgeschlagen: ${msg}`, 'error');
+        if (mountedRef.current) setError(rawError(err));
       } finally {
-        setBusy(null);
+        busyRef.current = false;
+        if (mountedRef.current) setBusy(null);
       }
     },
     [studio, openProject, notify, onReady],
   );
 
-  const disabled = !connected || !!busy;
+  const forget = useCallback(
+    async (id: string) => {
+      try {
+        const list = await studio?.forgetRecent(id);
+        if (list && mountedRef.current) setRecent(list);
+      } catch (err) {
+        if (mountedRef.current) setError(rawError(err));
+      }
+    },
+    [studio],
+  );
+
+  const disabled = !connected || busy !== null;
   return (
-    <div className="splash" aria-label="Startbildschirm">
+    <div className="splash" aria-label={t('common.startScreen')}>
       <div className="splash__brand">
         <LogoMark size={52} />
         <div>
           <div className="splash__title">Foley Sound Studio</div>
-          <div className="splash__subtitle">Lokale Foley-Aufbereitung · P0c / P1d</div>
+          <div className="splash__subtitle">{t('common.tagline')}</div>
         </div>
         <span className={`splash__status splash__status--${connected ? 'ok' : helloError ? 'bad' : 'pending'}`}>
           <span className="splash__status-dot" />
-          {connected ? 'Controller verbunden' : helloError ? 'Controller offline' : 'Verbinde …'}
+          {t(connected ? 'common.engineConnected' : helloError ? 'common.engineOffline' : 'common.engineConnecting')}
         </span>
+        <SettingsButton />
       </div>
 
       <div className="splash__hero" aria-hidden="true">
@@ -77,46 +104,71 @@ export function SplashView({ onReady }: { onReady(): void }): JSX.Element {
 
       <div className="splash__panel">
         <div className="splash__copy">
-          <h1>Projekt starten</h1>
-          <p>
-            Alle Audio- und Zustandsdaten bleiben im gewählten lokalen Projektordner. Für neue Projekte muss der
-            Ordner leer sein oder ein neuer Unterordner gewählt werden.
-          </p>
+          <h1>{t('common.startProject')}</h1>
+          <p>{t('common.startProjectHint')}</p>
         </div>
         <div className="splash__actions">
           <button
             type="button"
             className="btn btn--accent"
-            onClick={() => void handle('create')}
+            onClick={() => void run('create', () => studio!.choose('create'))}
             disabled={disabled}
             data-testid="project-create"
           >
             <Icon name="folderNew" />
-            Neues Projekt anlegen
+            {t('common.createProject')}
           </button>
           <button
             type="button"
             className="btn"
-            onClick={() => void handle('open')}
+            onClick={() => void run('open', () => studio!.choose('open'))}
             disabled={disabled}
             data-testid="project-open"
           >
             <Icon name="folder" />
-            Vorhandenes Projekt öffnen
+            {t('common.openProject')}
           </button>
         </div>
-        {busy ? <BusyBar active label={busy === 'create' ? 'Projekt wird angelegt…' : 'Projekt wird geöffnet…'} /> : null}
-        {error ? (
-          <div className="inline-error" role="alert">
-            <Icon name="alert" size={14} />
-            <span>{error}</span>
-          </div>
+        {recent.length > 0 ? (
+          <section className="splash-recent" aria-labelledby="splash-recent-title">
+            <h2 id="splash-recent-title">{t('common.recentProjects')}</h2>
+            <ul>
+              {recent.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    className="splash-recent__open"
+                    onClick={() => void run('open', () => studio!.openRecent(p.id))}
+                    disabled={disabled}
+                    title={p.folder}
+                    data-testid="project-recent"
+                  >
+                    <strong>{p.name}</strong>
+                    <span>{p.folder}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--icon btn--ghost"
+                    onClick={() => void forget(p.id)}
+                    disabled={disabled}
+                    aria-label={t('common.forgetProject', { name: p.name })}
+                    title={t('common.forgetProjectHint')}
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : null}
+        {busy ? (
+          <BusyBar active label={t(busy === 'create' ? 'common.creatingProject' : 'common.openingProject')} />
+        ) : null}
+        {error ? <InlineError error={error} /> : null}
       </div>
 
       <div className="splash__footer">
-        <span>Keine Telemetrie · Netzwerk aus</span>
-        <span>Strg+Cmd / Alt · Tastaturfreundlich</span>
+        <span>{t('common.privacyNote')}</span>
       </div>
     </div>
   );

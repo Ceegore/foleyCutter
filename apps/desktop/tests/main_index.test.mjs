@@ -22,7 +22,9 @@ const sessions = [];
 const rpcClients = [];
 const dialogCalls = [];
 
+delete process.env.FOLEY_LANG;
 const app = {
+  getPreferredSystemLanguages: () => ['de-AT', 'en-US'],
   on(event, fn) {
     if (!appEvents.has(event)) appEvents.set(event, []);
     appEvents.get(event).push(fn);
@@ -118,6 +120,10 @@ class FakeRpcClient {
       return {protocol_version: 1, epoch: 'e-main', build: 'test', features: []};
     }
     if (method === 'shutdown') return {ok: true};
+    if (method === 'project.close') {
+      throw Object.assign(new Error('PROJECT_LOCKED'), {code: 'PROJECT_LOCKED',
+        text: 'Das Projekt\n ist gesperrt. (PROJECT_LOCKED)', details: {by: 'x'}});
+    }
     if (method === 'project.create') {
       return {project_id: UUID, name: 'demo', epoch: 'e-1', schema_version: 1};
     }
@@ -160,11 +166,21 @@ const rpc = rpcClients[0];
 test('main starts one trusted window and registers all handlers', async () => {
   assert.equal(windows.length, 1);
   assert.equal(win.loaded, 'app://studio/index.html');
+  // Deutsches System: Fenster, Engine und native Dialoge starten deutsch.
+  assert.deepEqual(win.options.webPreferences.additionalArguments, ['--foley-lang=de']);
+  assert.equal(rpc.options.env.FOLEY_LANG, 'de');
+  for (const [key, value] of Object.entries({sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true})) {
+    assert.equal(win.options.webPreferences[key], value);
+  }
   assert.equal(win.shown, 0);
   win.onceHandlers.get('ready-to-show')[0]();
   assert.equal(win.shown, 1);
   assert.equal(win.webContents.openHandler().action, 'deny');
   assert.deepEqual(protocolSchemes[0].map((x) => x.scheme), ['app', 'foley']);
+  const foley = protocolSchemes[0][1].privileges;
+  assert.equal(foley.supportFetchAPI, true);
+  assert.equal(foley.corsEnabled, true);
+  assert.equal(foley.bypassCSP, undefined);
   assert.equal(protocolHandlers.get('app') instanceof Function, true);
   assert.equal(protocolHandlers.get('foley') instanceof Function, true);
   assert.equal(typeof webRequestHandler, 'function');
@@ -180,6 +196,10 @@ test('main starts one trusted window and registers all handlers', async () => {
   assert.equal(appResponse.status, 200);
   assert.match(appResponse.headers.get('Content-Type'), /text\/html/);
   assert.equal(appResponse.headers.get('X-Content-Type-Options'), 'nosniff');
+  const csp = appResponse.headers.get('Content-Security-Policy').split('; ');
+  assert.ok(csp.includes('connect-src foley:'));
+  assert.ok(csp.includes("default-src 'none'"));
+  assert.ok(!/https?:|ws:|\*/.test(csp.join(' ')));
   assert.equal((await protocolHandlers.get('app')(
     new Request('app://studio/index.html', {method: 'POST'}))).status, 405);
   assert.equal((await protocolHandlers.get('app')(
@@ -219,11 +239,20 @@ test('main starts one trusted window and registers all handlers', async () => {
     {method: 'os.choose', kind: 'create'});
   assert.deepEqual(chosen, {ok: true, value: null});
   assert.ok(dialogCalls.some((call) => call[0] === 'open' && call[1] === win));
+  assert.equal(dialogCalls.at(-1)[2].title, 'Neues Projektverzeichnis wählen');
+  assert.deepEqual(await ipcHandler.fn(
+    {sender: contents, senderFrame: contents.mainFrame},
+    {method: 'ui.language', params: {lang: 'en'}}),
+  {ok: true, value: {lang: 'en', engine: false}});
   const hello = await ipcHandler.fn(
     {sender: contents, senderFrame: contents.mainFrame},
     {method: 'hello', params: {protocol_version: 1}});
   assert.equal(hello.ok, true);
   assert.equal(hello.value.protocol_version, 1);
+  assert.deepEqual(await ipcHandler.fn(
+    {sender: contents, senderFrame: contents.mainFrame},
+    {method: 'project.close', params: {}}),
+  {ok: false, code: 'PROJECT_LOCKED', message: 'Das Projekt ist gesperrt.', details: {by: 'x'}});
   const denied = await ipcHandler.fn(
     {sender: contents, senderFrame: contents.mainFrame},
     {method: 'os.execute'});
@@ -255,6 +284,10 @@ test('main starts one trusted window and registers all handlers', async () => {
       {method: 'media.url', artifact_id: UUID});
     assert.equal(media.ok, true);
     assert.match(media.value.url, /^foley:\/\/media\/asset\/[a-f0-9]{64}$/);
+    const served = await protocolHandlers.get('foley')(new Request(media.value.url));
+    assert.equal(served.status, 200);
+    assert.equal(served.headers.get('Access-Control-Allow-Origin'), 'app://studio');
+    assert.equal(await served.text(), payload.toString());
   } finally {
     await rm(projectRoot, {recursive: true, force: true});
   }

@@ -235,3 +235,11 @@
   background: var(--bg-panel-2);
   flex-shrink: 0;
 }
+
+fieldset.lp-row,
+fieldset.lp-grid {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+}

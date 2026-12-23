@@ -1,22 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEscapeClose } from '../state/useEscapeClose';
-import { readStudio, type ImportedItem } from '../state/studio-api';
+import { useStudio } from '../state/StudioProvider';
+import { newMutationToken } from '../state/StudioStore';
+import type { ImportedItem } from '../state/studio-api';
+import { formatTime } from '../state/timing';
 import { Icon } from '../components/Icon';
+import {
+  batchFollower,
+  failureCount,
+  foundNothing,
+  isTerminal,
+  loadProfile,
+  profileOptions,
+  saveProfile,
+  shownState,
+  useBatchFollow,
+  variantCount,
+  type BatchState,
+  type BatchStatusItem,
+  type BatchStatusResult,
+  type Profile,
+} from './batchFollow';
+import { InlineError } from '../components/InlineError';
+import { describeError } from '../state/errors';
+import { codeProps, rawCode, rawError } from './panelBridge';
+import { hasKey, t } from '../i18n/index.ts';
 import './batch.css';
-
-type Profile = 'general' | 'event' | 'impulse' | 'texture';
-
-type BatchState =
-  | 'draft'
-  | 'queued'
-  | 'running'
-  | 'paused'
-  | 'pausing'
-  | 'cancelling'
-  | 'completed'
-  | 'completed_with_issues'
-  | 'cancelled'
-  | 'interrupted';
 
 interface BatchSummary {
   batch_id: string;
@@ -26,89 +35,45 @@ interface BatchSummary {
   failed: number;
 }
 
-interface BatchStatusItem {
-  assignment_id: string;
-  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'interrupted';
-  error_code: string | null;
-  candidate_ids: string[];
-  candidate_count: number;
-}
-
-interface BatchStatusResult {
-  batch_id: string;
-  state: BatchState;
-  total: number;
-  succeeded: number;
-  failed: number;
-  items: BatchStatusItem[];
-}
-
 interface BatchListResult {
   batches: BatchSummary[];
   total: number;
-}
-
-interface BatchIdState {
-  batch_id: string;
-  state: BatchState;
-}
-
-interface TracksListResult {
-  items?: ImportedItem[];
 }
 
 export interface BatchPanelProps {
   onChange?: () => void | Promise<void>;
 }
 
-const PROFILE_OPTIONS: ReadonlyArray<{ value: Profile; label: string }> = [
-  { value: 'general', label: 'Allgemein' },
-  { value: 'event', label: 'Ereignis' },
-  { value: 'impulse', label: 'Impuls' },
-  { value: 'texture', label: 'Textur' },
-];
-
 const PAGE_SIZE = 8;
 const MAX_CREATE = 500;
 const TRACKS_PAGE_LIMIT = 200;
 const BATCH_PAGE_LIMIT = 50;
 
-const TERMINAL_STATES: ReadonlySet<BatchState> = new Set([
-  'completed',
-  'completed_with_issues',
-  'cancelled',
-  'interrupted',
-]);
-
-function isTerminal(state: BatchState): boolean {
-  return TERMINAL_STATES.has(state);
+function finishedText(status: BatchStatusResult): string {
+  const key =
+    status.state === 'cancelled'
+      ? 'batch.finishedCancelled'
+      : status.state === 'interrupted'
+        ? 'batch.finishedInterrupted'
+        : 'batch.finishedCompleted';
+  const empty = status.items.filter(foundNothing).length;
+  const failed = failureCount(status);
+  return [
+    t(key, {
+      clips: t('batch.clips', { count: variantCount(status) }),
+      sources: t('batch.sources', { count: status.succeeded }),
+    }),
+    empty ? t('batch.withoutSounds', { count: empty }) : null,
+    failed ? t('batch.failedCount', { count: failed }) : null,
+    status.items.some((it) => it.error_code === 'EVENTS_TRUNCATED') ? t('batch.truncated') : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
 
 function stateLabel(state: BatchState): string {
-  switch (state) {
-    case 'draft':
-      return 'Entwurf';
-    case 'queued':
-      return 'In Warteschlange';
-    case 'running':
-      return 'Läuft';
-    case 'paused':
-      return 'Pausiert';
-    case 'pausing':
-      return 'Wird pausiert';
-    case 'cancelling':
-      return 'Wird abgebrochen';
-    case 'completed':
-      return 'Abgeschlossen';
-    case 'completed_with_issues':
-      return 'Abgeschlossen mit Problemen';
-    case 'cancelled':
-      return 'Abgebrochen';
-    case 'interrupted':
-      return 'Unterbrochen';
-    default:
-      return 'Unbekannt';
-  }
+  const key = `batch.state.${state}`;
+  return hasKey(key) ? t(key) : t('batch.stateUnknown');
 }
 
 function stateTone(state: BatchState): 'ok' | 'warn' | 'bad' | 'muted' {
@@ -133,38 +98,13 @@ function stateTone(state: BatchState): 'ok' | 'warn' | 'bad' | 'muted' {
 }
 
 function itemStateLabel(state: BatchStatusItem['state']): string {
-  switch (state) {
-    case 'queued':
-      return 'Wartet';
-    case 'running':
-      return 'Läuft';
-    case 'succeeded':
-      return 'Erfolgreich';
-    case 'failed':
-      return 'Fehlgeschlagen';
-    case 'cancelled':
-      return 'Abgebrochen';
-    case 'interrupted':
-      return 'Unterbrochen';
-    default:
-      return '—';
-  }
-}
-
-function errorText(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  if (typeof err === 'string') return err;
-  return 'Unbekannter Fehler';
-}
-
-async function newMutationToken(): Promise<string> {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const key = `batch.itemState.${state}`;
+  return hasKey(key) ? t(key) : '—';
 }
 
 export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
-  const studio = useMemo(() => readStudio(), []);
+  const { studio, notify } = useStudio();
+  const follow = useBatchFollow();
   const [open, setOpen] = useState(false);
 
   const [tracks, setTracks] = useState<ImportedItem[]>([]);
@@ -172,29 +112,33 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
   const [tracksError, setTracksError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
-  const [profile, setProfile] = useState<Profile>('general');
+  const [profile, setProfile] = useState<Profile>(loadProfile);
 
   const [performing, setPerforming] = useState(false);
+  const performingRef = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
-  const [status, setStatus] = useState<BatchStatusResult | null>(null);
+  /** Ein beendeter Stapel aus dem Verlauf; sonst gilt der verfolgte. */
+  const [viewed, setViewed] = useState<BatchStatusResult | null>(null);
   const [batches, setBatches] = useState<BatchSummary[]>([]);
   const [batchOffset, setBatchOffset] = useState(0);
   const [batchTotal, setBatchTotal] = useState(0);
+  /** Echte Fehler je Stapel des Verlaufs. */
+  const [realFailures, setRealFailures] = useState<Record<string, number>>({});
   const [batchesError, setBatchesError] = useState<string | null>(null);
-
-  const statusTimer = useRef<number | null>(null);
-  const pollGenerationRef = useRef<number>(0);
-  const mountedRef = useRef(true);
-  const summarizedRef = useRef<Set<string>>(new Set());
   const [summary, setSummary] = useState<BatchStatusResult | null>(null);
-  const activeBatchIdRef = useRef<string | null>(activeBatchId);
-  const statusRef = useRef<BatchStatusResult | null>(status);
-  activeBatchIdRef.current = activeBatchId;
-  statusRef.current = status;
+
+  const mountedRef = useRef(true);
+  const tracksSeq = useRef(0);
+  const listSeq = useRef(0);
+  const viewSeq = useRef(0);
+  const openRef = useRef(open);
+  openRef.current = open;
+
+  const status = viewed ?? follow.status;
+  const activeBatchId = status?.batch_id ?? null;
   const tracksById = useMemo(() => {
     const map = new Map<string, ImportedItem>();
-    for (const t of tracks) map.set(t.assignment_id, t);
+    for (const track of tracks) map.set(track.assignment_id, track);
     return map;
   }, [tracks]);
 
@@ -202,28 +146,14 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      summarizedRef.current.clear();
-      if (statusTimer.current != null) {
-        window.clearTimeout(statusTimer.current);
-        statusTimer.current = null;
-      }
     };
   }, []);
 
-  const notifyChange = useCallback(async () => {
-    if (!onChange) return;
-    try {
-      await onChange();
-    } catch {
-      /* der Aufrufer meldet eigene Fehler */
-    }
-  }, [onChange]);
-
   const loadTracks = useCallback(async () => {
-    if (!studio) {
-      setTracksError('Desktop-Brücke nicht verfügbar.');
-      return;
-    }
+    if (!studio) return;
+    tracksSeq.current += 1;
+    const seq = tracksSeq.current;
+    const current = () => mountedRef.current && seq === tracksSeq.current;
     setTracksLoading(true);
     setTracksError(null);
     try {
@@ -235,7 +165,7 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
         const res = (await studio.call('tracks.list', {
           limit: TRACKS_PAGE_LIMIT,
           offset,
-        })) as TracksListResult;
+        })) as { items?: ImportedItem[] };
         const batch = Array.isArray(res?.items) ? res.items : [];
         for (const item of batch) {
           if (!seen.has(item.assignment_id)) {
@@ -250,156 +180,98 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
         if (batch.length < TRACKS_PAGE_LIMIT) break;
         if (total != null && collected.length >= total) break;
       }
-      if (!mountedRef.current) return;
+      if (!current()) return;
       setTracks(collected);
       const allowed = new Set(collected.map((i) => i.assignment_id));
       setSelected((prev) => prev.filter((id) => allowed.has(id)));
       const maxPage = Math.max(0, Math.ceil(collected.length / PAGE_SIZE) - 1);
       setPage((prev) => Math.min(prev, maxPage));
     } catch (err) {
-      if (!mountedRef.current) return;
-      setTracksError(errorText(err));
+      if (current()) setTracksError(rawError(err));
     } finally {
-      if (mountedRef.current) setTracksLoading(false);
+      if (current()) setTracksLoading(false);
     }
   }, [studio]);
 
   const loadBatchList = useCallback(async (nextOffset: number) => {
     if (!studio) return;
+    listSeq.current += 1;
+    const seq = listSeq.current;
+    const current = () => mountedRef.current && seq === listSeq.current;
     try {
       const res = (await studio.call('batch.list', {
         limit: BATCH_PAGE_LIMIT,
         offset: nextOffset,
       })) as BatchListResult;
       const list = Array.isArray(res?.batches) ? res.batches : [];
-      if (!mountedRef.current) return;
+      if (!current()) return;
       setBatches(list);
       setBatchOffset(nextOffset);
       setBatchTotal(typeof res?.total === 'number' ? res.total : list.length);
       setBatchesError(null);
+      // Die Liste zählt „nichts gefunden“ als fehlgeschlagen; was es war, steht im Stapel.
+      for (const b of list) {
+        if (b.failed === 0) continue;
+        const full = (await studio.call('batch.status', { batch_id: b.batch_id })) as BatchStatusResult;
+        if (!current()) return;
+        setRealFailures((prev) => ({ ...prev, [b.batch_id]: failureCount(full) }));
+      }
     } catch (err) {
-      if (!mountedRef.current) return;
-      setBatchesError(errorText(err));
+      if (current()) setBatchesError(rawError(err));
     }
   }, [studio]);
 
-  const cancelPoll = useCallback(() => {
-    pollGenerationRef.current += 1;
-    if (statusTimer.current != null) {
-      window.clearTimeout(statusTimer.current);
-      statusTimer.current = null;
-    }
-  }, []);
-
-  const pollStatus = useCallback(
-    async (batchId: string) => {
-      if (!studio) return;
-      const generation = pollGenerationRef.current;
-      try {
-        const res = (await studio.call('batch.status', { batch_id: batchId })) as BatchStatusResult;
-        if (!mountedRef.current) return;
-        if (generation !== pollGenerationRef.current) return;
-        if (res.batch_id !== batchId) return;
-        setStatus(res);
-        if (isTerminal(res.state)) {
-          cancelPoll();
-          if (res.state === 'completed' || res.state === 'completed_with_issues') {
-            if (!summarizedRef.current.has(res.batch_id)) {
-              summarizedRef.current.add(res.batch_id);
-              setSummary(res);
-            }
-          }
-          setBatches((prev) => {
-            const exists = prev.some((b) => b.batch_id === res.batch_id);
-            const next: BatchSummary = {
-              batch_id: res.batch_id,
-              state: res.state,
-              total: res.total,
-              succeeded: res.succeeded,
-              failed: res.failed,
-            };
-            return exists ? prev.map((b) => (b.batch_id === res.batch_id ? next : b)) : [next, ...prev];
-          });
-          await loadBatchList(0);
-          await notifyChange();
-          return;
-        }
-        if (statusTimer.current != null) window.clearTimeout(statusTimer.current);
-        statusTimer.current = window.setTimeout(() => {
-          void pollStatus(batchId);
-        }, 1200);
-      } catch (err) {
-        if (!mountedRef.current) return;
-        if (generation !== pollGenerationRef.current) return;
-        setActionError(errorText(err));
-        cancelPoll();
-      }
-    },
-    [studio, cancelPoll, loadBatchList, notifyChange],
-  );
-
-  const startPolling = useCallback(
-    (batchId: string) => {
-      cancelPoll();
-      pollGenerationRef.current += 1;
-      summarizedRef.current.delete(batchId);
-      setSummary(null);
-      void pollStatus(batchId);
-    },
-    [cancelPoll, pollStatus],
-  );
+  // Die Verfolgung hängt am Projekt, nicht am Dialog: Varianten und die
+  // Abschlussmeldung kommen auch bei geschlossenem Dialog.
+  const hooksRef = useRef({ onChange, notify, loadBatchList });
+  hooksRef.current = { onChange, notify, loadBatchList };
+  useEffect(() => {
+    if (!studio) return undefined;
+    return batchFollower.attach(studio, {
+      onVariants: async () => {
+        await hooksRef.current.onChange?.();
+      },
+      onFinished: (done) => {
+        const clean = shownState(done) === 'completed';
+        hooksRef.current.notify(finishedText(done), clean ? 'info' : 'error');
+        if (clean || done.state === 'completed_with_issues') setSummary(done);
+        if (openRef.current) void hooksRef.current.loadBatchList(0);
+      },
+      onLost: (err) =>
+        hooksRef.current.notify(t('batch.statusLost', { error: describeError(err) }), 'error', rawCode(err)),
+    });
+  }, [studio]);
 
   const selectBatch = useCallback(
     async (batchId: string) => {
       if (!studio) return;
-      setActiveBatchId(batchId);
+      viewSeq.current += 1;
+      const seq = viewSeq.current;
       setActionError(null);
       try {
         const res = (await studio.call('batch.status', { batch_id: batchId })) as BatchStatusResult;
-        if (!mountedRef.current) return;
-        setStatus(res);
-        if (isTerminal(res.state)) {
-          cancelPoll();
-          if (res.state === 'completed' || res.state === 'completed_with_issues') {
-            // Abschlussmeldung bleibt ueber das Dashboard abrufbar, auch wenn
-            // der Stapel fertig wurde, waehrend der Dialog geschlossen war.
-            summarizedRef.current.add(res.batch_id);
-            setSummary(res);
-          } else {
-            setSummary(null);
-          }
+        if (!mountedRef.current || seq !== viewSeq.current) return;
+        if (isTerminal(res.state) || res.state === 'draft') {
+          setViewed(res);
+          setSummary(res.state === 'completed' || res.state === 'completed_with_issues' ? res : null);
         } else {
-          startPolling(batchId);
+          setViewed(null);
+          setSummary(null);
+          batchFollower.follow(batchId);
         }
       } catch (err) {
-        if (!mountedRef.current) return;
-        setStatus(null);
-        setActionError(errorText(err));
+        if (mountedRef.current && seq === viewSeq.current) setActionError(rawError(err));
       }
     },
-    [studio, cancelPoll, startPolling],
+    [studio],
   );
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) return;
+    setProfile(loadProfile());
     void loadTracks();
     void loadBatchList(0);
-    // Beim Schliessen wird das Polling beendet. Beim Wiederoeffnen muss ein
-    // noch nicht terminaler aktiver Stapel wieder verbunden werden, sonst
-    // bleibt die Anzeige auf dem Stand vor dem Schliessen stehen.
-    const active = activeBatchIdRef.current;
-    const current = statusRef.current;
-    if (active && (!current || !isTerminal(current.state))) {
-      void selectBatch(active);
-    }
-    return undefined;
-  }, [open, loadTracks, loadBatchList, selectBatch]);
-
-  useEffect(() => {
-    return () => {
-      cancelPoll();
-    };
-  }, [cancelPoll]);
+  }, [open, loadTracks, loadBatchList]);
 
   const toggleSelect = useCallback((id: string) => {
     setSelected((prev) => {
@@ -425,100 +297,81 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
     [],
   );
 
-  const runCreate = useCallback(async () => {
-    if (!studio || selected.length === 0 || performing) return;
+  /** Eine Aktion zur Zeit; ein zweiter Klick vor dem Neuzeichnen zählt nicht. */
+  const perform = useCallback(async (action: () => Promise<void>) => {
+    if (performingRef.current) return;
+    performingRef.current = true;
     setPerforming(true);
     setActionError(null);
     try {
-      const token = await newMutationToken();
-      const created = (await studio.call('batch.create', {
-        assignment_ids: selected.slice(0, MAX_CREATE),
-        profile,
-        mutation_token: token,
-      })) as BatchIdState;
-      const startToken = await newMutationToken();
-      const started = (await studio.call('batch.start', {
-        batch_id: created.batch_id,
-        mutation_token: startToken,
-      })) as BatchIdState;
-      if (!mountedRef.current) return;
-      setActiveBatchId(started.batch_id);
-      setSelected([]);
-      await loadBatchList(0);
-      await notifyChange();
-      await selectBatch(started.batch_id);
+      await action();
     } catch (err) {
-      if (!mountedRef.current) return;
-      setActionError(errorText(err));
+      if (mountedRef.current) setActionError(rawError(err));
     } finally {
+      performingRef.current = false;
       if (mountedRef.current) setPerforming(false);
     }
-  }, [studio, selected, performing, profile, loadBatchList, notifyChange, selectBatch]);
+  }, []);
+
+  const showFollowed = useCallback(() => {
+    viewSeq.current += 1;
+    setViewed(null);
+    setSummary(null);
+  }, []);
+
+  const runCreate = useCallback(() => {
+    if (!studio || selected.length === 0) return;
+    void perform(async () => {
+      try {
+        await batchFollower.start(studio, selected.slice(0, MAX_CREATE), profile);
+        if (!mountedRef.current) return;
+        showFollowed();
+        setSelected([]);
+      } finally {
+        if (mountedRef.current) await loadBatchList(0);
+      }
+    });
+  }, [studio, selected, profile, perform, showFollowed, loadBatchList]);
 
   const runControl = useCallback(
-    async (kind: 'pause' | 'resume' | 'cancel' | 'retry') => {
-      if (!studio || !activeBatchId || performing) return;
-      setPerforming(true);
-      setActionError(null);
-      try {
-        const token = await newMutationToken();
-        const method =
-          kind === 'pause'
-            ? 'batch.pause'
-            : kind === 'resume'
-              ? 'batch.resume'
-              : kind === 'cancel'
-                ? 'batch.cancel'
-                : 'batch.retry';
-        const res = (await studio.call(method, {
-          batch_id: activeBatchId,
-          mutation_token: token,
-        })) as BatchIdState;
-        if (!mountedRef.current) return;
-        setStatus((prev) => (prev ? { ...prev, state: res.state } : prev));
-        await loadBatchList(batchOffset);
-        await notifyChange();
-        if (kind === 'retry' || !isTerminal(res.state)) {
-          startPolling(activeBatchId);
+    (method: 'batch.start' | 'batch.pause' | 'batch.resume' | 'batch.cancel' | 'batch.retry') => {
+      if (!studio || !activeBatchId) return;
+      void perform(async () => {
+        if (method === 'batch.start') await batchFollower.launch(studio, activeBatchId);
+        else {
+          await studio.call(method, { batch_id: activeBatchId, mutation_token: newMutationToken() });
+          if (mountedRef.current) batchFollower.follow(activeBatchId);
         }
-      } catch (err) {
         if (!mountedRef.current) return;
-        setActionError(errorText(err));
-      } finally {
-        if (mountedRef.current) setPerforming(false);
-      }
+        showFollowed();
+        await loadBatchList(batchOffset);
+      });
     },
-    [studio, activeBatchId, performing, loadBatchList, notifyChange, startPolling, batchOffset],
+    [studio, activeBatchId, perform, showFollowed, loadBatchList, batchOffset],
   );
 
-  const close = useCallback(() => {
-    cancelPoll();
-    setOpen(false);
-  }, [cancelPoll]);
-
+  const close = useCallback(() => setOpen(false), []);
   useEscapeClose(open, close);
 
   const pageCount = Math.max(1, Math.ceil(tracks.length / PAGE_SIZE));
   const pageSafe = Math.min(page, pageCount - 1);
   const pageItems = tracks.slice(pageSafe * PAGE_SIZE, pageSafe * PAGE_SIZE + PAGE_SIZE);
-  const pageIds = pageItems.map((t) => t.assignment_id);
+  const pageIds = pageItems.map((item) => item.assignment_id);
   const pageAllSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
   const selectedOverLimit = selected.length >= MAX_CREATE;
 
   const failedItems = useMemo(
-    () => (status ? status.items.filter((it) => it.state === 'failed') : []),
+    () => (status ? status.items.filter((it) => it.state === 'failed' && !foundNothing(it)) : []),
     [status],
   );
 
   const summaryCounts = useMemo(() => {
     if (!summary) return null;
-    let candidates = 0;
-    let noEvents = 0;
-    for (const it of summary.items) {
-      candidates += it.candidate_count;
-      if (it.state === 'failed' && it.error_code === 'NO_EVENTS') noEvents += 1;
-    }
-    return { candidates, noEvents };
+    return {
+      candidates: variantCount(summary),
+      noEvents: summary.items.filter(foundNothing).length,
+      failed: failureCount(summary),
+    };
   }, [summary]);
 
   const canPause = status != null && (status.state === 'running' || status.state === 'queued');
@@ -537,10 +390,13 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
       status.state === 'completed_with_issues' ||
       status.state === 'paused');
 
+  const failures = status ? failureCount(status) : 0;
+  const running = follow.status && !isTerminal(follow.status.state) ? follow.status : null;
+
   const renderSourceLabel = (it: BatchStatusItem): string => {
     const found = tracksById.get(it.assignment_id);
     if (found) return found.basename;
-    return it.assignment_id.slice(0, 8);
+    return t('batch.removedSource');
   };
 
   return (
@@ -554,7 +410,12 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
         data-testid="batch-trigger"
       >
         <Icon name="render" size={14} />
-        Stapel
+        {t('batch.button')}
+        {running ? (
+          <span className="badge" data-testid="batch-progress" title={t('batch.progressTitle')}>
+            {running.succeeded + running.failed}/{running.total}
+          </span>
+        ) : null}
       </button>
 
       {open ? (
@@ -574,47 +435,44 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
           >
             <header className="bt-head">
               <h2 id="bt-title">
-                <Icon name="render" size={16} /> Stapelverarbeitung
+                <Icon name="render" size={16} /> {t('batch.title')}
               </h2>
-              <button type="button" className="btn btn--icon" onClick={close} aria-label="Stapel schließen">
+              <button type="button" className="btn btn--icon" onClick={close} aria-label={t('batch.closeDialog')}>
                 <Icon name="close" size={14} />
               </button>
             </header>
 
             <div className="bt-body">
               {summary && summaryCounts ? (
-                <div className="bt-summary" role="status" aria-live="polite" aria-label="Stapel abgeschlossen">
+                <div className="bt-summary" role="status" aria-live="polite" aria-label={t('batch.summaryRegion')}>
                   <div className="bt-status__head">
-                    <span className={`bt-state bt-state--${stateTone(summary.state)}`}>
-                      {stateLabel(summary.state)}
-                    </span>
-                    <span className="bt-status__id" title={summary.batch_id}>
-                      #{summary.batch_id.slice(0, 8)}
+                    <span className={`bt-state bt-state--${stateTone(shownState(summary))}`} title={summary.batch_id}>
+                      {stateLabel(shownState(summary))}
                     </span>
                     <button
                       type="button"
                       className="btn btn--icon"
                       onClick={() => setSummary(null)}
-                      aria-label="Abschlussmeldung schließen"
+                      aria-label={t('batch.closeSummary')}
                     >
                       <Icon name="close" size={12} />
                     </button>
                   </div>
                   <div className="bt-metrics">
                     <span>
-                      Gesamt <strong>{summary.total}</strong>
+                      {t('batch.total')} <strong>{summary.total}</strong>
                     </span>
                     <span className="bt-metric--ok">
-                      Erfolgreich <strong>{summary.succeeded}</strong>
+                      {t('batch.succeeded')} <strong>{summary.succeeded}</strong>
                     </span>
                     <span className="bt-metric--bad">
-                      Fehlgeschlagen <strong>{summary.failed}</strong>
+                      {t('batch.failed')} <strong>{summaryCounts.failed}</strong>
                     </span>
                     <span>
-                      Ohne Ereignisse (NO_EVENTS) <strong>{summaryCounts.noEvents}</strong>
+                      {t('batch.noSeparateSounds')} <strong>{summaryCounts.noEvents}</strong>
                     </span>
                     <span>
-                      Kandidaten <strong>{summaryCounts.candidates}</strong>
+                      {t('batch.clipsLabel')} <strong>{summaryCounts.candidates}</strong>
                     </span>
                   </div>
                 </div>
@@ -622,40 +480,49 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
               {!studio ? (
                 <div className="inline-error" role="alert">
                   <Icon name="alert" size={14} />
-                  <span>Desktop-Brücke nicht verfügbar.</span>
+                  <span>{t('batch.noBridge')}</span>
                 </div>
               ) : null}
 
               <section className="bt-section" aria-labelledby="bt-create-title">
                 <h3 id="bt-create-title" className="bt-section-title">
-                  Neuen Stapel anlegen
+                  {t('batch.newBatch')}
                 </h3>
 
                 <div className="bt-profile">
-                  <span className="field__label">Profil</span>
-                  <div className="bt-seg" role="radiogroup" aria-label="Stapelprofil">
-                    {PROFILE_OPTIONS.map((opt) => (
+                  <span className="field__label">{t('batch.profileLabel')}</span>
+                  <div className="bt-seg" role="radiogroup" aria-label={t('batch.profileGroup')}>
+                    {profileOptions().map((opt) => (
                       <button
                         key={opt.value}
                         type="button"
                         role="radio"
                         aria-checked={profile === opt.value}
                         className={`bt-seg__btn ${profile === opt.value ? 'is-active' : ''}`}
-                        onClick={() => setProfile(opt.value)}
+                        onClick={() => {
+                          setProfile(opt.value);
+                          saveProfile(opt.value);
+                        }}
                         disabled={performing}
+                        title={opt.hint}
                       >
                         {opt.label}
                       </button>
                     ))}
                   </div>
+                  <p className="bt-profile__hint" data-testid="batch-profile-hint">
+                    {profileOptions().find((o) => o.value === profile)?.hint}
+                  </p>
                 </div>
 
                 <div className="bt-tracks">
                   <div className="bt-tracks__head">
                     <span>
-                      Quellen {tracks.length > 0 ? `(${tracks.length})` : ''} ·{' '}
-                      <strong>{selected.length}</strong> ausgewählt
-                      {selectedOverLimit ? ` · max. ${MAX_CREATE}` : ''}
+                      {tracks.length > 0
+                        ? t('batch.sourcesHeadingCount', { total: tracks.length })
+                        : t('batch.sourcesHeading')}{' '}
+                      · <strong>{selected.length}</strong> {t('batch.selected')}
+                      {selectedOverLimit ? ` · ${t('batch.max', { max: MAX_CREATE })}` : ''}
                     </span>
                     <div className="bt-tracks__nav">
                       <button
@@ -665,7 +532,7 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                         disabled={tracksLoading}
                       >
                         <Icon name="refresh" size={12} />
-                        Neu laden
+                        {t('batch.reload')}
                       </button>
                       <button
                         type="button"
@@ -673,9 +540,9 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                         onClick={() => {
                           setSelected((prev) => {
                             const next = [...prev];
-                            for (const t of tracks) {
+                            for (const track of tracks) {
                               if (next.length >= MAX_CREATE) break;
-                              if (!next.includes(t.assignment_id)) next.push(t.assignment_id);
+                              if (!next.includes(track.assignment_id)) next.push(track.assignment_id);
                             }
                             return next;
                           });
@@ -683,11 +550,11 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                         disabled={tracks.length === 0 || tracks.length > MAX_CREATE || performing}
                         title={
                           tracks.length > MAX_CREATE
-                            ? `Nur ${MAX_CREATE} Quellen pro Stapel möglich — bitte Auswahl manuell eingrenzen.`
-                            : 'Alle Quellen auswählen'
+                            ? t('batch.selectAllLimit', { max: MAX_CREATE })
+                            : t('batch.selectAllTitle')
                         }
                       >
-                        Alle auswählen
+                        {t('batch.selectAll')}
                       </button>
                       <button
                         type="button"
@@ -695,7 +562,7 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                         onClick={() => setSelected([])}
                         disabled={selected.length === 0 || performing}
                       >
-                        Auswahl leeren
+                        {t('batch.clearSelection')}
                       </button>
                     </div>
                   </div>
@@ -703,34 +570,30 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                   {tracksLoading ? (
                     <div className="bt-busy" role="status" aria-live="polite">
                       <span className="busybar__dot" />
-                      <span>Quellen laden …</span>
+                      <span>{t('batch.loadingSources')}</span>
                     </div>
                   ) : tracksError ? (
-                    <div className="inline-error" role="alert">
-                      <Icon name="alert" size={14} />
-                      <span>{tracksError}</span>
-                    </div>
+                    <InlineError error={tracksError} />
                   ) : tracks.length === 0 ? (
-                    <div className="bt-empty">Noch keine Quellen importiert.</div>
+                    <div className="bt-empty">{t('batch.noSources')}</div>
                   ) : (
                     <>
-                      <div className="bt-list" role="group" aria-label="Quellen für Stapel">
+                      <div className="bt-list" role="group" aria-label={t('batch.sourceList')}>
                         <div className="bt-row bt-row--head">
                           <span className="bt-row__check">
                             <input
                               type="checkbox"
                               checked={pageAllSelected}
                               onChange={(e) => toggleAllPage(pageIds, e.target.checked)}
-                              aria-label="Alle Quellen dieser Seite auswählen"
+                              aria-label={t('batch.selectPage')}
                               disabled={performing}
                             />
                           </span>
-                          <span className="bt-row__name">Quelle</span>
-                          <span className="bt-row__meta">Details</span>
+                          <span className="bt-row__name">{t('batch.columnSource')}</span>
+                          <span className="bt-row__meta">{t('batch.columnDetails')}</span>
                         </div>
                         {pageItems.map((item) => {
                           const checked = selected.includes(item.assignment_id);
-                          const secs = item.rate > 0 ? (item.frames / item.rate).toFixed(2) : '—';
                           return (
                             <label
                               key={item.assignment_id}
@@ -742,14 +605,14 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                                   checked={checked}
                                   onChange={() => toggleSelect(item.assignment_id)}
                                   disabled={performing || (!checked && selectedOverLimit)}
-                                  aria-label={`Quelle ${item.basename} auswählen`}
+                                  aria-label={t('batch.selectSource', { name: item.basename })}
                                 />
                               </span>
                               <span className="bt-row__name" title={item.basename}>
                                 {item.basename}
                               </span>
                               <span className="bt-row__meta">
-                                {item.channels}ch · {secs}s
+                                {item.channels === 1 ? t('batch.mono') : t('batch.stereo')} · {formatTime(item.frames, item.rate)}
                               </span>
                             </label>
                           );
@@ -761,21 +624,21 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                           className="btn btn--sm btn--ghost"
                           onClick={() => setPage(Math.max(0, pageSafe - 1))}
                           disabled={pageSafe <= 0}
-                          aria-label="Vorherige Seite"
+                          aria-label={t('batch.previousPage')}
                         >
-                          Zurück
+                          {t('batch.back')}
                         </button>
                         <span className="bt-pager__label">
-                          Seite {pageSafe + 1} von {pageCount}
+                          {t('batch.pageOf', { page: pageSafe + 1, pages: pageCount })}
                         </span>
                         <button
                           type="button"
                           className="btn btn--sm btn--ghost"
                           onClick={() => setPage(Math.min(pageCount - 1, pageSafe + 1))}
                           disabled={pageSafe >= pageCount - 1}
-                          aria-label="Nächste Seite"
+                          aria-label={t('batch.nextPage')}
                         >
-                          Weiter
+                          {t('batch.next')}
                         </button>
                       </div>
                     </>
@@ -786,91 +649,104 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                   <button
                     type="button"
                     className="btn btn--accent"
-                    onClick={() => void runCreate()}
+                    onClick={runCreate}
                     disabled={selected.length === 0 || performing || !studio}
                     data-testid="batch-start"
                   >
                     <Icon name="play" size={14} />
-                    {performing ? 'Starte …' : `Stapel starten (${selected.length})`}
+                    {performing ? t('batch.starting') : t('batch.startBatch', { number: selected.length })}
                   </button>
                   <span className="bt-hint">
-                    Läuft ohne Unterbrechung; Ergebnis erscheint im Dashboard.
+                    {t('batch.backgroundHint')}
                   </span>
                 </div>
               </section>
 
               <section className="bt-section" aria-labelledby="bt-active-title">
                 <h3 id="bt-active-title" className="bt-section-title">
-                  Aktiver Stapel
+                  {t('batch.activeBatch')}
                 </h3>
                 {status ? (
                   <div className="bt-status">
                     <div className="bt-status__head">
-                      <span className={`bt-state bt-state--${stateTone(status.state)}`}>
-                        {stateLabel(status.state)}
+                      <span className={`bt-state bt-state--${stateTone(shownState(status))}`} title={status.batch_id}>
+                        {stateLabel(shownState(status))}
                       </span>
-                      <span className="bt-status__id" title={status.batch_id}>
-                        #{status.batch_id.slice(0, 8)}
-                      </span>
+                      {!viewed && follow.error ? (
+                        <span className="bt-hint" {...codeProps(follow.error)}>
+                          {describeError(follow.error)}
+                        </span>
+                      ) : null}
                     </div>
-                    <div className="bt-progress" role="progressbar" aria-valuemin={0} aria-valuemax={status.total} aria-valuenow={status.succeeded + status.failed} aria-label="Fortschritt Stapel">
+                    <div className="bt-progress" role="progressbar" aria-valuemin={0} aria-valuemax={status.total} aria-valuenow={status.succeeded + status.failed} aria-label={t('batch.progress')}>
                       <span
                         className="bt-progress__ok"
                         style={{ width: `${status.total > 0 ? (status.succeeded / status.total) * 100 : 0}%` }}
                       />
                       <span
                         className="bt-progress__bad"
-                        style={{ width: `${status.total > 0 ? (status.failed / status.total) * 100 : 0}%` }}
+                        style={{ width: `${status.total > 0 ? (failures / status.total) * 100 : 0}%` }}
                       />
                     </div>
                     <div className="bt-metrics">
                       <span>
-                        Gesamt <strong>{status.total}</strong>
+                        {t('batch.total')} <strong>{status.total}</strong>
                       </span>
                       <span className="bt-metric--ok">
-                        Erfolgreich <strong>{status.succeeded}</strong>
+                        {t('batch.succeeded')} <strong>{status.succeeded}</strong>
                       </span>
                       <span className="bt-metric--bad">
-                        Fehlgeschlagen <strong>{status.failed}</strong>
+                        {t('batch.failed')} <strong>{failures}</strong>
                       </span>
                     </div>
 
-                    <div className="bt-controls" role="toolbar" aria-label="Stapelsteuerung">
+                    <div className="bt-controls" role="toolbar" aria-label={t('batch.controls')}>
+                      {status.state === 'draft' ? (
+                        <button
+                          type="button"
+                          className="btn btn--sm btn--accent"
+                          onClick={() => runControl('batch.start')}
+                          disabled={performing}
+                        >
+                          <Icon name="play" size={12} />
+                          {t('batch.start')}
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className="btn btn--sm"
-                        onClick={() => void runControl('pause')}
+                        onClick={() => runControl('batch.pause')}
                         disabled={!canPause || performing}
                       >
                         <Icon name="pause" size={12} />
-                        Pausieren
+                        {t('batch.pause')}
                       </button>
                       <button
                         type="button"
                         className="btn btn--sm"
-                        onClick={() => void runControl('resume')}
+                        onClick={() => runControl('batch.resume')}
                         disabled={!canResume || performing}
                       >
                         <Icon name="play" size={12} />
-                        Fortsetzen
+                        {t('batch.resume')}
                       </button>
                       <button
                         type="button"
                         className="btn btn--sm"
-                        onClick={() => void runControl('cancel')}
+                        onClick={() => runControl('batch.cancel')}
                         disabled={!canCancel || performing}
                       >
                         <Icon name="x" size={12} />
-                        Abbrechen
+                        {t('batch.cancel')}
                       </button>
                       <button
                         type="button"
                         className="btn btn--sm"
-                        onClick={() => void runControl('retry')}
+                        onClick={() => runControl('batch.retry')}
                         disabled={!canRetry || performing}
                       >
                         <Icon name="refresh" size={12} />
-                        Wiederholen
+                        {t('batch.retry')}
                       </button>
                     </div>
 
@@ -879,17 +755,21 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                         {status.items.map((it) => (
                           <li
                             key={it.assignment_id}
-                            className={`bt-item bt-item--${it.state}`}
+                            className={`bt-item bt-item--${foundNothing(it) ? 'empty' : it.state}`}
                           >
-                            <span className={`bt-dot bt-dot--${it.state}`} aria-hidden="true" />
+                            <span className={`bt-dot bt-dot--${foundNothing(it) ? 'cancelled' : it.state}`} aria-hidden="true" />
                             <span className="bt-item__name" title={it.assignment_id}>
                               {renderSourceLabel(it)}
                             </span>
-                            <span className="bt-item__state">{itemStateLabel(it.state)}</span>
-                            <span className="bt-item__cand">{it.candidate_count} Kandidaten</span>
+                            <span className="bt-item__state">{foundNothing(it) ? t('batch.itemDone') : itemStateLabel(it.state)}</span>
+                            <span className="bt-item__cand">{t('batch.clips', { count: it.candidate_count })}</span>
                             {it.error_code ? (
-                              <span className="bt-item__err" title={it.error_code}>
-                                {it.error_code}
+                              <span
+                                className="bt-item__err"
+                                {...codeProps(it.error_code)}
+                                title={describeError(it.error_code)}
+                              >
+                                {describeError(it.error_code)}
                               </span>
                             ) : null}
                           </li>
@@ -899,11 +779,11 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
 
                     {failedItems.length > 0 ? (
                       <div className="bt-errors" role="alert">
-                        <strong>{failedItems.length} Fehler im Stapel</strong>
+                        <strong>{t('batch.errorsInBatch', { count: failedItems.length })}</strong>
                         <ul>
                           {failedItems.map((it) => (
-                            <li key={it.assignment_id}>
-                              {renderSourceLabel(it)}: {it.error_code ?? 'Unbekannter Fehler'}
+                            <li key={it.assignment_id} {...codeProps(it.error_code)}>
+                              {renderSourceLabel(it)}: {describeError(it.error_code)}
                             </li>
                           ))}
                         </ul>
@@ -912,24 +792,24 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
 
                     {isTerminal(status.state) ? (
                       <div className="bt-complete" role="status">
-                        <Icon name={status.failed === 0 ? 'check' : 'alert'} size={14} />
+                        <Icon name={failures === 0 ? 'check' : 'alert'} size={14} />
                         <span>
-                          {status.failed === 0
-                            ? 'Stapel abgeschlossen.'
-                            : `Stapel beendet mit ${status.failed} Fehler(n).`}
+                          {failures === 0
+                            ? t('batch.completeClean')
+                            : t('batch.completeWithErrors', { count: failures })}
                         </span>
                       </div>
                     ) : null}
                   </div>
                 ) : (
-                  <div className="bt-empty">Kein Stapel aktiv. Wähle unten einen Eintrag aus der Liste.</div>
+                  <div className="bt-empty">{t('batch.noActive')}</div>
                 )}
               </section>
 
               <section className="bt-section" aria-labelledby="bt-history-title">
                 <div className="bt-history-head">
                   <h3 id="bt-history-title" className="bt-section-title">
-                    Stapelverlauf
+                    {t('batch.history')}
                   </h3>
                   <button
                     type="button"
@@ -937,52 +817,56 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                     onClick={() => void loadBatchList(batchOffset)}
                   >
                     <Icon name="refresh" size={12} />
-                    Aktualisieren
+                    {t('batch.refresh')}
                   </button>
                 </div>
                 {batchesError ? (
-                  <div className="inline-error" role="alert">
-                    <Icon name="alert" size={14} />
-                    <span>{batchesError}</span>
-                  </div>
+                  <InlineError error={batchesError} />
                 ) : batches.length === 0 ? (
-                  <div className="bt-empty">Noch keine Stapel.</div>
+                  <div className="bt-empty">{t('batch.noHistory')}</div>
                 ) : (
                   <ul className="bt-history" role="list">
-                    {batches.map((b) => (
+                    {batches.map((b, i) => {
+                      const failed = Math.min(b.failed, realFailures[b.batch_id] ?? 0);
+                      const empty = b.failed - failed;
+                      const shown = b.state === 'completed_with_issues' && failed === 0 ? 'completed' : b.state;
+                      return (
                       <li key={b.batch_id}>
                         <button
                           type="button"
                           className={`bt-history__row ${b.batch_id === activeBatchId ? 'is-active' : ''}`}
                           onClick={() => void selectBatch(b.batch_id)}
                           aria-pressed={b.batch_id === activeBatchId}
+                          title={b.batch_id}
                         >
-                          <span className={`bt-state bt-state--${stateTone(b.state)}`}>
-                            {stateLabel(b.state)}
-                          </span>
-                          <span className="bt-history__id">#{b.batch_id.slice(0, 8)}</span>
+                          <span className={`bt-state bt-state--${stateTone(shown)}`}>{stateLabel(shown)}</span>
+                          <span className="bt-history__id">{t('batch.historyNumber', { number: batchTotal - batchOffset - i })}</span>
                           <span className="bt-history__metric">
-                            {b.succeeded}/{b.total}
-                            {b.failed > 0 ? ` · ${b.failed} Fehler` : ''}
+                            {t('batch.historySources', { done: b.succeeded, count: b.total })}
+                            {empty > 0 ? ` · ${t('batch.withoutSounds', { count: empty })}` : ''}
+                            {failed > 0 ? ` · ${t('batch.failedCount', { count: failed })}` : ''}
                           </span>
                         </button>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
                 {batchTotal > BATCH_PAGE_LIMIT ? (
-                  <div className="bt-tracks__nav" role="navigation" aria-label="Stapelverlauf-Seiten">
+                  <div className="bt-tracks__nav" role="navigation" aria-label={t('batch.historyPages')}>
                     <button
                       type="button"
                       className="btn btn--sm btn--ghost"
                       onClick={() => void loadBatchList(Math.max(0, batchOffset - BATCH_PAGE_LIMIT))}
                       disabled={batchOffset <= 0}
                     >
-                      Zurück
+                      {t('batch.back')}
                     </button>
                     <span className="bt-pager__label">
-                      Seite {Math.floor(batchOffset / BATCH_PAGE_LIMIT) + 1} von{' '}
-                      {Math.max(1, Math.ceil(batchTotal / BATCH_PAGE_LIMIT))}
+                      {t('batch.pageOf', {
+                        page: Math.floor(batchOffset / BATCH_PAGE_LIMIT) + 1,
+                        pages: Math.max(1, Math.ceil(batchTotal / BATCH_PAGE_LIMIT)),
+                      })}
                     </span>
                     <button
                       type="button"
@@ -990,23 +874,20 @@ export function BatchPanel({ onChange }: BatchPanelProps): JSX.Element {
                       onClick={() => void loadBatchList(batchOffset + BATCH_PAGE_LIMIT)}
                       disabled={batchOffset + BATCH_PAGE_LIMIT >= batchTotal}
                     >
-                      Weiter
+                      {t('batch.next')}
                     </button>
                   </div>
                 ) : null}
               </section>
 
               {actionError ? (
-                <div className="inline-error" role="alert">
-                  <Icon name="alert" size={14} />
-                  <span>{actionError}</span>
-                </div>
+                <InlineError error={actionError} />
               ) : null}
             </div>
 
             <footer className="bt-foot">
               <button type="button" className="btn btn--ghost" onClick={close}>
-                Schließen
+                {t('batch.close')}
               </button>
             </footer>
           </div>

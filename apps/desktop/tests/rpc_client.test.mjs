@@ -34,7 +34,7 @@ test('persistent correlated requests and remote errors', async () => {
       c.call('echo', {v: 'Tür 😀'}), c.call('echo', {v: 2})]);
     assert.deepEqual(a, {v: 'Tür 😀'});
     assert.deepEqual(b, {v: 2});
-    await assert.rejects(c.call('unknown'), e => e.remote && e.code === 'UNKNOWN_METHOD');
+    await assert.rejects(c.call('unknown'), e => e.remote && e.code === 'UNKNOWN_METHOD' && e.message === 'UNKNOWN_METHOD' && typeof e.text === 'string' && typeof e.details === 'object');
     assert.deepEqual(await c.call('echo', {ok: true}), {ok: true});
   } finally {
     assert.equal((await c.close()).code, 0);

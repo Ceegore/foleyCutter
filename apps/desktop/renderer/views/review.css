@@ -276,8 +276,34 @@
 
 .rr-row .candidate-row {
   border-bottom: none;
-  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
-  padding: 8px 8px 8px 8px;
+  /* Name über die ganze Breite, darunter Vorschau und Zeiten. */
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  padding: 8px;
+}
+
+.rr-row .candidate-row__name {
+  grid-column: 2 / 4;
+}
+
+.rr-row .candidate-row__warn {
+  grid-column: 4;
+  grid-row: 1;
+}
+
+.rr-row .clip-thumb {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.rr-row .candidate-row__time {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.rr-row .candidate-row__frames {
+  grid-column: 4;
+  grid-row: 2;
 }
 
 .rr-play {
@@ -369,7 +395,7 @@
   flex-shrink: 0;
 }
 
-.rr-warn-list code {
+.rr-warn-text {
   font-size: 10.5px;
   color: var(--warning);
   overflow-wrap: anywhere;
@@ -452,4 +478,52 @@
   .rr-tab {
     transition: none;
   }
+}
+
+/* ---------- Schnelles Prüfen ---------- */
+.rr-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--fg-secondary);
+  font-size: 11px;
+}
+
+.rr-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.rr-options input {
+  width: 12px;
+  height: 12px;
+  accent-color: var(--accent-mint);
+}
+
+/* Ohne eigene Höhe, damit die Liste beim Nachladen nicht springt. */
+.rr-loading {
+  position: relative;
+  height: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.rr-loading .busybar {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  background: var(--bg-panel-2);
+}
+
+.clip-thumb {
+  flex-shrink: 0;
+}
+
+.clip-thumb path {
+  fill: none;
+  stroke: var(--accent-mint-deep);
+  stroke-width: 1;
 }

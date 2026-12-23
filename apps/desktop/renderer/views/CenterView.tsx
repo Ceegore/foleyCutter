@@ -1,51 +1,94 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useStudio } from '../state/StudioProvider';
 import { useStudioStore } from '../state/StudioStore';
+import type { Candidate } from '../state/studio-api';
+import { describeWarning } from '../state/errors';
+import { hasKey, t } from '../i18n/index.ts';
+import { isTextEntry, keyLegend, nudgeFor } from '../state/keyboard';
+import { measureQuiet, useDetailPeaks } from '../state/peaks';
+import {
+  fromRecipe,
+  loadDefaultFormat,
+  parseRecipe,
+  sameFormat,
+  saveDefaultFormat,
+  toRecipe,
+  type FormatChoice,
+} from '../state/recipes';
+import {
+  commitEnd,
+  commitStart,
+  formatTime,
+  frameTitle,
+  isFullSelection,
+  nudgeEdge,
+  playheadFrame,
+  withRoll,
+  type FrameRange,
+} from '../state/timing';
 import { Wave } from '../components/Wave';
 import { Icon } from '../components/Icon';
+import { InlineError } from '../components/InlineError';
 import { EmptyState, BusyBar } from '../components/Busy';
-import { formatFrame, formatRate } from '../components/Format';
-import { NumberField, TextField } from '../components/Field';
-import FormatControls, { initialFormat, type FormatChoice } from './FormatControls';
-import { useSharedMediaPlayer } from '../player/useMediaPlayer';
+import { formatRate } from '../components/Format';
+import { TextField } from '../components/Field';
+import { TimeField } from '../components/TimeField';
+import FormatControls from './FormatControls';
+import { useSharedMediaPlayer, type PlayItem, type Playing } from '../player/useMediaPlayer';
 import RevisionTools from './RevisionTools';
 
+export type PlaySequence = (
+  candidates: Candidate[],
+  loop: boolean,
+  nextRound?: () => Promise<Candidate[]>,
+) => void;
+
 interface CenterViewProps {
-  playbackRef?: MutableRefObject<
-    ((ids: string[], loop: boolean, nextRound?: () => Promise<string[]>) => void) | null
-  >;
+  playbackRef?: MutableRefObject<PlaySequence | null>;
 }
 
-function isTextInputFocused(): boolean {
-  const el = document.activeElement;
-  if (!el || !(el instanceof HTMLElement)) return false;
-  if (el.isContentEditable) return true;
-  const tag = el.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (el.closest('[role="dialog"]')) return true;
-  return false;
+/** Format einer Variante: `base` ist der gerenderte Stand, `value` der eingestellte. */
+interface ClipFormat {
+  revisionId: string;
+  base: FormatChoice;
+  value: FormatChoice;
+}
+
+const PLAYHEAD_INTERVAL_MS = 33;
+
+function clipItem(c: Candidate, follow = false): PlayItem {
+  return { id: c.artifact_id, originFrame: c.start_frame, sourceRate: c.rate, candidate: c, follow };
 }
 
 export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
-  const { studio, notify } = useStudio();
+  const { studio, notify, notifyError } = useStudio();
   const {
     state,
+    getState,
+    prefs,
     setSelection,
     clearSelection,
-    setPlayhead,
     commitRender,
+    updateClip,
     loadCandidates,
-    selectItem,
-    setDecision,
+    decide,
+    undoLast,
+    isAcked,
+    setAcks,
+    focusCandidate,
     selectCandidate,
+    moveSelection,
+    setFollowing,
   } = useStudioStore();
-  const [renderBusy, setRenderBusy] = useState(false);
+  const [renderBusy, setRenderBusy] = useState<'new' | 'update' | null>(null);
+  const renderBusyRef = useRef(false);
   const [renderError, setRenderError] = useState<string | null>(null);
   const [prefix, setPrefix] = useState('');
   const [baseName, setBaseName] = useState('');
-  const [format, setFormat] = useState<FormatChoice>(() => ({ ...initialFormat }));
-  const [playheadSource, setPlayheadSource] = useState<string | null>(null);
-  const [ackedWarnings, setAckedWarnings] = useState<string[]>([]);
+  const [defaultFormat, setDefaultFormat] = useState<FormatChoice>(loadDefaultFormat);
+  const [clipFormat, setClipFormat] = useState<ClipFormat | null>(null);
+  const [playhead, setPlayhead] = useState<number | null>(null);
+  const [view, setView] = useState<FrameRange | null>(null);
 
   const activeItem = useMemo(
     () => state.items.find((i) => i.assignment_id === state.selectedAssignmentId) ?? null,
@@ -57,262 +100,327 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
     [state.candidates, state.selectedCandidateId],
   );
 
-  const playbackArtifact = activeCandidate?.artifact_id ?? activeItem?.artifact_id ?? null;
-  const totalFrames = activeItem?.frames ?? activeCandidate?.frames ?? 0;
-  const rate = activeItem?.rate ?? activeCandidate?.rate ?? 0;
+  const totalFrames = activeItem?.frames ?? 0;
+  const rate = activeItem?.rate ?? 0;
+  const sel = state.selection;
+  const detail = useDetailPeaks(
+    studio,
+    activeItem?.artifact_id ?? null,
+    view,
+    totalFrames,
+    state.peaks ? Math.min(state.peaks.min.length, state.peaks.max.length) : 2400,
+  );
 
-  const player = useSharedMediaPlayer({
-    onState: (st) => {
-      if (st.status === 'playing') setPlayheadSource(st.id ?? null);
-      else if (st.status === 'stopped' || st.status === 'ended' || st.status === 'all_failed')
-        setPlayheadSource(null);
+  // ---- Format: jede Variante bringt ihr Rezept mit, sonst gilt die Vorgabe ----
+
+  const activeClipFormat =
+    clipFormat && clipFormat.revisionId === activeCandidate?.revision_id ? clipFormat : null;
+  const format = activeClipFormat?.value ?? defaultFormat;
+
+  useEffect(() => {
+    if (!activeCandidate) return;
+    const c = activeCandidate;
+    const recipe = parseRecipe(c.recipe);
+    const base: FormatChoice = recipe
+      ? fromRecipe(recipe, c.rate)
+      : { ...defaultFormat, container: c.name.toLowerCase().endsWith('.flac') ? 'flac' : 'wav' };
+    setClipFormat({ revisionId: c.revision_id, base, value: base });
+    // Nur beim Wechsel der Fassung; spätere Änderungen gehören dem Nutzer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCandidate?.revision_id]);
+
+  const changeFormat = (next: FormatChoice) => {
+    // Geändertes gilt auch als Vorgabe für neue Varianten; der Rest des
+    // Varianten-Rezepts nicht.
+    const changed = Object.fromEntries(
+      Object.entries(next).filter(([key, value]) => value !== format[key as keyof FormatChoice]),
+    ) as Partial<FormatChoice>;
+    const nextDefault = { ...defaultFormat, ...changed };
+    setDefaultFormat(nextDefault);
+    saveDefaultFormat(nextDefault);
+    if (activeClipFormat) setClipFormat({ ...activeClipFormat, value: next });
+  };
+
+  const buildRecipe = useCallback(
+    async (start: number, end: number, choice: FormatChoice = format) => {
+      const fades = choice.mode === 'one_shot' && (choice.fade_in_ms > 0 || choice.fade_out_ms > 0);
+      const quiet =
+        studio && activeItem && fades
+          ? await measureQuiet(studio, activeItem.artifact_id, start, end)
+          : { pre: 0, tail: 0 };
+      return toRecipe(choice, rate, quiet);
     },
-    onError: (msg) => notify(`Wiedergabe: ${msg}`, 'error'),
-    onProgress: (cur, dur) => {
-      if (!dur || !totalFrames) return;
-      setPlayhead(Math.round((cur / dur) * totalFrames));
+    [studio, activeItem, rate, format],
+  );
+
+  // ---- Wiedergabe ----
+
+  const playingRef = useRef<Playing | null>(null);
+  const playheadAt = useRef(0);
+  const player = useSharedMediaPlayer({
+    onPlaying: (playing) => {
+      playingRef.current = playing;
+      const following = playing?.item.follow === true;
+      setFollowing(following);
+      if (!playing) {
+        setPlayhead(null);
+        return;
+      }
+      const c = playing.item.candidate;
+      // In einer Sequenz ist die hörbare Variante auch die gewählte, damit
+      // A/D/S nie eine andere trifft.
+      if (following && c && getState().selectedCandidateId !== c.candidate_id) focusCandidate(c, 'none');
+    },
+    onError: (message) => notifyError(message, t('editor.playbackErrorPrefix')),
+    onProgress: (item, seconds) => {
+      const now = performance.now();
+      if (now - playheadAt.current < PLAYHEAD_INTERVAL_MS) return;
+      playheadAt.current = now;
+      setPlayhead(playheadFrame(item.originFrame, seconds, item.sourceRate));
     },
   });
 
-  useEffect(() => {
-    if (!activeItem || !activeCandidate) setPlayhead(null);
-  }, [activeItem, activeCandidate, setPlayhead]);
+  useEffect(() => () => player.stop(), [player]);
 
-  useEffect(() => {
-    // Bestätigungen gelten nur für die konkret gewählte Revision.
-    setAckedWarnings([]);
-  }, [activeCandidate?.candidate_id, activeCandidate?.revision_id]);
-
-  useEffect(() => {
-    return () => {
-      player.stop();
-    };
-  }, [player]);
-
-  // Laufende Wiedergabe beenden, sobald eine andere Quelle/Variante/Revision
-  // aktiv wird oder die aktive Variante abgelehnt wird. T21 verlangt bei
-  // Edit/Reject/Quellenwechsel keine veraltete oder ueberlappende Wiedergabe.
+  // Läuft noch etwas, wenn eine andere Quelle, Variante oder Fassung aktiv oder
+  // die aktive Variante abgelehnt wird, endet es – außer in einer Sequenz, der
+  // die Auswahl gerade folgt.
   const playbackKey = `${activeItem?.assignment_id ?? ''}:${activeCandidate?.candidate_id ?? ''}:${activeCandidate?.revision_id ?? ''}:${activeCandidate?.decision === 'rejected' ? 'rejected' : 'active'}`;
   useEffect(() => {
-    return () => {
-      player.stop();
-    };
-  }, [playbackKey, player]);
+    const item = playingRef.current?.item;
+    if (!item) return;
+    if (item.follow && item.candidate?.candidate_id === getState().selectedCandidateId) return;
+    player.stop();
+  }, [playbackKey, player, getState]);
+
+  // Nach dem Stopp-Effekt: eine ausdrückliche Auswahl spielt die neue Variante.
+  const handledFocus = useRef(state.focus?.nonce ?? 0);
+  useEffect(() => {
+    const focus = state.focus;
+    if (!focus || focus.nonce === handledFocus.current) return;
+    handledFocus.current = focus.nonce;
+    if (focus.play === 'none' || (focus.play === 'auto' && !prefs.autoPlay)) return;
+    const { candidates, selectedCandidateId } = getState();
+    const c = candidates.find((x) => x.candidate_id === selectedCandidateId);
+    if (c) void player.playList([clipItem(c)], 'single');
+  }, [state.focus, prefs.autoPlay, player, getState]);
 
   useEffect(() => {
-    if (!playbackRef) return;
-    playbackRef.current = (ids, loop, nextRound) => {
-      if (!ids.length) return;
-      const mode = loop ? 'loop' : ids.length === 1 ? 'single' : 'sequence';
-      void player.playList(ids, mode, undefined, mode === 'loop' ? nextRound : undefined);
+    if (!playbackRef) return undefined;
+    playbackRef.current = (candidates, loop, nextRound) => {
+      const items = (list: Candidate[]) => list.map((c) => clipItem(c, true));
+      void player.playList(
+        items(candidates),
+        loop ? 'loop' : 'sequence',
+        loop && nextRound ? async () => items(await nextRound()) : undefined,
+      );
     };
     return () => {
       playbackRef.current = null;
     };
   }, [playbackRef, player]);
 
-  const handleSelection = (sel: { start: number; end: number }) => {
-    setSelection(sel.start, sel.end);
+  const playSource = (range: FrameRange | null) => {
+    if (!activeItem) return;
+    const item: PlayItem = { id: activeItem.artifact_id, originFrame: 0, sourceRate: rate };
+    if (range && rate > 0 && !isFullSelection(range, totalFrames)) {
+      item.range = { start: range.start / rate, end: range.end / rate };
+    }
+    void player.playList([item], 'single');
   };
 
-  const resetSelectionToLastRender = () => {
-    const c = state.lastRender;
-    if (!c) return;
-    setSelection(c.start_frame, c.end_frame_exclusive);
+  const boundsChanged =
+    !!activeCandidate &&
+    !!sel &&
+    (sel.start !== activeCandidate.start_frame || sel.end !== activeCandidate.end_frame_exclusive);
+
+  const playClip = () => {
+    if (activeCandidate) void player.playList([clipItem(activeCandidate)], 'single');
+  };
+  const playLoop = () => {
+    if (activeCandidate) void player.playList([clipItem(activeCandidate)], 'loop');
+  };
+  const playWithRoll = () => {
+    if (sel) playSource(withRoll(sel, rate, totalFrames));
+  };
+  const togglePlay = () => {
+    if (player.isActive()) player.pause();
+    else if (player.isPaused()) void player.resume();
+    // Ein geänderter, noch nicht gerenderter Schnitt klingt aus der Quelle.
+    else if (activeCandidate && !boundsChanged) playClip();
+    else playSource(sel);
   };
 
-  const toggleWarning = (code: string, checked: boolean) => {
-    setAckedWarnings((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(code);
-      else next.delete(code);
-      return Array.from(next);
-    });
-  };
+  // ---- Schneiden ----
 
-  const handleRender = async () => {
-    if (!activeItem || !state.selection) return;
+  useEffect(() => {
     setRenderError(null);
-    setRenderBusy(true);
+  }, [state.selectedAssignmentId, state.selectedCandidateId]);
+
+  const formatChanged = !!activeClipFormat && !sameFormat(activeClipFormat.value, activeClipFormat.base);
+  const canUpdate =
+    !!activeCandidate && !!sel && !!activeClipFormat && (boundsChanged || formatChanged) && !renderBusy;
+
+  const runRender = async (kind: 'new' | 'update', job: () => Promise<void>) => {
+    if (renderBusyRef.current) return;
+    renderBusyRef.current = true;
+    setRenderBusy(kind);
+    setRenderError(null);
+    const before = getState();
     try {
+      await job();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const now = getState();
+      if (
+        now.selectedAssignmentId === before.selectedAssignmentId &&
+        now.selectedCandidateId === before.selectedCandidateId
+      ) {
+        setRenderError(message);
+      }
+      notifyError(message, t('editor.renderErrorPrefix'));
+      if (kind === 'update') void loadCandidates();
+    } finally {
+      renderBusyRef.current = false;
+      setRenderBusy(null);
+    }
+  };
+
+  const handleRender = () =>
+    runRender('new', async () => {
+      if (!activeItem || !sel) return;
+      const before = getState();
       const trimmedPrefix = prefix.trim();
       const trimmedBaseName = baseName.trim();
       const candidate = await commitRender({
         assignmentId: activeItem.assignment_id,
         trackId: activeItem.track_id,
-        start: state.selection.start,
-        end: state.selection.end,
+        start: sel.start,
+        end: sel.end,
         ...(trimmedPrefix ? { prefix: trimmedPrefix } : {}),
         ...(trimmedBaseName ? { baseName: trimmedBaseName } : {}),
-        recipe: { ...format },
+        recipe: await buildRecipe(sel.start, sel.end, { ...format, mode: 'one_shot', crossfade: 0 }),
       });
-      notify(`Variante erzeugt: ${candidate.name}`);
-      // Die Wellenform bleibt die der ausgewaehlten Quelle (Guide §4/§6).
-      // Ein Peak-Reload des kuerzeren Variantenartefakts mit der Track-Laenge
-      // wuerde BAD_BOUNDS ausloesen; die Kandidatenansicht nutzt das neue DTO.
+      notify(t('editor.clipCreated', { name: candidate.name }));
       await loadCandidates();
-      selectCandidate(candidate.candidate_id);
-      setSelection(candidate.start_frame, candidate.end_frame_exclusive);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Render fehlgeschlagen';
-      setRenderError(msg);
-      notify(`Render fehlgeschlagen: ${msg}`, 'error');
-    } finally {
-      setRenderBusy(false);
-    }
+      const now = getState();
+      // Wer inzwischen weitergearbeitet hat, wird nicht zurückgeholt.
+      if (
+        now.selectedAssignmentId === before.selectedAssignmentId &&
+        now.selectedCandidateId === before.selectedCandidateId &&
+        now.selection === before.selection
+      ) {
+        focusCandidate(candidate);
+      }
+    });
+
+  const handleUpdate = () => {
+    if (!canUpdate || !activeCandidate || !sel) return;
+    void runRender('update', async () => {
+      const recipe = await buildRecipe(sel.start, sel.end);
+      const updated = await updateClip(activeCandidate, sel.start, sel.end, recipe);
+      notify(t('editor.cutUpdated', { name: updated.name }));
+      const now = getState();
+      if (
+        now.selectedCandidateId === updated.candidate_id &&
+        now.selection?.start === sel.start &&
+        now.selection.end === sel.end
+      ) {
+        focusCandidate(updated);
+      }
+      await loadCandidates();
+    });
   };
 
-  const handlePlaySource = async () => {
-    if (!activeItem || !studio) return;
-    try {
-      player.stop();
-      const range =
-        sel && totalFrames > 0
-          ? { start: sel.start, end: sel.end, frames: totalFrames }
-          : undefined;
-      await player.playList([activeItem.artifact_id], 'single', range);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Wiedergabefehler', 'error');
-    }
+  const resetCut = () => {
+    if (activeCandidate) setSelection(activeCandidate.start_frame, activeCandidate.end_frame_exclusive);
   };
 
-  const handlePlayCandidate = async () => {
-    if (!activeCandidate) return;
-    try {
-      player.stop();
-      await player.playList([activeCandidate.artifact_id], 'single');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Wiedergabefehler', 'error');
-    }
+  const commitEdge = (next: FrameRange | string): string | null => {
+    if (typeof next === 'string') return next;
+    setSelection(next.start, next.end);
+    return null;
   };
 
-  const handleLoop = async () => {
-    if (!activeCandidate) return;
-    try {
-      player.stop();
-      await player.playList([activeCandidate.artifact_id], 'loop');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Wiedergabefehler', 'error');
-    }
+  const resetSelectionToLastRender = () => {
+    const c = state.lastRender;
+    if (c) setSelection(c.start_frame, c.end_frame_exclusive);
   };
 
-  const decisionLabel = activeCandidate?.decision === 'accepted'
-    ? 'Akzeptiert'
-    : activeCandidate?.decision === 'rejected'
-      ? 'Abgelehnt'
-      : activeCandidate?.decision === 'deferred'
-        ? 'Zurückgestellt'
-        : 'Ungeprüft';
+  const missingAck = !!activeCandidate && activeCandidate.warnings.some((w) => !isAcked(activeCandidate, w));
 
-  const handleAccept = async () => {
-    if (!activeCandidate) return;
-    try {
-      await setDecision(activeCandidate, 'accepted', ackedWarnings);
-      notify(`Akzeptiert: ${activeCandidate.name}`);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Entscheidung fehlgeschlagen', 'error');
-    }
-  };
-
-  const handleReject = async () => {
-    if (!activeCandidate) return;
-    try {
-      await setDecision(activeCandidate, 'rejected');
-      notify(`Abgelehnt: ${activeCandidate.name}`);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Entscheidung fehlgeschlagen', 'error');
-    }
-  };
-
-  const handleDefer = async () => {
-    if (!activeCandidate) return;
-    try {
-      await setDecision(activeCandidate, 'deferred');
-      notify(`Zurückgestellt: ${activeCandidate.name}`);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Entscheidung fehlgeschlagen', 'error');
-    }
-  };
+  const decisionKey = `editor.decision.${activeCandidate?.decision ?? 'unreviewed'}`;
+  const decisionLabel = t(hasKey(decisionKey) ? decisionKey : 'editor.decision.unreviewed');
 
   const handleKeyboard = (e: KeyboardEvent) => {
     if (e.defaultPrevented) return;
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
-    if (isTextInputFocused()) return;
     // Jeder geoeffnete Dialog - auch eine nicht-modale Bestaetigung wie die
     // Bulk-Bestaetigung - blockiert alle globalen Review-/Wiedergabetasten,
     // unabhaengig davon, wo der Fokus gerade liegt. Die Dialoge bringen die
     // benoetigten Fokus- oder Escape-Handler selbst mit.
     if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
-    const target = e.target;
-    if (target instanceof HTMLElement && target.closest('button')) {
-      if (e.key === ' ' || e.key === 'Enter') return;
-    }
-    const key = e.key;
-    if (key === ' ' || key === 'Spacebar') {
+    const focused = document.activeElement as HTMLInputElement | null;
+    if (isTextEntry(focused)) return;
+    const key = e.key.toLowerCase();
+    if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && key === 'z') {
       e.preventDefault();
-      // Masterplan: Tastenwiederholung nur fuer Navigation/Seek. Eine
-      // gehaltene Leertaste darf Play/Pause nicht mehrfach umschalten.
-      if (e.repeat) return;
-      if (player.isActive()) player.pause();
-      else void player.resume();
+      if (!e.repeat) void undoLast();
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+    if (key === ' ' || key === 'spacebar') {
+      // Auch auf Schaltflächen und Kästchen: Leertaste ist immer Transport.
+      e.preventDefault();
+      if (!e.repeat) togglePlay();
+      return;
+    }
+    if (key === 'enter') {
+      // Ersatz für die Leertaste auf Kästchen.
+      if (focused?.tagName === 'INPUT' && focused.type === 'checkbox') {
+        e.preventDefault();
+        if (!e.repeat) focused.click();
+      }
       return;
     }
     if (!activeItem) return;
-
-    if (key === 'Escape') {
+    if (key === 'escape') {
       player.stop();
       return;
     }
-
-    const openCandidates = state.candidates;
-    const idx = openCandidates.findIndex((c) => c.candidate_id === activeCandidate?.candidate_id);
-    if (key === 'ArrowDown' || key === 'ArrowRight') {
+    if (key === 'arrowdown' || key === 'arrowright' || key === 'arrowup' || key === 'arrowleft') {
       e.preventDefault();
-      if (openCandidates.length) {
-        const next = openCandidates[idx < 0 ? 0 : Math.min(openCandidates.length - 1, idx + 1)];
-        if (next) {
-          // Die Variantenliste ist projektweit. Auch die Pfeiltasten müssen
-          // die Quelle der neuen Variante aktivieren; sonst arbeiten Editor,
-          // Vorschläge und Drafts mit der falschen Zuordnung.
-          if (state.selectedAssignmentId !== next.assignment_id) {
-            void selectItem(next.assignment_id);
-          }
-          selectCandidate(next.candidate_id);
-        }
+      moveSelection(key === 'arrowdown' || key === 'arrowright' ? 1 : -1);
+      return;
+    }
+    const nudge = nudgeFor(e.code, e.shiftKey);
+    if (nudge) {
+      e.preventDefault();
+      if (sel) {
+        const next = nudgeEdge(sel, nudge.edge, nudge.ms, rate, totalFrames);
+        setSelection(next.start, next.end);
       }
       return;
     }
-    if (key === 'ArrowUp' || key === 'ArrowLeft') {
-      e.preventDefault();
-      if (openCandidates.length) {
-        const prev = openCandidates[idx < 0 ? 0 : Math.max(0, idx - 1)];
-        if (prev) {
-          if (state.selectedAssignmentId !== prev.assignment_id) {
-            void selectItem(prev.assignment_id);
+    if (e.repeat || e.shiftKey) return;
+
+    const actions: Record<string, (() => void) | undefined> = {
+      v: playWithRoll,
+      l: playLoop,
+      u: handleUpdate,
+      ...(activeCandidate
+        ? {
+            a: () => void decide(activeCandidate, 'accepted'),
+            d: () => void decide(activeCandidate, 'rejected'),
+            s: () => void decide(activeCandidate, 'deferred'),
+            b: () => setAcks(activeCandidate, activeCandidate.warnings, missingAck),
           }
-          selectCandidate(prev.candidate_id);
-        }
-      }
-      return;
-    }
-
-    if (e.repeat) return;
-
-    const keyLower = key.toLowerCase();
-    if (keyLower === 'a' && activeCandidate && activeCandidate.decision !== 'accepted') {
-      if (activeCandidate.warnings.some((w) => !ackedWarnings.includes(w))) {
-        notify('Alle Warnungen müssen vor dem Akzeptieren bestätigt werden', 'info');
-        return;
-      }
-      e.preventDefault();
-      void handleAccept();
-    } else if (keyLower === 'd' && activeCandidate && activeCandidate.decision !== 'rejected') {
-      e.preventDefault();
-      void handleReject();
-    } else if (keyLower === 's' && activeCandidate) {
-      e.preventDefault();
-      void handleDefer();
-    }
+        : {}),
+    };
+    const action = actions[key];
+    if (!action) return;
+    e.preventDefault();
+    action();
   };
 
   const keyboardRef = useRef(handleKeyboard);
@@ -325,20 +433,17 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
 
   if (!activeItem) {
     return (
-      <section className="panel panel--center" aria-label="Editor">
+      <section className="panel panel--center" aria-label={t('editor.panelAria')}>
         <EmptyState
-          title="Keine Quelle ausgewählt"
-          body="Importiere ein Video oder wähle links eine Quelle, um die Wellenform anzuzeigen."
+          title={t('editor.noSourceTitle')}
+          body={t('editor.noSourceBody')}
         />
       </section>
     );
   }
 
-  const playhead = state.playheadFrame;
-  const sel = state.selection;
-
   return (
-    <section className="panel panel--center" aria-label="Editor">
+    <section className="panel panel--center" aria-label={t('editor.panelAria')}>
       <header className="panel__head">
         <h2>
           <Icon name="wave" size={16} /> {activeItem.basename}
@@ -348,43 +453,83 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
 
       <div className="editor-strip">
         <div className="editor-strip__tc" aria-live="off">
-          <span className="tc__label">Position</span>
-          <code>{formatFrame(playhead, rate)}</code>
+          <span className="tc__label">{t('editor.position')}</span>
+          <code title={frameTitle(playhead)}>{formatTime(playhead, rate)}</code>
         </div>
         <div className="editor-strip__tc">
-          <span className="tc__label">Start</span>
-          <code>{formatFrame(sel?.start ?? null, rate)}</code>
+          <span className="tc__label">{t('editor.start')}</span>
+          <code title={frameTitle(sel?.start)}>{formatTime(sel?.start, rate)}</code>
         </div>
         <div className="editor-strip__tc">
-          <span className="tc__label">Ende</span>
-          <code>{formatFrame(sel?.end ?? null, rate)}</code>
+          <span className="tc__label">{t('editor.end')}</span>
+          <code title={frameTitle(sel?.end)}>{formatTime(sel?.end, rate)}</code>
         </div>
         <div className="editor-strip__tc">
-          <span className="tc__label">Länge</span>
-          <code>{sel ? formatFrame(sel.end - sel.start, rate) : '—'}</code>
+          <span className="tc__label">{t('editor.length')}</span>
+          <code title={sel ? frameTitle(sel.end - sel.start) : ''}>
+            {sel ? formatTime(sel.end - sel.start, rate) : '—'}
+          </code>
         </div>
       </div>
 
       <div className="wavehost">
-        {state.peaksLoading ? <BusyBar active label="Wellenform wird geladen …" /> : null}
-        {state.peaksError ? (
-          <div className="inline-error" role="alert">
-            <Icon name="alert" size={14} />
-            <span>{state.peaksError}</span>
-          </div>
-        ) : null}
+        {state.peaksLoading ? <BusyBar active label={t('editor.peaksLoading')} /> : null}
+        {state.peaksError ? <InlineError error={state.peaksError} /> : null}
         <Wave
           peaks={state.peaks}
+          detail={detail}
           selection={sel}
-          playhead={playheadSource && playbackArtifact === state.lastRender?.artifact_id ? playhead : playhead}
+          playhead={playhead}
           totalFrames={totalFrames}
-          onChange={handleSelection}
-          onSeek={(f) => {
-            setPlayhead(f);
-          }}
-          ariaLabel="Wellenform der aktiven Quelle"
+          rate={rate}
+          resetKey={activeItem.assignment_id}
+          focus={state.focus}
+          onViewChange={setView}
+          onChange={(next) => setSelection(next.start, next.end)}
+          onSeek={(frame) => playSource({ start: frame, end: totalFrames })}
+          ariaLabel={t('editor.waveformAria')}
         />
       </div>
+
+      {activeCandidate ? (
+        <div className="trim-bar" role="group" aria-label={t('editor.trimAria')}>
+          <button
+            type="button"
+            className="btn btn--sm btn--accent"
+            onClick={handleUpdate}
+            disabled={!canUpdate}
+            title={t('editor.updateCutTitle')}
+            data-testid="clip-update"
+          >
+            <Icon name="render" size={12} />
+            {renderBusy === 'update' ? t('editor.updateCutBusy') : t('editor.updateCut')}
+          </button>
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={resetCut}
+            disabled={!boundsChanged && !!sel}
+            title={t('editor.resetEdgesTitle')}
+          >
+            {t('editor.resetEdges')}
+          </button>
+          <button
+            type="button"
+            className="btn btn--sm"
+            onClick={playWithRoll}
+            disabled={!sel}
+            title={t('editor.playContextTitle')}
+          >
+            <Icon name="play" size={12} />
+            {t('editor.playContext')}
+          </button>
+          {boundsChanged || formatChanged ? (
+            <span className="trim-bar__hint" role="status">
+              {t('editor.changedHint')}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="wave-actions">
         <button
@@ -393,7 +538,7 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
           onClick={clearSelection}
           disabled={!sel}
         >
-          Auswahl aufheben
+          {t('editor.clearRange')}
         </button>
         <button
           type="button"
@@ -401,101 +546,109 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
           onClick={resetSelectionToLastRender}
           disabled={!state.lastRender}
         >
-          Auf letzte Variante
+          {t('editor.backToLast')}
         </button>
         <span className="wave-actions__hint">
-          Ziehen = Bereich wählen · Kante = Start/Ende · Doppelklick = Marker
+          {t('editor.waveHint')}
         </span>
       </div>
 
       <div className="editor-grid">
-        <NumberField
-          label="Start (Frame)"
-          value={sel?.start ?? 0}
-          onChange={(v) => handleSelection({ start: v, end: Math.max(v + 1, sel?.end ?? v + 1) })}
-          min={0}
-          max={Math.max(0, totalFrames - 1)}
+        <TimeField
+          label={t('editor.start')}
+          frame={sel?.start ?? null}
+          rate={rate}
+          onCommit={(frame) => commitEdge(commitStart(sel, frame, totalFrames))}
+          testId="range-start"
         />
-        <NumberField
-          label="Ende (exklusiv)"
-          value={sel?.end ?? 1}
-          onChange={(v) => handleSelection({ start: sel?.start ?? 0, end: v })}
-          min={1}
-          max={totalFrames}
+        <TimeField
+          label={t('editor.end')}
+          frame={sel?.end ?? null}
+          rate={rate}
+          onCommit={(frame) => commitEdge(commitEnd(sel, frame, totalFrames))}
+          testId="range-end"
         />
         <TextField
-          label="Präfix"
+          label={t('editor.prefix')}
           value={prefix}
           onChange={setPrefix}
-          placeholder="optional"
+          placeholder={t('editor.optional')}
         />
         <TextField
-          label="Basisname"
+          label={t('editor.baseName')}
           value={baseName}
           onChange={setBaseName}
-          placeholder="optional"
+          placeholder={t('editor.optional')}
         />
         <button
           type="button"
           className="btn btn--accent"
           onClick={() => void handleRender()}
-          disabled={!sel || renderBusy || sel.end <= sel.start}
+          disabled={!sel || renderBusy !== null}
           data-testid="render"
         >
           <Icon name="render" size={14} />
-          {renderBusy ? 'Rendere…' : 'Variante rendern'}
+          {renderBusy === 'new' ? t('editor.renderClipBusy') : t('editor.renderClip')}
         </button>
       </div>
 
-      {renderError ? (
-        <div className="inline-error" role="alert">
-          <Icon name="alert" size={14} />
-          <span>{renderError}</span>
-        </div>
-      ) : null}
+      <ul className="key-legend" aria-label={t('review.legendAria')}>
+        {keyLegend().map(([keys, text]) => (
+          <li key={keys}>
+            <kbd>{keys}</kbd> {text}
+          </li>
+        ))}
+      </ul>
 
-      <FormatControls value={format} onChange={setFormat} />
+      {renderError ? <InlineError error={renderError} /> : null}
 
-      <RevisionTools onListen={(id) => void player.playList([id], 'single')} />
+      <FormatControls value={format} onChange={changeFormat} />
 
-      <div className="transport" role="toolbar" aria-label="Transport">
+      <RevisionTools
+        buildRecipe={buildRecipe}
+        onListen={(id, startFrame) =>
+          void player.playList([{ id, originFrame: startFrame, sourceRate: rate }], 'single')
+        }
+      />
+
+      <div className="transport" role="toolbar" aria-label={t('editor.transportAria')}>
         <button
           type="button"
           className="btn"
-          onClick={() => void handlePlaySource()}
+          onClick={() => playSource(sel)}
           disabled={!activeItem.artifact_id}
           data-testid="play"
-          aria-label="Quelle anhören"
+          aria-label={t('editor.playSourceAria')}
         >
           <Icon name="play" size={14} />
-          Quelle hören
+          {t('editor.playSource')}
         </button>
         <button
           type="button"
           className="btn"
-          onClick={() => void handlePlayCandidate()}
+          onClick={playClip}
           disabled={!activeCandidate}
         >
           <Icon name="play" size={14} />
-          Variante hören
+          {t('editor.playClip')}
         </button>
         <button
           type="button"
           className="btn"
-          onClick={() => void handleLoop()}
+          onClick={playLoop}
           disabled={!activeCandidate}
-          aria-label="Variante in Schleife hören"
+          aria-label={t('editor.repeatAria')}
         >
           <Icon name="loop" size={14} />
-          Loop
+          {t('editor.repeat')}
         </button>
-        <button type="button" className="btn btn--ghost" onClick={() => player.pause()} aria-label="Pause">
+        <button type="button" className="btn btn--ghost" onClick={() => player.pause()} aria-label={t('editor.pause')}>
           <Icon name="pause" size={14} />
-          Pause
+          {t('editor.pause')}
         </button>
-        <button type="button" className="btn btn--ghost" onClick={() => player.stop()} aria-label="Stopp">
+        <button type="button" className="btn btn--ghost" onClick={() => player.stop()} aria-label={t('editor.stopAria')}>
           <Icon name="stop" size={14} />
-          Stop
+          {t('editor.stop')}
         </button>
       </div>
 
@@ -507,33 +660,43 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
             <span className={`badge ${activeCandidate.decision === 'accepted' ? 'badge--ok' : activeCandidate.decision === 'rejected' ? 'badge--warn' : 'badge--muted'}`}>
               {decisionLabel}
             </span>
-            <span className="badge badge--muted">v{activeCandidate.state_version}</span>
           </div>
           <div className="candidate-detail__meta">
-            <span>Frames {activeCandidate.start_frame.toLocaleString('de-DE')} – {activeCandidate.end_frame_exclusive.toLocaleString('de-DE')}</span>
+            <span
+              title={`${frameTitle(activeCandidate.start_frame)} – ${frameTitle(activeCandidate.end_frame_exclusive)}`}
+            >
+              {t('editor.clipSpan', {
+                length: formatTime(
+                  activeCandidate.end_frame_exclusive - activeCandidate.start_frame,
+                  activeCandidate.rate,
+                ),
+                start: formatTime(activeCandidate.start_frame, activeCandidate.rate),
+                end: formatTime(activeCandidate.end_frame_exclusive, activeCandidate.rate),
+              })}
+            </span>
           </div>
           {activeCandidate.warnings.length > 0 ? (
             <div className="warnbox" role="alert">
               <Icon name="alert" size={14} />
               <div>
-                <strong>Qualitätswarnungen</strong>
+                <strong>{t('editor.warnings')}</strong>
                 <ul>
                   {activeCandidate.warnings.map((w) => (
                     <li key={w}>
                       <label>
                         <input
                           type="checkbox"
-                          checked={ackedWarnings.includes(w)}
-                          onChange={(e) => toggleWarning(w, e.target.checked)}
+                          checked={isAcked(activeCandidate, w)}
+                          onChange={(e) => setAcks(activeCandidate, [w], e.target.checked)}
                           data-testid={`ack-${w}`}
                         />
-                        <code title={w}>{w === 'SEMANTIC_QUALITY_NOT_CHECKED' ? 'Klang bitte selbst prüfen' : w}</code>
+                        <span title={w}>{describeWarning(w)}</span>
                       </label>
                     </li>
                   ))}
                 </ul>
                 <p className="warnbox__hint">
-                  Jede Warnung muss einzeln bestätigt werden. Die Bestätigungen gelten nur für diese Revision.
+                  {t('editor.warningsHint')}
                 </p>
               </div>
             </div>
@@ -542,46 +705,46 @@ export function CenterView({ playbackRef }: CenterViewProps): JSX.Element {
             <button
               type="button"
               className="btn btn--accent"
-              onClick={() => void handleAccept()}
+              onClick={() => void decide(activeCandidate, 'accepted')}
               data-testid="accept"
-              disabled={activeCandidate.warnings.some((w) => !ackedWarnings.includes(w))}
+              disabled={missingAck}
               title={
-                activeCandidate.warnings.some((w) => !ackedWarnings.includes(w))
-                  ? 'Alle Warnungen müssen bestätigt werden'
-                  : 'Variante akzeptieren'
+                missingAck
+                  ? t('editor.acceptBlocked')
+                  : t('editor.acceptTitle')
               }
             >
               <Icon name="check" size={14} />
-              Akzeptieren
+              {t('editor.accept')}
             </button>
             <button
               type="button"
               className="btn btn--ghost"
-              onClick={() => void handleReject()}
+              onClick={() => void decide(activeCandidate, 'rejected')}
             >
               <Icon name="x" size={14} />
-              Ablehnen
+              {t('editor.reject')}
             </button>
             <button
               type="button"
               className="btn btn--ghost"
-              onClick={() => void handleDefer()}
+              onClick={() => void decide(activeCandidate, 'deferred')}
             >
               <Icon name="pause" size={14} />
-              Zurückstellen
+              {t('editor.defer')}
             </button>
             <button
               type="button"
               className="btn btn--ghost"
               onClick={() => selectCandidate(null)}
             >
-              Auswahl aufheben
+              {t('editor.deselect')}
             </button>
           </div>
         </div>
       ) : (
         <div className="candidate-detail candidate-detail--empty">
-          Noch keine Variante ausgewählt. Rechts eine Variante wählen oder eine neue rendern.
+          {t('editor.noClip')}
         </div>
       )}
     </section>

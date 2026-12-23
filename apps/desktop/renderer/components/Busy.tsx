@@ -1,9 +1,11 @@
+import { t } from '../i18n/index.ts';
+
 export function BusyBar({ active, label }: { active: boolean; label?: string }): JSX.Element | null {
   if (!active) return null;
   return (
     <div className="busybar" role="status" aria-live="polite">
       <span className="busybar__dot" />
-      <span>{label ?? 'Bitte warten…'}</span>
+      <span>{label ?? t('common.pleaseWait')}</span>
     </div>
   );
 }

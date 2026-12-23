@@ -101,13 +101,13 @@ test('request AST handles deep inline limits, empty tables and sectionless nodes
   const root = (...children) => ({type: 'root', children});
   let deep = t('deep');
   for (let i = 0; i < 34; i++) deep = {type: 'strong', children: [deep]};
+  assert.throws(() => extractRequests(root({type: 'heading', children: [deep]})), /AST_LIMIT/);
   const got = extractRequests(root(
-    {type: 'heading', children: [deep]},
     h('Request: R'), p('Name: x'),
     {type: 'thematicBreak'},
     {type: 'table'},
   ));
-  assert.deepEqual(got.warnings, ['UNSUPPORTED_HEADING', 'UNSUPPORTED_SECTION_CONTENT']);
+  assert.deepEqual(got.issues.map((i) => i.code), ['UNSUPPORTED_SECTION_CONTENT']);
 });
 
 test('player validates queue and supports single mode', async () => {

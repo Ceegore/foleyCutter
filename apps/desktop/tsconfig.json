@@ -13,7 +13,7 @@
     "noUnusedParameters": true,
     "exactOptionalPropertyTypes": true,
     "useDefineForClassFields": true,
-    "allowImportingTsExtensions": false,
+    "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,

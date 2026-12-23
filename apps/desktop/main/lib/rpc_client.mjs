@@ -8,7 +8,8 @@ const own=(o,k)=>Object.hasOwn(o,k);
 const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const exact=(x,keys)=>obj(x)&&Object.keys(x).length===keys.length&&keys.every(k=>own(x,k));
 export class RpcFailure extends Error {
-  constructor(code,{uncertain=false,remote=false}={}) {super(code);this.code=code;this.uncertain=uncertain;this.remote=remote;}
+  // `text`/`details` kommen von der Engine; `message` bleibt der Code.
+  constructor(code,{uncertain=false,remote=false,text=null,details=null}={}) {super(code);this.code=code;this.uncertain=uncertain;this.remote=remote;this.text=text;this.details=details;}
 }
 // Check duplicate keys, depth, safe numbers and Unicode before using JSON.parse.
 export function strictParse(text) {
@@ -86,7 +87,7 @@ export class RpcClient {
       if(this.#expired.delete(message.id))continue; // late response to known timeout
       const p=this.#pending.get(message.id);if(!p)throw new RpcFailure('UNEXPECTED_ID');
       this.#pending.delete(message.id);clearTimeout(p.timer);
-      if(hasResult)p.resolve(message.result);else p.reject(new RpcFailure(message.error.code,{remote:true}));
+      if(hasResult)p.resolve(message.result);else p.reject(new RpcFailure(message.error.code,{remote:true,text:message.error.message,details:message.error.details}));
     }
   }
   async call(method,params={},timeoutMs=5000){
