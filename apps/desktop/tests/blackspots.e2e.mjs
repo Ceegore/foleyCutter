@@ -12,6 +12,8 @@ import {DatabaseSync} from 'node:sqlite';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..');
 const INTERACTION_MS = 15000;
+// Start bis zum ersten Fenster: wie im Journey-Harness, ueber der Wartezeit der App.
+const START_MS = 240000;
 const IMPORT_MS = 30000;
 const HEAVY_MS = 60000;
 
@@ -103,23 +105,34 @@ async function launchApp({userData, tmpDir, pageErrors}) {
   const {_electron: electron} = await import('playwright-core');
   const electronExe = resolve(REPO, 'node_modules', 'electron', 'dist', 'electron.exe');
   assert.equal(existsSync(electronExe), true, `Electron fehlt: ${electronExe}`);
-  const env = {...process.env, FOLEY_E2E: '1', FOLEY_E2E_NO_TELEMETRY: '1', TEMP: tmpDir, TMP: tmpDir};
+  const env = {...process.env, FOLEY_E2E: '1', FOLEY_E2E_NO_TELEMETRY: '1', FOLEY_LANG: 'de', TEMP: tmpDir, TMP: tmpDir};
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.FOLEY_E2E_COVERAGE;
   delete env.FOLEY_RENDERER_ISTANBUL;
   const app = await electron.launch({
     executablePath: electronExe, cwd: REPO,
-    args: ['.', `--user-data-dir=${userData}`, '--disable-gpu'],
+    args: ['.', `--user-data-dir=${userData}`, '--disable-gpu',
+      // Wiedergabe gegen eine Uhr statt gegen das Standardgeraet (siehe journey.e2e.mjs).
+      '--disable-audio-output'],
     env, timeout: 60000,
   });
-  await installQueue(app);
-  const page = await app.firstWindow({timeout: 60000});
-  page.on('pageerror', (err) => pageErrors.push(String(err?.message || err)));
-  await page.locator('.splash').waitFor({state: 'visible', timeout: INTERACTION_MS});
-  await waitFor(async () => await page.getByTestId('project-create').isEnabled(), {
-    timeoutMs: INTERACTION_MS, label: 'Splash verbunden',
-  });
-  return {app, page};
+  // Das Fenster erscheint erst nach dem "hello" der Engine; die App wartet darauf bis zu
+  // drei Minuten (main/index.mjs). Schlaegt der Start fehl, muss die App hier beendet
+  // werden: der Aufrufer hat sie noch nicht in der Hand, und ein offenes Electron haelt
+  // den Testlauf sonst endlos am Leben.
+  try {
+    await installQueue(app);
+    const page = await app.firstWindow({timeout: START_MS});
+    page.on('pageerror', (err) => pageErrors.push(String(err?.message || err)));
+    await page.locator('.splash').waitFor({state: 'visible', timeout: INTERACTION_MS});
+    await waitFor(async () => await page.getByTestId('project-create').isEnabled(), {
+      timeoutMs: START_MS, label: 'Splash verbunden',
+    });
+    return {app, page};
+  } catch (err) {
+    try { await app.close(); } catch { try { app.process()?.kill(); } catch { /* schon beendet */ } }
+    throw err;
+  }
 }
 async function createProject(page, app, dir) {
   await pushQueue(app, {paths: [dir]});
@@ -208,7 +221,7 @@ async function assertA11y(page, label) {
   return a;
 }
 
-test('plan2: Blackspot-Systempruefung (B1-B11)', {timeout: 600000}, async () => {
+test('plan2: Blackspot-Systempruefung (B1-B11)', {timeout: 1500000}, async () => {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomUUID().slice(0, 8);
   const runRoot = join(REPO, '.local', `plan2-${stamp}`);
   const dirs = {
@@ -291,7 +304,8 @@ test('plan2: Blackspot-Systempruefung (B1-B11)', {timeout: 600000}, async () => 
       extra.on('pageerror', (err) => extraErrors.push(String(err?.message || err)));
       await extra.locator('.boot-error').waitFor({state: 'visible', timeout: INTERACTION_MS});
       const txt = await extra.locator('.boot-error').innerText();
-      assert.match(txt, /Desktop-Brücke ist nicht verfügbar/, 'Boot-Fehlertext der fehlenden Bruecke');
+      // Ohne Bruecke kennt das Fenster die gewaehlte Sprache nicht und zeigt die Vorgabe Englisch.
+      assert.match(txt, /desktop bridge is not available/i, 'Boot-Fehlertext der fehlenden Bruecke');
       await extra.close();
       await waitFor(() => app.windows().length === before, {timeoutMs: INTERACTION_MS, label: 'Bridge-missing-Fenster geschlossen'});
       assert.deepEqual(extraErrors, [], 'Bridge-missing-Fenster ohne uncaught PageError');
@@ -388,6 +402,8 @@ test('plan2: Blackspot-Systempruefung (B1-B11)', {timeout: 600000}, async () => 
       await createProject(page, app, dirs.referenz);
       const copyMode = page.getByTestId('import-copy-mode');
       await copyMode.check();
+      // Die Vorschau-Einstellung gilt projektuebergreifend; importDirect hat sie ausgeschaltet.
+      await page.getByTestId('import-preflight').check();
       await pushQueue(app, {paths: [refFixture]});
       await page.getByTestId('import-files').click();
       await page.locator('.import-preview').waitFor({state: 'visible', timeout: IMPORT_MS});
@@ -456,23 +472,23 @@ test('plan2: Blackspot-Systempruefung (B1-B11)', {timeout: 600000}, async () => 
       await page.locator('.rq-modal textarea.rq-text').fill(huge);
       await page.locator('.rq-modal .rq-section').first()
         .getByRole('button', {name: 'Vorschau', exact: true}).click();
-      await page.locator('.rq-modal .inline-error').filter({hasText: 'EINGABE_ZU_GROSS'})
+      await page.locator('.rq-modal .inline-error[data-code="TEXT_TOO_LARGE"]')
         .waitFor({state: 'visible', timeout: IMPORT_MS});
       await page.locator('.rq-modal .modal__foot button').filter({hasText: 'Schließen'}).click();
       await waitFor(async () => await page.locator('.rq-modal').count() === 0, {
         timeoutMs: INTERACTION_MS, label: 'Auftragsdialog nach Riesen-Eingabe geschlossen',
       });
-      const startInput = page.getByLabel('Start (Frame)', {exact: true});
-      const endInput = page.getByLabel('Ende (exklusiv)', {exact: true});
-      await startInput.fill('-5');
-      await waitFor(async () => Number(await startInput.inputValue()) >= 0, {
-        timeoutMs: INTERACTION_MS, label: 'Negativer Startframe wird geklemmt',
-      });
-      await endInput.fill('999999999');
-      await waitFor(async () => {
-        const v = Number(await endInput.inputValue());
-        return Number.isFinite(v) && v > 0 && v <= 48000;
-      }, {timeoutMs: INTERACTION_MS, label: 'Riesiger Endframe wird auf Quelllaenge geklemmt'});
+      // Unmoegliche Zeiten werden abgelehnt und lassen den Bereich stehen.
+      for (const [id, value] of [['range-start', '-5'], ['range-start', '99999'], ['range-end', '99999'], ['range-end', 'abc']]) {
+        const input = page.getByTestId(id);
+        const before = await input.inputValue();
+        await input.fill(value);
+        await input.press('Enter');
+        await page.locator('.field__error').waitFor({state: 'visible', timeout: INTERACTION_MS});
+        assert.equal(await input.getAttribute('aria-invalid'), 'true', `${id}=${value} angenommen`);
+        await input.press('Escape');
+        assert.equal(await input.inputValue(), before, `${id}: Bereich nach ${value} veraendert`);
+      }
     });
 
     await step('B10MediaOhneAudio', async () => {

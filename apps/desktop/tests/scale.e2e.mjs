@@ -115,8 +115,9 @@ test('skala: 500/100 Quellen, Stapelmarkierung, Latenzen', {timeout: 420000, ski
     app = await electron.launch({
       executablePath: electronExe,
       cwd: appCwd,
-      args: ['.', `--user-data-dir=${dirs.userData}`, '--disable-gpu'],
-      env: {...process.env, FOLEY_E2E: '1', FOLEY_E2E_RUN_DIR: runRoot, FOLEY_E2E_NO_TELEMETRY: '1'},
+      // Wiedergabe gegen eine Uhr statt gegen das Standardgeraet (siehe e2e_harness.mjs).
+      args: ['.', `--user-data-dir=${dirs.userData}`, '--disable-gpu', '--disable-audio-output'],
+      env: {...process.env, FOLEY_E2E: '1', FOLEY_E2E_RUN_DIR: runRoot, FOLEY_E2E_NO_TELEMETRY: '1', FOLEY_LANG: 'de'},
       timeout: 60000,
     });
     // Nur der Ordnerpicker wird im Testmain ersetzt und liefert das synthetische Projekt.
@@ -131,7 +132,7 @@ test('skala: 500/100 Quellen, Stapelmarkierung, Latenzen', {timeout: 420000, ski
       globalThis.__e2eQueue = queue;
     }, {projectDir});
 
-    page = await app.firstWindow({timeout: 60000});
+    page = await app.firstWindow({timeout: 240000});
     page.on('pageerror', (e) => {
       pageErrors.push({kind: 'pageerror', message: String(e?.message || e)});
       log('pageerror', {message: String(e?.message || e)});

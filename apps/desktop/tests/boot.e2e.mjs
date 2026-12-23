@@ -11,14 +11,14 @@ import {randomUUID} from 'node:crypto';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..');
 
-test('boot: Boot- und Provider-Fehlerpfade mit eigener JSCoverage', {timeout: 180000}, async () => {
+test('boot: Boot- und Provider-Fehlerpfade mit eigener JSCoverage', {timeout: 600000}, async () => {
   const stamp = new Date().toISOString().replaceAll(':','-').replaceAll('.','-');
   const runRoot = join(REPO, '.local', `boot-${stamp}-${randomUUID().slice(0,8)}`);
   const logs = join(runRoot, 'logs');
   mkdirSync(logs, {recursive: true});
   const electronExe = resolve(REPO, 'node_modules', 'electron', 'dist', 'electron.exe');
   const {_electron: electron} = await import('playwright-core');
-  const env = {...process.env, FOLEY_E2E: '1', FOLEY_E2E_NO_TELEMETRY: '1'};
+  const env = {...process.env, FOLEY_E2E: '1', FOLEY_E2E_NO_TELEMETRY: '1', FOLEY_LANG: 'de'};
   delete env.ELECTRON_RUN_AS_NODE;
   let app;
   const scenarios = [
@@ -52,7 +52,8 @@ test('boot: Boot- und Provider-Fehlerpfade mit eigener JSCoverage', {timeout: 18
       env,
       timeout: 60000,
     });
-    const page = await app.firstWindow({timeout: 60000});
+    // Das Fenster erscheint erst nach dem "hello" der Engine (bis zu drei Minuten).
+    const page = await app.firstWindow({timeout: 240000});
     const pageErrors = [];
     page.on('pageerror', (e) => pageErrors.push(String(e?.message || e)));
 
