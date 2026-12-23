@@ -2,6 +2,7 @@
   "name": "foley-sound-studio",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Lokales Foley Sound Studio",
   "main": "apps/desktop/main/index.mjs",

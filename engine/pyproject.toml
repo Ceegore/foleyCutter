@@ -7,7 +7,7 @@ name = "foley-engine"
 version = "0.1.0"
 description = "Foley Sound Studio Controller (Python)."
 requires-python = ">=3.12,<3.14"
-license = {text = "UNLICENSED"}
+license = {text = "MIT"}
 readme = "README.md"
 authors = [{name = "Foley Sound Studio"}]
 dependencies = [

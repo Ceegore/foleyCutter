@@ -1,73 +1,138 @@
 # Foley Sound Studio
 
-Lokales Windows-Werkzeug zur Aufbereitung von Foley-Aufnahmen aus Video- und Audiodateien.
-Alles bleibt auf dem Rechner. Es gibt keine Cloud, keine Konten, keinen Netzwerkzugriff und
-keine Telemetrie.
+A local Windows tool for foley recordings. It imports video and audio files, finds the
+individual sounds in them, turns each one into a clip you can listen to, accept, reject and
+trim, and exports the accepted clips as named WAV or FLAC files together with a record of where
+each one came from. Everything stays on your machine: no cloud, no accounts, no telemetry.
 
-![Editor mit Wellenform und gerenderter Variante](docs/screenshots/03-render.png)
+The app is available in English and German.
 
-## Start
+![Reviewing detected clips](docs/screenshots/03-review.png)
 
-Die Anwendung liegt neben diesem Repo unter `../Foley Sound Studio`.
-Zum Starten `../Foley Sound Studio/Start-Foley.cmd` per Doppelklick ausführen.
-Die Oberfläche startet ohne Netzwerk und ohne Anmeldung.
+## Quick guide
 
-## Was das Werkzeug kann
+**Set up once (Windows 10/11).** There is no installer; the tool runs from this repository.
+You need Python 3.12, Node 22, PowerShell 7, the `uv` installer, the Electron 43.2.0 archive
+for Windows and your own `ffmpeg.exe` and `ffprobe.exe` (not included).
+[`docs/BUILD.md`](docs/BUILD.md) has the exact versions and steps: one script creates the
+Python environment and installs the pinned packages, a second one registers your tools. This
+setup has only been run on the developer's machine so far. Then:
 
-- Projekt anlegen oder öffnen, Dateien und ganze Ordner per Schaltfläche oder Drag-and-Drop importieren.
-- Video- und Audiodateien nach PCM umwandeln und daraus Varianten erzeugen.
-- Mehrere Quellen als Stapel abarbeiten, pausieren, fortsetzen, abbrechen und wiederholen.
-- Varianten anhören, einzeln oder als Sequenz und in Schleife.
-- Varianten annehmen, ablehnen oder zurückstellen, einzeln oder gesammelt.
-- Ausschnitt im Editor zuschneiden, neu rendern und als neue Variante speichern.
-- Loop-Variante mit Crossfade erzeugen.
-- Annahmewarnungen einzeln bestätigen.
-- Export in einen Ordner als Vorschau zeigen, bestätigen und verifizieren.
-
-## Prüfung zuerst
-
-Vor dem Annehmen zeigt die Liste offene Warnungen. Jede Warnung wird einzeln über ihr
-Kästchen bestätigt. Danach ist die Schaltfläche **Annehmen** frei.
-Vor dem Schreiben zeigt der Export eine Vorschau mit Dateien und Hash. Erst
-**Export bestätigen** schreibt. Ohne gültige Vorschau findet kein Export statt.
-Das Anhören allein genügt nicht. Die Annahme ist deine eigene Erklärung.
-
-## Varianten testen
-
-Der Produkt-E2E-Test prüft den Kernpfad mit echter Wiedergabe und Export.
 ```powershell
+npm run tools:verify
+npm run renderer:build
+npm start
+```
+
+**Use it.**
+
+1. **Create a project.** Click **Create new project** and choose an empty folder. Everything
+   stays in that folder.
+
+   ![Start screen](docs/screenshots/01-start.png)
+
+2. **Import your recordings.** Use **Choose files…** or **Choose folder…**, or drag files into
+   the window. Video (mp4, mov, mkv, webm, avi, …) and audio (wav, flac, mp3, ogg, …) work, up
+   to 60 minutes per file. The originals are never changed.
+3. **Find the sounds.** Pick a **Profile** and click **Detect sounds**. Every sound becomes a
+   clip in the list on the right, named after its source file. *General* suits footsteps and
+   handling, *Impulse* single clicks and hits, *Event* longer gestures, *Texture* steady beds
+   for loops.
+
+   ![Imported sources and detected clips](docs/screenshots/02-detect.png)
+
+4. **Listen and decide.** Move through the list with **↑ ↓** and play with **Space**. Press
+   **A** to accept, **D** to reject, **S** to defer; **Ctrl+Z** takes a decision back. **V**
+   plays the clip with half a second before and after, which shows whether the attack or the
+   tail is cut off.
+5. **Fix a cut where needed.** Drag the edges in the waveform, or nudge the start with **Q/W**
+   and the end with **E/R** (1 ms, with **Shift** 10 ms). Then press **U** (**Update cut**).
+   The clip keeps its name; listen again and accept it.
+
+   ![Trimming a clip in the waveform](docs/screenshots/04-edit.png)
+
+6. **Export.** Click **Export** at the bottom right and choose a folder, a ZIP file or a managed
+   folder. Only accepted clips are written, by default as 24-bit WAV at 48 kHz.
+
+   ![Export dialog](docs/screenshots/05-export.png)
+
+Good to know: the detection is a suggestion, so nothing is accepted or exported on its own. A
+clip that carries a warning can only be accepted after each warning has been ticked.
+
+The full manual, including batches, loops, request lists and renaming, is
+[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).
+
+## Language
+
+The app starts in English, or in German when Windows is set to German. You can change this at
+any time under **Settings** (the gear button on the start screen and in the project header);
+the choice is remembered.
+
+![Settings dialog with the language choice](docs/screenshots/06-settings.png)
+
+## What else it does
+
+- **Batches**: detect the sounds of many sources in one run, with pause, resume and retry.
+- **Loops**: turn a steady stretch into a seamless loop.
+- **Request lists**: paste a list of the sounds you need; the app tracks how many clips each
+  request has and names the clips after it.
+- **Renaming**: rename a single clip or give all clips a prefix.
+- **Export check**: every export can be verified afterwards against what was accepted.
+- **Managed folders**: a target folder that always holds the current state of your accepted
+  clips; earlier versions are moved aside, and files you changed yourself are never overwritten.
+
+## What the tests check
+
+- `engine/tests/test_segment_ground_truth.py`: the detection, on generated recordings whose
+  sounds are known exactly (nothing split, cut short or invented).
+- `engine/tests/test_e2e_ground_truth.py`: whole runs with the real controller and a real
+  FFmpeg, from import through detection and decisions to export; the written files are
+  compared with the source sample by sample.
+- `apps/desktop/tests/journey.e2e.mjs`: the same journey in the real app (Electron with the
+  real engine), operated by mouse and keyboard, including a restart and the comparison of the
+  exported files with the source.
+- More tests are in `engine/tests` and `apps/desktop/tests`; what the other app tests cover is
+  described in `apps/desktop/tests/README.md` (German).
+
+```powershell
+npm run test:python
+npm run test:node
+node --test apps/desktop/tests/journey.e2e.mjs
 node --test apps/desktop/tests/product.e2e.mjs
 ```
-Optional gegen die installierte App:
-```powershell
-$env:FOLEY_E2E_INSTALLED = "C:\Pfad\zur\Foley Sound Studio"
-node --test apps/desktop/tests/product.e2e.mjs
-```
-Er erzeugt auf dieser Maschine eine synthetische Rauschdatei, die als Probelauf dient.
-Sie liegt unter
-`.local/e2e-2026-12-15T11-33-46-514Z-48a20cbe/input/Geräusche/Unterordner/foley-noise.mkv`.
-Diese Datei ist nur ein Testartefakt dieser Maschine und kein Teil des Pakets.
 
-## Stand
+The app tests run with audio output switched off (a real media element, but no audio device).
+No test checks what actually comes out of the loudspeaker.
 
-Getestet auf Windows 11 Pro x64 Build 26200 am 2026-12-15, Laufzeit-Commit
-`f07c5d388131647984a6935f54d892a72d903959`.
-Das Verzeichnis `out/Studio-Windows-x64-r2` ist ein privates Paket. Die Prüfsumme von
-`out/Studio-Windows-x64-r2/manifest.json` ist
-`ceaa008311d56a531b4edec8ecd77228ff7d2715a6e5ad9d937c0d655ba52549` (SHA-256).
-Es gibt keine Verteilung und keine extern freigegebenen Funktionen. Andere Systeme sind nicht getestet.
+The recordings used as ground truth are synthetic. An evaluation on real foley material by
+listening has not been done yet.
 
-## Grenzen
+## Limits
 
-- Automatische Erkennung ist ein Vorschlag und keine kalibrierte Qualitätsmessung.
-- Keine automatische Freigabe und kein Export ohne Vorschau.
-- KI-Quellentrennung ist abgeschaltet, es gibt kein Modell.
-- Keine Cloud, keine Zusammenarbeit, keine Telemetrie.
+- The detection is a suggestion, not a quality measurement. Nothing is accepted automatically.
+- A source can be up to 60 minutes long, a single clip up to 5 minutes.
+- There is no AI source separation.
+- This is a source release without an installer. It is tested on Windows only.
 
-## Weitere Dokumente
+## License
 
-- `docs/USER_GUIDE.md` Bedienung von Import bis Export.
-- `docs/BUILD.md` Werkzeuge, Offline-Installation, Paketbau.
-- `docs/STATUS.md` aktueller Arbeitsstand.
-- `docs/decisions.md` Architekturentscheidungen.
-- `third_party/inventory.json` Bestandsliste der Drittanbieter, keine Freigabe.
+The source code in this repository is released under the MIT License, see [`LICENSE`](LICENSE).
+
+That covers the code here and nothing else. Libraries and runtimes (Electron, React, NumPy,
+SciPy and others) are downloaded during setup and keep their own licenses; the inventory is in
+`third_party/`. FFmpeg and FFprobe are separate programs that the app runs as separate
+processes; depending on the build they are licensed under the LGPL or the GPL. Anyone who
+distributes a package that contains them has to meet those licenses. More in
+[`docs/LICENSES.md`](docs/LICENSES.md).
+
+## More documents
+
+- [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md): the manual, from import to export
+  ([German version](docs/USER_GUIDE.de.md)).
+- [`docs/BUILD.md`](docs/BUILD.md): tools, offline installation, building a package.
+- [`docs/LICENSES.md`](docs/LICENSES.md): the project's license and how third-party software
+  is handled.
+- `third_party/inventory.json`: list of third-party components, not a reviewed approval.
+
+The development notes are in German: `docs/STATUS.md` (current state and what was tested),
+`docs/decisions.md` (architecture decisions) and the QA documents.

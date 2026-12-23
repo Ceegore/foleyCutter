@@ -1,4 +1,31 @@
-# Lizenzen und Artefaktinventar (P0b/P11a – Kandidat, nicht freigegeben)
+# Licenses and third-party inventory
+
+## License of this project (as of 2026-12-22)
+
+The source code in this repository is released under the **MIT License** (`LICENSE` in the
+root folder).
+
+This rests on a technical review, not on legal advice:
+
+- **Own code.** The engine, the desktop app, the scripts and the tests were written for this
+  project. The repository contains no third-party source code, no font, no icon set and no
+  audio material; the test recordings are generated at run time.
+- **Dependencies.** The repository contains no libraries, only the lists of pinned versions
+  (`package-lock.json`, `locks/`). Every package named there declares a permissive license
+  (MIT, BSD, ISC, Apache-2.0, PSF-2.0, BlueOak-1.0.0). The one exception is `caniuse-lite`
+  (CC-BY-4.0), a build-time data package that does not end up in the app. These are the
+  authors' own declarations and have not been checked one by one.
+- **FFmpeg and FFprobe.** They are not part of the repository and are run as separate programs
+  through their command line. The build registered on the development machine is a GPLv3
+  build (`--enable-gpl --enable-version3`). Nothing follows from that for the source code
+  here. **Anyone who distributes a package that contains FFmpeg has to meet the GPL for that
+  part** (license text, offer of the source code) or use an LGPL build. The app itself only
+  writes PCM and FLAC.
+- **Packages.** An installation package with Electron, Python, NumPy/SciPy and FFmpeg carries
+  the notice and redistribution duties of all of them. That collection has not been put
+  together; the rest of this document (in German) describes how far it has got.
+
+## Inventar (P0b/P11a – Kandidat, nicht freigegeben)
 
 Diese Datei beschreibt den Umgang mit Lizenzen, Laufzeiten und nativen
 Artefakten. Sie enthält **keine Freigabe** und keine rechtliche Bewertung.

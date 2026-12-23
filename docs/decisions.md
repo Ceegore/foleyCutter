@@ -124,3 +124,106 @@ Format: kurze, konkrete Einträge mit Datum, Status, Kontext, Entscheidung, Ausw
   - Abgelehnte Varianten werden ausgelassen. Sind Markierungen vorhanden, aber keine davon abspielbar, wird nicht auf unmarkierte Varianten zurückgefallen; die Wiedergabe startet nicht. Die aktive Variante beginnt jede Runde, sofern sie zur Spielliste gehört.
   - Endlos übergibt dem Player eine asynchrone Rundenquelle. Der Player bestimmt zu Beginn jeder Runde die Spielliste neu, überspringt inzwischen abgelehnte oder entfernte Varianten und stoppt bei leerer Liste. Fehler beim Nachladen stoppen die Wiedergabe mit Hinweis.
 - Auswirkung: Sequenz und Endlos verwenden die vollständige Auswahl über Seiten; Endlos bleibt bei Änderungen nicht auf einem veralteten Snapshot stehen. Die Bedienungsanleitung beschreibt beides. Die Proben belegen zwei markierte Varianten über zwei Seiten, 201 Varianten ohne Markierung, den unveränderten Start bei der aktiven Variante sowie das Stoppen von Endlos nach Wegfall der markierten Varianten. Der Produkt-E2E prüft mit `endless-round-recompute`; der Testumfang beträgt nun 35 Schritte.
+
+## ADR-013 Ereigniserkennung über Pegel-Gating statt einem Schnitt pro Onset (segment_v2)
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: `segment_v1` schlug pro Onset-Spitze ein Ereignis vor und beendete es am nächsten Onset oder nach einer festen Maximallänge. Gemessen an synthetischen Aufnahmen mit exakt bekannten Ereignissen (13 Szenen, 73 Ereignisse) ergab das: 44 korrekt, 25 zerteilt, 4 abgeschnitten, 15 erfundene Clips. Konkret: jeder Schritt aus Ferse und Ballen wurde zwei Clips; ein 2,6 s langes Rascheln wurde nach 1 s mitten im Signal gekappt; ein Ausklang wurde abgeschnitten, während er noch hörbar war; das Raumrauschen am Dateianfang wurde in fast jeder Datei ein eigener Clip.
+- Entscheidung:
+  - Die Erkennung fragt, wo Klang ist und wo nur der Raum: Pegelhüllkurve (RMS, 10 ms Raster, 40 ms Fenster) auf dem nativen Signal, gleitender Rauschboden (10. Perzentil über 30 s, digitale Stille ausgenommen), Gate mit Hysterese (öffnet 10 dB über dem Boden, schließt 5 dB darüber; der Schließpegel ist der Boden beim Öffnen).
+  - Ein Klang bleibt ganz, egal wie lang; es gibt keine Maximallänge außer der Rendergrenze pro Schnitt.
+  - Was näher beieinander liegt als die Profil-Lücke (`general` 150 ms, `impulse` 40 ms, `event` 350 ms), ist eine Geste. Geteilt wird nur an einem Tal von mindestens 12 dB zwischen zwei Spitzen, die weiter auseinander liegen als der Profil-Mindestabstand (250/90/600 ms). Reicht das Tal bis zum Boden, ist der Schnitt sauber; sonst überlappen die Ausklänge und beide Teile tragen `POSSIBLE_OVERLAP` und `BOUNDARY_UNCERTAIN`.
+  - Ein langer Bereich, der auf einem angehobenen, rauschartig flachen Pegel liegt (Kühlschrank springt an), wird gegen diesen Pegel erneut gegated.
+  - Der Anfang wird auf den nativen Samples auf 1 ms genau bestimmt; bei weichem Einsatz wird um die gemessene Anstiegszeit vorverlegt. `safe_pre`/`safe_tail` sagen, wie viele Frames an den Enden kein Nutzsignal enthalten.
+  - Findet sich nichts, das sich vom Boden abhebt, wird nichts erfunden: Grund `ONLY_BACKGROUND` oder, bei lautem gleichmäßigem Material, `STEADY_SOURCE` (dafür ist das Profil `texture` da).
+  - Das Modul braucht nur NumPy (siehe ADR-018).
+- Auswirkung: Dieselben 73 Ereignisse: 73 korrekt, 0 erfundene Clips. Ein nachträglich geschriebener Stresssatz (24 Szenen, 289 Ereignisse: überlappende Schläge, Rauschsprung, weiche Einsätze, DC-Versatz, Hall, Klicks, SNR-Leiter, Phrasen, atmendes Rauschen, Stillelücken, Zufallsszenen) ergibt 275 korrekt und 0 erfundene Clips; die übrigen sind 7 bewusst überlappende Hammerschläge (werden kurz vor jedem Anschlag getrennt und markiert), 5 Einsätze, die 0,3–6,4 ms zu spät beginnen, 1 Ereignis mit 97 % der Energie in sehr lautem Raum und 1 Ereignis nur 6 dB über dem Raum (liegt bewusst unter der Öffnungsschwelle). 90 s werden in rund 2 s analysiert statt in 62 s. Die Tests stehen in `engine/tests/test_segment_ground_truth.py`. Grenze: Die Szenen sind synthetisch; eine Bewertung an echten Foley-Aufnahmen durch Hören steht aus.
+
+## ADR-014 Schnitte aus beliebig langen Quellen; Grenze gilt pro Schnitt
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: Jeder Schnitt dekodierte den gesamten Quelltrack mehrfach über FFmpeg in den Speicher, hashte ihn mehrfach und wurde abgelehnt, sobald die Quelle länger als 30 s war (`REFERENCE_TRACK_LIMIT`), obwohl der Import 30 min zuließ. Alle vorhandenen Tests nutzten Quellen von etwa 1 s.
+- Entscheidung:
+  - `lib/pcm_track.PcmTrack` liest genau den angefragten Frame-Bereich aus dem dekodierten WAV (RIFF/RF64, auch `WAVE_FORMAT_EXTENSIBLE`). `render_recipe.apply` schneidet zuerst und prüft nur den Schnitt.
+  - Die Grenze ist `MAX_CLIP_SECONDS = 300` pro Schnitt (`CLIP_TOO_LONG`), nicht mehr die Länge der Quelle.
+  - Die vollständige Prüfung des Parent-Tracks (Schema, Provenance, SHA-256 der ganzen Datei) läuft einmal pro unveränderter Datei und wird über Pfad, Größe, mtime, Inode und Sidecar-Hash wiederverwendet (`render_media.parent`, `contracts.stable_sha256`). Das ist dasselbe Vertrauensmodell wie beim Werkzeug-Hash: Projektartefakte werden einmal geschrieben und nie an Ort und Stelle geändert.
+  - Der Analyse-Worker liest den Track direkt als float32 statt ihn über FFmpeg in eine float64-Kopie zu dekodieren.
+- Auswirkung: Ein Schnitt aus einer 10-Minuten-Quelle liest zwei Sekunden statt zehn Minuten. Die Kosten eines Schnitts hängen von seiner Länge ab, nicht von der Quelle.
+
+## ADR-015 Fades werden wie angefordert angewendet; Übersteuerung wird abgesenkt statt abgelehnt
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: Angeforderte Fades wurden still auf 2 ms (ein) und 5 ms (aus) sowie auf die „sicheren Bereiche“ begrenzt; mit den Standardwerten hieß das: gar kein Fade, also Klicks an jeder Kante mit Signal. Ein Clip mit einem Sample bei oder über Vollaussteuerung (Float- oder verlustbehaftete Quelle, Überschwinger nach der Ratenwandlung) ließ sich überhaupt nicht rendern (`OVER_RANGE`). Ein nicht erreichtes Normalisierungsziel (Verstärkung auf +12 dB begrenzt) blieb unbemerkt.
+- Entscheidung:
+  - Fades werden in der angeforderten Länge angewendet. Die sicheren Bereiche verkürzen nichts mehr; reicht ein Fade über sie hinaus, trägt der Clip `ATTACK_TAIL_RISK` zum Anhören.
+  - Automatische Schnitte bekommen 2 ms Fade-in und 5 ms Fade-out (die Anfangswerte aus dem Masterkonzept §6.3), in die von der Erkennung gemessenen sicheren Bereiche gelegt. Musste die Erkennung mitten im Klang schneiden, wird trotzdem gefadet statt hart zu schneiden, und der Clip trägt die Warnung.
+  - Liegt das Signal vor der Quantisierung außerhalb des darstellbaren Bereichs, wird der ganze Clip gerade so weit abgesenkt, dass er passt; der Clip trägt `OVER_RANGE_ATTENUATED`, die Absenkung steht im Trace. Eine Quelle, die nur −1,0 berührt, bleibt bitgenau.
+  - Wird das Pegelziel wegen der +12-dB-Grenze nicht erreicht, trägt der Clip `GAIN_LIMITED`.
+- Abweichung vom Masterkonzept (bewusst, bitte prüfen): §6.3 sieht für den Randfade höchstens 2 ms/5 ms innerhalb des Vor-/Nachlaufs vor und bei nicht darstellbaren Werten ohne Normalisierung eine harte Sperre. Für automatische Schnitte bleiben die 2 ms/5 ms. Vom Nutzer angeforderte Fades werden dagegen in voller Länge angewendet, weil ein bewusst längerer Ausklang-Fade sonst nicht möglich ist. Statt der harten Sperre gibt es die im Konzept als Option genannte konstante Gain-Korrektur: ein gemeinsamer linearer Faktor für alle Kanäle, kein Limiter, keine Sättigung, im Trace dokumentiert und als Warnung zu bestätigen. Grund: Mit der Sperre ließ sich aus einer heißen Quelle (44,1 kHz nahe Vollaussteuerung, Float über 0 dBFS, verlustbehaftete Codecs) kein einziger Clip erzeugen, und im Stapel schlug die ganze Quelle fehl.
+- Auswirkung: Kein Render scheitert mehr an einer heißen Quelle; keine stillen Abweichungen zwischen Anforderung und Ergebnis.
+
+## ADR-016 Ein Hinweis, der auf jedem Clip steht, ist keine Annahmewarnung
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: `SEMANTIC_QUALITY_NOT_CHECKED` steht auf jedem Render. Als Annahmewarnung musste es pro Clip abgehakt werden; bei 100 Clips sind das 100 Häkchen ohne Informationsgehalt, und sie gewöhnen das Wegklicken an, was die echten Warnungen entwertet.
+- Entscheidung: Der Hinweis bleibt im Receipt (ehrliche Provenance), wird aber nicht mehr als `qc_result` mit Schwere `review` geführt (`rendering.INFORMATIONAL_WARNINGS`). Annahmewarnungen sind nur clip-spezifische Befunde: `ATTACK_TAIL_RISK`, `SOURCE_PEAK_REVIEW`, `DC_REVIEW`, `CHANNEL_CANCEL`, `QUIET_REVIEW`, `SHORT_CLIP_REVIEW`, `LOOP_SEAM_REVIEW`, `GAIN_LIMITED`, `OVER_RANGE_ATTENUATED`.
+- Auswirkung: Ein sauberer Clip hat keine Warnung und lässt sich direkt annehmen. Die Annahme bleibt eine bewusste Entscheidung des Nutzers; automatisch freigegeben wird weiterhin nichts.
+
+## ADR-017 Ältere Renders bleiben nach einem Engine-Update prüf- und exportierbar
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: `verify_render` verglich die im Receipt gespeicherten Code- und Werkzeug-Hashes mit dem laufenden Build und brach bei jeder Abweichung mit `PARENT_OR_BUILD_MISMATCH` ab. Der Export prüft jedes Artefakt so. Folge: Nach jeder Änderung an `dsp.py`, `render_recipe.py`, `render_media.py` oder nach einem FFmpeg-Update war kein früher angenommener Clip mehr exportierbar; gezeigt wurde nur `verification_failed`.
+- Entscheidung: Ein frischer Render muss sich weiterhin mit demselben Build bitgenau wiederholen lassen. Für ein bestehendes Artefakt darf der Aufrufer einen anderen Build zulassen (`allow_other_build`): geprüft werden dann Parent-Track, Receipt-Fingerprint, Format und das dekodierte PCM gegen den im Receipt gespeicherten PCM-Hash; der Status lautet `recipe_replay: other_build` statt `pass`. `rendering.verify_artifact` (und damit der Export) nutzt das.
+- Auswirkung: Ein Update macht bestehende Projekte nicht unbrauchbar. Die Datei, die der Nutzer gehört und angenommen hat, ist weiterhin über ihren PCM-Hash festgenagelt; nur die Aussage „mit dem heutigen Code entsteht bitgenau dasselbe“ entfällt für alte Renders und wird als solche ausgewiesen.
+
+## ADR-018 Engine-Prozesse laden SciPy nur bei Bedarf
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: Auf dem ausgelasteten Zielrechner hing die Analyse eines 8-Sekunden-Clips minutenlang. Die Zeitspur zeigte: Der frisch gestartete Worker stand im Laden der nativen SciPy-Bibliotheken (`scipy.ndimage` zieht `special`, `linalg`, `sparse` nach; mehrere hundert Dateien). Der Controller lud SciPy beim Start vollständig, obwohl eine 48-kHz-Quelle bei 48-kHz-Ausgabe nie resampelt.
+- Entscheidung: Die Erkennung (`lib/segment.py`) braucht nur NumPy; Hochpass, gleitendes Perzentil und Peak-Prominenz sind dort wenige Zeilen. `dsp.resample` importiert `scipy.signal` erst, wenn wirklich resampelt wird. Die SciPy-Version im Receipt kommt aus den Paket-Metadaten. Ein Test stellt sicher, dass Worker, Erkennung und Track-Leser kein SciPy laden.
+- Auswirkung: Der Import der Controller-Module sank auf dem ausgelasteten Rechner von etwa 25 s auf etwa 8 s; der Worker lädt nur noch NumPy. Unter `FOLEY_WORKER_TRACE=<Datei>` schreiben Controller und Worker eine Zeitspur je Schritt.
+
+## ADR-019 Kein stilles Warten im Stapel; realistische Speicherschätzung
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: Die Speicherschätzung für eine Analyse rechnete die STFT pro Sample statt pro Hop und lag rund 240-fach zu hoch: 8 s Stereo wurden mit 8,8 GiB veranschlagt und bei einem Budget von 6 GiB nie zugelassen. Eine abgelehnte Zulassung ließ das Item ohne Meldung auf „queued“ und den Stapel dauerhaft auf „running“.
+- Entscheidung:
+  - Die Schätzung folgt dem tatsächlichen Verbrauch (float32-Track, eine Blocklänge float64, blockweise Hüllkurve); ein Render wird nach der Länge des Schnitts veranschlagt.
+  - Eine Ablehnung sagt, ob Warten helfen kann: `busy` (eigene Jobs geben die Ressource wieder frei), `starved` (nur der Rechner kann sie freigeben; nach 60 s schlägt das Item mit `RAM_LOW`/`DISK_LOW` fehl) oder `never` (passt nie ins Budget; sofortiger Fehler). Läuft nichts Eigenes und der Rechner hat den Speicher tatsächlich, läuft ein einzelner Job auch ohne Komfortreserve.
+  - Ein Werkzeug-Timeout beim Rendern (`TOOL_TIMEOUT`) wird bis zu dreimal wiederholt; unerwartete Renderfehler werden mit Ursache protokolliert.
+- Auswirkung: Ein Stapel endet immer in einem ehrlichen Zustand; „Wiederholen“ bleibt möglich.
+
+## ADR-020 Namen aus Auftrag oder Quelldatei; die Reservierung ist der Name
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: Automatisch erzeugte Clips hießen `general_batch_<id>_v007.wav`; aus dem Namen war weder die Quelle noch der Auftrag erkennbar, und `naming.apply` lehnte jede Umbenennung ab, weil jeder Kandidat ein veröffentlichtes Artefakt hat. Ein Quelldateiname wie `take..2.wav` oder ein rein nichtlateinischer Name ließ Schnitt und Auftragsliste scheitern.
+- Entscheidung: Automatische Schnitte heißen wie manuelle: nach dem zugeordneten Auftrag, sonst nach der Quelldatei. Namen, die wir nicht selbst vergeben (Dateien auf der Platte, Beschriftungen), werden mit `contracts.safe_token` bereinigt statt abgelehnt; bleibt nichts Verwertbares, heißt der Clip `clip_<Quell-ID>`. Der Name eines Clips ist seine Namensreservierung plus das Format der aktuellen Revision (`cuts._candidate_name`), nicht der Dateiname im Artefaktordner; so kann eine Umbenennung wirken, ohne das Receipt zu brechen.
+- Auswirkung: Liste und Export zeigen Namen wie `tuer_zu_v003.wav`.
+
+## ADR-021 Loop-Vorschlag aus dem gleichmäßigen Abschnitt; pegelhaltende Überblendung
+
+- Status: akzeptiert (Privatentwicklung, keine Freigabe)
+- Kontext: `loop.propose` wählte ein einzelnes Analysefenster und dehnte es auf die doppelte Crossfade-Länge: mit der Voreinstellung der Oberfläche ein Loop von 50 ms, also ein Brummen statt einer Textur. Die lineare Überblendung senkt unkorreliertes Material (Regen, Stoff, Raumton) in der Nahtmitte um 3 dB ab; der Loop „atmet“ einmal pro Durchlauf.
+- Entscheidung: Vorgeschlagen wird der längste Abschnitt, dessen Pegel innerhalb von 6 dB bleibt, mit einem Crossfade von einem Achtel der Länge (50–500 ms). Die Überblendung teilt die lineare Mischung durch die Verstärkung, die sie bei der gemessenen Ähnlichkeit von Ende und Anfang hätte (`dsp.seam_correlation`, `dsp.loop`); bei gleicher Wellenform bleibt es die lineare Überblendung. Algorithmus und gemessene Ähnlichkeit stehen im Trace (`power_compensated_v1`).
+- Abweichung vom Masterkonzept (bewusst, bitte prüfen): §9 legt komplementäre lineare Gewichte fest. Sie gelten weiter, wenn Ende und Anfang dieselbe Wellenform sind (Ähnlichkeit 1); sonst wird die lineare Mischung pegelrichtig normiert. Frame-Zahl (N−L), Stetigkeit an der Naht und die Grenzen für L sind unverändert.
+- Auswirkung: Bei Rauschen bleibt der Pegel in der Naht innerhalb von 0,5 dB (vorher −3 dB); die Naht bleibt stetig. Ob eine Naht gut klingt, entscheidet weiterhin das Ohr (`LOOP_SEAM_REVIEW`).
+
+## ADR-022 Oberfläche und Engine in Englisch und Deutsch
+
+- Status: akzeptiert
+- Kontext: Alle Texte standen deutsch und fest im Code, rund 1000 im Renderer, 160 in der Engine und eine Handvoll im Main-Prozess. Vor der Veröffentlichung soll die Anwendung englisch sein, mit Deutsch als zweiter Sprache und einem Umschalter.
+- Entscheidung:
+  - Genau zwei Sprachen, `en` und `de`. Startsprache in dieser Reihenfolge: Umgebungsvariable `FOLEY_LANG`, die gespeicherte Wahl (`ui-memory.json`), das Betriebssystem (Deutsch, wenn dessen erste bevorzugte Sprache Deutsch ist, sonst Englisch). Die Wahl trifft der Main-Prozess (`main/lib/main_text.mjs`) und gibt sie dem Fenster vor dem ersten Bild mit.
+  - Renderer: Texte liegen als flache Tabellen je Bereich unter `renderer/i18n/locales/<sprache>/<bereich>.json`; `t('<bereich>.<name>')` liest sie zur Laufzeit. Kein `t()` beim Laden eines Moduls. Ein Wechsel rendert den Baum von der Wurzel neu, ohne ihn neu aufzubauen: geöffnetes Projekt, Auswahl und laufende Vorgänge bleiben.
+  - Engine: `tr(deutsch, englisch)` steht an der Stelle, an der der Text entsteht (`lib/i18n.py`). Die Sprache kommt beim Start aus `FOLEY_LANG` und zur Laufzeit über die RPC-Methode `ui.language`; Worker erben sie über die Umgebung. Codes, Feldnamen, Protokollzeilen und Dateien für andere Programme hängen nicht von der Sprache ab.
+  - Umschalten: Einstellungen (Zahnrad auf dem Startbildschirm und im Projektkopf). Die Brücke speichert die Wahl, stellt die eigenen Texte um und reicht den Aufruf an die Engine weiter. Antwortet die Engine nicht innerhalb von 3 s, stellt die Oberfläche trotzdem um und sagt das.
+- Auswirkung: Mit Deutsch liest sich die Anwendung wie zuvor. Ein Test (`apps/desktop/tests/i18n_dictionaries.test.mjs`) hält beide Wörterbücher Schlüssel für Schlüssel gleich und meldet Nutzertext, der wieder fest im Code steht; in der Engine prüft `engine/tests/test_i18n.py` dasselbe. Der Nutzerweg läuft in der echten App in beiden Sprachen.
+- Grenze: Meldungen, die beim Umschalten schon auf dem Bildschirm stehen, behalten ihre Sprache bis zur nächsten Aktion. Das Standardmenü von Electron ist nicht übersetzt.
+
+## ADR-023 Veröffentlichung des Quelltexts unter MIT
+
+- Status: akzeptiert
+- Kontext: Das Projekt war als private Entwicklung ohne Lizenz geführt (`UNLICENSED`). Der Quelltext wird auf GitHub veröffentlicht.
+- Entscheidung: MIT-Lizenz für den Quelltext dieses Repos. Veröffentlicht wird nur Quelltext; Electron, Python-Bibliotheken und FFmpeg gehören nicht dazu. Die Durchsicht, auf der das beruht, steht in [LICENSES.md](LICENSES.md).
+- Auswirkung: Die öffentliche Historie trägt neue Commit-Kennungen (Autorenangabe auf die GitHub-Adresse umgestellt, lokale Benutzerpfade in Belegdateien ersetzt). Kennungen in älteren Dokumenten beziehen sich auf die Historie davor.
+- Offen: Ein Installationspaket bündelt Software mit eigenen Pflichten, darunter einen GPL-Build von FFmpeg; diese Zusammenstellung ist nicht gemacht.

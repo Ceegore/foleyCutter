@@ -1,5 +1,10 @@
 # Renderer-Coverage (statisch Babel/Istanbul kanonisch; V8 → Source Maps sekundär, 18.12.2026)
 
+> **Historischer Stand.** `product.e2e.mjs` wurde am 22.12.2026 neu geschrieben. Die Schalter
+> `FOLEY_E2E_COVERAGE`, `FOLEY_E2E_SKIP_AUDIO` und die übrigen hier genannten Modi gibt es nicht
+> mehr; der Lauf erzeugt keine Abdeckungsdaten.
+
+
 ## Werkzeuge
 
 - Electron-E2E: `playwright-core` (`page.coverage.startJSCoverage` / `stopJSCoverage`), optional über `FOLEY_E2E_COVERAGE=1`.
