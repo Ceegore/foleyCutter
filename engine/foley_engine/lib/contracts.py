@@ -1,6 +1,7 @@
 """Pure reference primitives. No path authorization, no production schemas."""
 import hashlib
 import json
+import os
 import re
 import stat
 import unicodedata
@@ -125,11 +126,89 @@ def _tool_stat(path):
     return _tool_identity(st)
 
 
+# Tool hashes that survive the process. The pinned tools are large (an FFmpeg
+# "full build" is about 240 MB per executable, Electron another 220 MB), and
+# every start read all of them before the first answer: well over a minute on
+# a busy machine. The file named by this variable keeps the digest together
+# with the identity it was computed for, so an unchanged tool is not read
+# again. The controller sets the variable; worker processes inherit it.
+TOOL_CACHE_ENV = 'FOLEY_TOOL_CACHE'
+_TOOL_DISK_VERSION = 1
+_SHA256_HEX = re.compile(r'^[0-9a-f]{64}$')
+
+
+def _tool_cache_file():
+    raw = os.environ.get(TOOL_CACHE_ENV, '').strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    return path if path.is_absolute() else None
+
+
+def _tool_disk_load(path):
+    """The cache file as ``{key: entry}``; anything unreadable counts as empty."""
+    try:
+        doc = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(doc, dict) or doc.get('version') != _TOOL_DISK_VERSION:
+        return {}
+    tools = doc.get('tools')
+    return tools if isinstance(tools, dict) else {}
+
+
+def _tool_disk_get(key, identity):
+    path = _tool_cache_file()
+    if path is None:
+        return None
+    entry = _tool_disk_load(path).get(key)
+    if not isinstance(entry, dict) or entry.get('identity') != list(identity):
+        return None
+    digest = entry.get('sha256')
+    if not isinstance(digest, str) or not _SHA256_HEX.match(digest):
+        return None
+    return digest
+
+
+def _tool_disk_put(key, identity, digest):
+    """Remember one digest. The cache is an optimisation: failures are ignored."""
+    path = _tool_cache_file()
+    if path is None:
+        return
+    try:
+        tools = {k: v for k, v in _tool_disk_load(path).items()
+                 if isinstance(k, str) and isinstance(v, dict)}
+        tools.pop(key, None)
+        tools[key] = {'identity': list(identity), 'sha256': digest}
+        while len(tools) > _TOOL_CACHE_MAX:
+            tools.pop(next(iter(tools)))
+        raw = json.dumps({'version': _TOOL_DISK_VERSION, 'tools': tools},
+                         ensure_ascii=False, indent=1, sort_keys=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')
+        try:
+            tmp.write_text(raw, encoding='utf-8')
+            os.replace(tmp, path)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+    except OSError:
+        return
+
+
 def tool_sha256(path):
     """SHA-256 fuer ffmpeg/ffprobe-Tools mit Identitaets-Cache (keine Mediendaten).
 
     Cache-Key: absoluter aufgeloester Pfad + stat-Identitaet. Vor und nach dem
     Lesen wird statisch verglichen; nur unveraenderte Tools werden gespeichert.
+
+    Two layers: one per process, and one on disk when ``FOLEY_TOOL_CACHE``
+    names a file. A stored digest is used only while the resolved path, volume,
+    file id, size, modification time, creation time and birth time are all
+    unchanged; replacing or updating a tool changes at least one of them and
+    the file is read again. What the cache cannot see is a file altered in
+    place by someone who also restores its timestamps. Whoever can do that can
+    equally rewrite the pin in ``tools.json``, which lies in the same folder.
     """
     p = Path(path).resolve()
     key = str(p)
@@ -139,15 +218,20 @@ def tool_sha256(path):
         if hit is not None and hit[0] == before:
             _TOOL_CACHE.move_to_end(key)
             return hit[1]
-    digest = sha256_file(p)
-    after = _tool_stat(p)
-    if after != before:
-        raise ValueError('TOOL_CHANGED')
+    digest = _tool_disk_get(key, before)
+    stored = digest is not None
+    if digest is None:
+        digest = sha256_file(p)
+        after = _tool_stat(p)
+        if after != before:
+            raise ValueError('TOOL_CHANGED')
     with _TOOL_CACHE_LOCK:
         _TOOL_CACHE[key] = (before, digest)
         _TOOL_CACHE.move_to_end(key)
         while len(_TOOL_CACHE) > _TOOL_CACHE_MAX:
             _TOOL_CACHE.popitem(last=False)
+    if not stored:
+        _tool_disk_put(key, before, digest)
     return digest
 
 

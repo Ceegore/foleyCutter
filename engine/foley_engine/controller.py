@@ -182,11 +182,69 @@ def _ensure_dialect(schema: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
-def _build_validators(contract: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+# Checking every method schema against the JSON Schema meta-schema takes
+# several seconds, and the contract only changes with the program. The digests
+# of the schemas that passed are kept in this file (next to the tool
+# configuration); a schema is checked again as soon as its text or the
+# jsonschema version differs.
+SCHEMA_CHECK_NAME = "contract-check.json"
+_SCHEMA_CHECK_VERSION = 1
+
+
+def _schema_digest(schema: Mapping[str, Any]) -> str:
+    raw = json.dumps(schema, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _jsonschema_version() -> str:
+    try:
+        from importlib import metadata
+        return metadata.version("jsonschema")
+    except Exception:  # noqa: BLE001 - ohne Version gilt nichts als geprueft
+        return ""
+
+
+def _load_checked_schemas(path: Optional[Path]) -> set[str]:
+    version = _jsonschema_version()
+    if path is None or not version:
+        return set()
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(doc, dict) or doc.get("version") != _SCHEMA_CHECK_VERSION \
+            or doc.get("jsonschema") != version or not isinstance(doc.get("schemas"), list):
+        return set()
+    return {d for d in doc["schemas"] if isinstance(d, str) and _is_sha256(d)}
+
+
+def _store_checked_schemas(path: Path, digests: set[str]) -> None:
+    version = _jsonschema_version()
+    if not version:
+        return
+    doc = {"version": _SCHEMA_CHECK_VERSION, "jsonschema": version,
+           "schemas": sorted(digests)}
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            tmp.write_text(json.dumps(doc, indent=1), encoding="utf-8")
+            os.replace(tmp, path)
+        finally:
+            if tmp.exists():
+                tmp.unlink()
+    except OSError:
+        return
+
+
+def _build_validators(contract: Mapping[str, Any],
+                      check_cache: Optional[Path] = None) -> dict[str, dict[str, Any]]:
     if Draft202012Validator is None:
         raise ServiceError("JSONSCHEMA_MISSING", tr("jsonschema nicht installiert",
                                                     "jsonschema is not installed"))
     out: dict[str, dict[str, Any]] = {}
+    checked = _load_checked_schemas(check_cache)
+    seen: set[str] = set()
     for name, entry in contract.items():
         if not isinstance(entry, dict) or set(entry) != {"params", "result"}:
             raise ServiceError("CONTRACT_INVALID", tr(f"Eintrag {name} ungueltig",
@@ -204,7 +262,10 @@ def _build_validators(contract: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
                                                           f"{name}.{label} is not 2020-12"))
             _strip_local_ids(schema)
             cls = validator_for(schema, default=Draft202012Validator)  # type: ignore
-            cls.check_schema(schema)
+            digest = _schema_digest(schema) if check_cache is not None else ""
+            if digest not in checked:
+                cls.check_schema(schema)
+            seen.add(digest)
         fc = jsonschema.FormatChecker() if jsonschema else None
         p_validate = validator_for(p_schema, default=Draft202012Validator)(  # type: ignore
             p_schema, format_checker=fc
@@ -213,6 +274,8 @@ def _build_validators(contract: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
             r_schema, format_checker=fc
         )
         out[name] = {"params": p_validate, "result": r_validate}
+    if check_cache is not None and seen != checked:
+        _store_checked_schemas(check_cache, seen)
     return out
 
 
@@ -362,7 +425,8 @@ class Controller:
                  project: Optional[Project] = None,
                  extra_contracts: Optional[Mapping[str, Mapping[str, Any]]] = None,
                  extra_modules: Optional[
-                     Mapping[str, _DispatchImpl]] = None) -> None:
+                     Mapping[str, _DispatchImpl]] = None,
+                 schema_check_cache: Optional[Path] = None) -> None:
         self._contract: dict[str, Any] = dict(contract)
         # Zusatz-Maps mergen; Duplikate sind ein Startfehler, weil sonst das
         # Ergebnis- und Params-Schema einer Methode mehrdeutig waere.
@@ -381,7 +445,7 @@ class Controller:
                                               f"Method {method} is defined twice"))
                     self._contract[method] = sub[method]
                     self._extra_impls[method] = impl
-        self._validators = _build_validators(self._contract)
+        self._validators = _build_validators(self._contract, schema_check_cache)
         self._tools = dict(tools)
         self._project = project
         self._shutdown = False
@@ -759,10 +823,36 @@ def _require_absolute_dir_path(value: Any) -> Path:
     return Path(value)
 
 
+# An installed app has no repository around it: the desktop shell keeps the
+# tool configuration with the user's settings and names it here.
+TOOLS_CONFIG_ENV = "FOLEY_TOOLS_CONFIG"
+TOOL_CACHE_NAME = "tools-cache.json"
+
+
 def _resolve_tools_config(repo_root: Optional[Path] = None) -> Path:
     if repo_root is None:
+        named = os.environ.get(TOOLS_CONFIG_ENV, "").strip()
+        if named:
+            path = Path(named)
+            if not path.is_absolute():
+                raise ServiceError("TOOLS_CONFIG_INVALID",
+                                   tr(f"{TOOLS_CONFIG_ENV} muss ein absoluter Pfad sein",
+                                      f"{TOOLS_CONFIG_ENV} must be an absolute path"))
+            return path
         repo_root = _CTR_ROOT.parent
     return repo_root / ".local" / "tools.json"
+
+
+def _use_tool_cache(tools_config: Path) -> Path:
+    """Keep tool hashes next to the configuration that pins them.
+
+    Set in the environment so that worker processes share the file; see
+    ``contracts.tool_sha256`` for what a stored hash is trusted for.
+    """
+    from .lib.contracts import TOOL_CACHE_ENV
+    cache = Path(os.path.abspath(tools_config)).with_name(TOOL_CACHE_NAME)
+    os.environ[TOOL_CACHE_ENV] = str(cache)
+    return cache
 
 
 def _discover_extra_contracts() -> tuple[
@@ -818,6 +908,7 @@ def _discover_extra_contracts() -> tuple[
 def build_controller(*, tools_config: Optional[Path] = None,
                      initial_root: Optional[Path] = None) -> Controller:
     cfg = tools_config or _resolve_tools_config()
+    _use_tool_cache(cfg)
     tools = _load_tools(cfg)
     contract = _load_contract()
     extra_contracts, extra_modules = _discover_extra_contracts()
@@ -826,7 +917,8 @@ def build_controller(*, tools_config: Optional[Path] = None,
         project = Project.open(initial_root)
     return Controller(contract=contract, tools=tools, project=project,
                       extra_contracts=extra_contracts,
-                      extra_modules=extra_modules)
+                      extra_modules=extra_modules,
+                      schema_check_cache=Path(os.path.abspath(cfg)).with_name(SCHEMA_CHECK_NAME))
 
 
 def verify_export_dir(path: Path) -> dict[str, Any]:

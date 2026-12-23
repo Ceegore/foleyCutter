@@ -23,3 +23,15 @@ def german_texts():
     i18n.set_language("de")
     yield
     i18n.set_language("de")
+
+
+@pytest.fixture(autouse=True)
+def no_inherited_tool_cache(monkeypatch):
+    """Every test starts without a tool-hash cache file.
+
+    Building a controller names one in the environment (next to the tool
+    configuration) and that would otherwise leak into later tests, which hash
+    throwaway files and would push the real tools out of the developer's cache.
+    """
+    monkeypatch.delenv("FOLEY_TOOL_CACHE", raising=False)
+    monkeypatch.delenv("FOLEY_TOOLS_CONFIG", raising=False)

@@ -474,6 +474,26 @@ def cmd_batch(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
+# tools (FFmpeg einer installierten App eintragen und pruefen)
+# ---------------------------------------------------------------------------
+
+def cmd_tools(args: argparse.Namespace) -> int:
+    """One JSON line on stdout; exit code 0 only when the tools are usable."""
+    from . import toolsetup
+    try:
+        if args.tools_cmd == "register":
+            out = toolsetup.register(args.ffmpeg, args.ffprobe, args.config)
+        else:
+            out = toolsetup.check(args.config)
+    except ServiceError as exc:
+        print(json.dumps({"ok": False, "code": exc.code, "message": exc.message},
+                         ensure_ascii=False))
+        return 1
+    print(json.dumps(out, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 
@@ -500,6 +520,19 @@ def _parser() -> argparse.ArgumentParser:
     p_ver = sub.add_parser("verify")
     p_ver.add_argument("--export", required=True, help=tr("Ordner oder ZIP", "Folder or ZIP"))
     p_ver.set_defaults(func=cmd_verify)
+
+    p_tools = sub.add_parser("tools")
+    tools_sub = p_tools.add_subparsers(dest="tools_cmd", required=True)
+    p_reg = tools_sub.add_parser("register")
+    p_reg.add_argument("--ffmpeg", required=True)
+    p_reg.add_argument("--ffprobe", required=True)
+    p_reg.add_argument("--config", required=True,
+                       help=tr("Zieldatei tools.json (absolut)",
+                               "Target file tools.json (absolute path)"))
+    p_reg.set_defaults(func=cmd_tools)
+    p_chk = tools_sub.add_parser("check")
+    p_chk.add_argument("--config", required=True)
+    p_chk.set_defaults(func=cmd_tools)
 
     return parser
 
