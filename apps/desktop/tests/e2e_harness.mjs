@@ -9,6 +9,27 @@ import {randomUUID} from 'node:crypto';
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 // Payload-Root einer installierten App; Artefakte bleiben trotzdem unter REPO/.local.
 const APP_ROOT = process.env.FOLEY_E2E_INSTALLED ? resolve(process.env.FOLEY_E2E_INSTALLED) : REPO;
+// Die installierte Anwendung pruefen: FOLEY_E2E_EXE nennt deren "Foley Sound Studio.exe".
+// Sie bringt Python mit und sucht FFmpeg selbst; die Werkzeuge des Tests (ffprobe
+// zum Nachmessen) kommen weiter aus diesem Checkout.
+const INSTALLED_EXE = process.env.FOLEY_E2E_EXE ? resolve(process.env.FOLEY_E2E_EXE) : null;
+
+/**
+ * Das Hauptfenster der App. Die installierte Anwendung zeigt beim ersten Start
+ * kurz ein Hinweisfenster, waehrend FFmpeg geprueft wird; `firstWindow` lieferte dann das.
+ */
+export async function mainWindow(app, timeoutMs = 240000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    for (const w of app.windows()) {
+      let url = '';
+      try { url = w.url(); } catch { /* Fenster schliesst gerade */ }
+      if (url.startsWith('app://')) return w;
+    }
+    if (Date.now() > deadline) throw new Error(`firstWindow: Hauptfenster nicht erschienen in ${timeoutMs / 1000} s`);
+    await new Promise((done) => setTimeout(done, 150));
+  }
+}
 const FULL_SCALE = 2 ** 23;
 
 export const UI_MS = 30000;
@@ -181,7 +202,7 @@ export function createRun(name, {lang = 'de'} = {}) {
     get page() { return page; },
 
     async launch() {
-      const electronExe = join(APP_ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
+      const electronExe = INSTALLED_EXE ?? join(APP_ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
       assert.ok(existsSync(electronExe), `Electron fehlt: ${electronExe}`);
       const {_electron: electron} = await import('playwright-core');
       const env = {...process.env, FOLEY_E2E: '1', FOLEY_E2E_RUN_DIR: root, FOLEY_E2E_NO_TELEMETRY: '1'};
@@ -190,8 +211,8 @@ export function createRun(name, {lang = 'de'} = {}) {
       else delete env.FOLEY_LANG;
       app = await electron.launch({
         executablePath: electronExe,
-        cwd: APP_ROOT,
-        args: ['.', `--user-data-dir=${dirs.userdata}`, '--disable-gpu',
+        cwd: INSTALLED_EXE ? dirname(INSTALLED_EXE) : APP_ROOT,
+        args: [...(INSTALLED_EXE ? [] : ['.']), `--user-data-dir=${dirs.userdata}`, '--disable-gpu',
           // Ein verdecktes Fenster zeichnet sonst nicht mehr; der Test braucht Bilder.
           '--disable-backgrounding-occluded-windows', '--disable-features=CalculateNativeWinOcclusion',
           // Die Wiedergabe laeuft gegen eine Uhr statt gegen das Standardgeraet: ein
@@ -210,7 +231,7 @@ export function createRun(name, {lang = 'de'} = {}) {
           return {canceled: filePaths === null, filePaths: filePaths ?? []};
         };
       });
-      page = await app.firstWindow({timeout: 240000});
+      page = await mainWindow(app, INSTALLED_EXE ? 600000 : 240000);
       page.setDefaultTimeout(UI_MS);
       // Erst mit dem Fenster ist der Kanal angemeldet.
       await app.evaluate(({ipcMain}) => {
