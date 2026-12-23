@@ -18,6 +18,9 @@ import {mainText, setMainLang} from '../main/lib/main_text.mjs';
 const EXE = process.env.FOLEY_E2E_EXE ? resolve(process.env.FOLEY_E2E_EXE) : null;
 const skip = EXE ? false : 'FOLEY_E2E_EXE is not set';
 const SHA = /^[0-9a-f]{64}$/;
+// From "the app asked to exit" to "the Windows process is gone". Measured on a
+// busy computer: mostly 1 to 10 s, sometimes 45 to 61 s.
+const PROCESS_END_MS = 240000;
 
 /** Every file below `root` with its size: what an app that writes there would change. */
 function tree(root) {
@@ -205,14 +208,14 @@ test('installed: Settings show the FFmpeg in use and change it; the change appli
       // that is not there, so what it shows is checked with the next launch.
       const marker = `--user-data-dir=${t.dirs.userdata}`;
       const oldPid = t.app.process().pid;
-      const ended = t.app.waitForEvent('close', {timeout: 120000});
+      const ended = t.app.waitForEvent('close', {timeout: PROCESS_END_MS});
       dialog = await openSettings();
       await dialog.getByTestId('settings-ffmpeg-restart').click();
       await ended;
       const relaunched = await until('neu gestartete Anwendung',
         async () => appProcesses(marker).filter((pid) => pid !== oldPid)[0] ?? null, 120000);
       execFileSync('taskkill', ['/PID', String(relaunched), '/T', '/F'], {windowsHide: true, stdio: 'ignore'});
-      await until('neu gestartete Anwendung beendet', async () => appProcesses(marker).length === 0, 60000);
+      await until('neu gestartete Anwendung beendet', async () => appProcesses(marker).length === 0, PROCESS_END_MS);
       await t.close().catch(() => {});
       assert.deepEqual(read(), after, 'the restart did not change the registration');
 
@@ -255,7 +258,15 @@ test('installed: without FFmpeg the app says what it needs; Quit ends it and lea
         assert.equal(existsSync(join(userdata, 'tools.json')), false, 'nothing registered while asking');
 
         windowsOf(child.pid, mainText('toolsQuit'));
-        const code = await Promise.race([exited, new Promise((done) => setTimeout(() => done('still running'), 60000))]);
+        // Two things, checked apart. The dialog goes and no window follows it:
+        // that is the app's answer to Quit. Then the Windows process ends with
+        // code 0; that takes as long as Electron needs to tear itself down. On
+        // a busy computer a process that had already asked to exit was still
+        // there a minute later, with no window and no open handle, and an
+        // Electron app without any code of ours did the same.
+        await until(`Dialog geschlossen ${lang}`,
+          async () => child.exitCode !== null || windowsOf(child.pid).length === 0, 60000);
+        const code = await Promise.race([exited, new Promise((done) => setTimeout(() => done('still running'), PROCESS_END_MS))]);
         assert.equal(code, 0, `Quit ends the app cleanly (${lang})`);
         assert.equal(existsSync(join(userdata, 'tools.json')), false, 'Quit registers nothing');
       } finally {

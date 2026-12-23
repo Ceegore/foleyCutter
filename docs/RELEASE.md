@@ -72,4 +72,6 @@ All steps run locally on Windows; nothing is built on a server.
 - The installer has been installed and tested on one Windows 11 machine, not on a clean
   Windows and not on Windows 10.
 - No code signing, no automatic update. A new version is installed over the old one with the
-  new setup; settings and projects are kept.
+  new setup; settings and projects are kept (checked for 0.1.1 → 0.1.2). Close the app first.
+  On a busy computer its process can take up to a minute to end after the window is gone; if
+  the setup says the program is still running, try again a little later.

@@ -66,6 +66,8 @@ node --test apps/desktop/tests/journey.e2e.mjs
 
 Der Hinweis „FFmpeg wird benötigt“ ist ein Dialog des Betriebssystems und liegt außerhalb der Seitenautomatisierung; `installed.e2e.mjs` liest und bedient ihn über die Windows-Bedienungshilfen (UI Automation, per PowerShell). Der Ablauf dahinter (Suchen, Ordner wählen, abgelehnte Dateien, geändertes FFmpeg) ist in `tools_setup.test.mjs` mit nachgestellten Dialogen geprüft; die Ordnerauswahl selbst bedient kein Test.
 
+Nach **Beenden** prüft der Test zweierlei getrennt: Der Dialog verschwindet und kein Fenster folgt (innerhalb von 60 s), und der Windows-Prozess endet mit Code 0 (innerhalb von 240 s). Die zweite Frist ist lang, weil Electron für seinen Abbau auf einem ausgelasteten Rechner bis zu einer Minute brauchte, ohne Fenster und ohne offene Handles; eine Electron-Anwendung ganz ohne Code dieses Projekts verhielt sich im Kontrollversuch genauso.
+
 ### Gegen ein portables Paket (älterer Packager)
 
 `FOLEY_E2E_INSTALLED` ist der Payload-Root eines mit `scripts/package.py` gebauten Pakets (der Ordner mit `apps/desktop/main/index.mjs` und `node_modules/electron/dist/electron.exe`). Gilt für `journey`, `product` und `scale`.

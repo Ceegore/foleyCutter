@@ -11,15 +11,37 @@ ein, und das neue FFmpeg gilt nach einem Neustart (**Jetzt neu starten** oder be
 Start). Die laufende Engine behält bis dahin ihr FFmpeg. Im Checkout legt die Einrichtung das
 FFmpeg fest; dort wird es nur angezeigt. Der Renderer nennt dabei nie einen Pfad.
 
+**Belege dieser Runde** (lokal, ein Rechner, Windows 11; das Paket wurde aus Commit `dfd7045`
+ohne lokale Änderungen gebaut, der Tag enthält danach nur eine Teständerung und diesen Bericht):
+
 | Prüfung | Ergebnis |
 |---|---|
+| Engine, vollständig | 1129 Tests: 1125 bestanden, 4 übersprungen (plattformbedingt), 0 fehlgeschlagen |
 | Desktop: Typprüfung, Build, Node-Tests | sauber; 242 von 242 (7 neu: Brücke, Preload, Ablauf der Änderung) |
-| Checkout, echte Anwendung: Nutzerweg (en, de), Produkt, Blackspots, Boot, Sprache | bestanden; die Sprachtests prüfen zusätzlich die Anzeige in den Einstellungen in beiden Sprachen |
-| Installierte Anwendung (Testpaket aus dem Arbeitsstand), `installed.e2e.mjs` | 3 von 3: Anzeige von Version und Pfaden; falscher Ordner wird gemeldet und ändert nichts; abgebrochene Auswahl ändert nichts; ein anderer Ordner wird eingetragen; **Jetzt neu starten** beendet die Anwendung und startet eine neue Instanz; nach dem Neustart gilt das neue FFmpeg |
+| Checkout, echte Anwendung: Nutzerweg (en, de), Produkt, Blackspots, Boot, Sprache | bestanden (Nutzerweg 15 Schritte je Sprache, Sprache 3 von 3); die Sprachtests prüfen zusätzlich die Anzeige in den Einstellungen in beiden Sprachen |
+| Paket `Foley-Sound-Studio-Setup-0.1.2.exe` (137 MB), still in einen leeren Ordner installiert | Exitcode 0; 4588 Dateien, Versionsangaben 0.1.2, Lizenztexte vorhanden, keine FFmpeg-Programme |
+| Installierte Anwendung, `installed.e2e.mjs` | 3 von 3, zweimal nacheinander (siehe Befund unten): erster Start trägt FFmpeg von selbst ein (11–16 s), der zweite liest kein Werkzeug erneut (2–7 s), der Installationsordner bleibt unverändert. Einstellungen: Anzeige von Version und Pfaden; falscher Ordner wird gemeldet und ändert nichts; abgebrochene Auswahl ändert nichts; ein anderer Ordner wird eingetragen; **Jetzt neu starten** beendet die Anwendung und startet eine neue Instanz; nach dem Neustart gilt das neue FFmpeg. Ohne FFmpeg: Hinweis in beiden Sprachen, **Beenden** trägt nichts ein |
+| Installierte Anwendung, Nutzerweg | 2 von 2, 15 Schritte je Sprache |
+| Aktualisierung: 0.1.1 installiert und einmal benutzt, dann das Setup 0.1.2 darüber | Der Ordner gleicht danach einer Neuinstallation (4588 Dateien, gleiche Gesamtgröße), „Installierte Apps“ nennt 0.1.2. Die Anwendung startet mit der vorhandenen Eintragung, liest FFmpeg nicht erneut und zeigt den neuen Abschnitt in den Einstellungen |
+| Stille Deinstallation | Programm, Startmenü-Eintrag und Eintrag unter „Installierte Apps“ entfernt; Benutzerdaten unberührt |
 
-Die Engine ist unverändert (Engine-Tests daher nicht erneut gelaufen). Nicht geprüft: das
-Fenster der neu gestarteten Instanz (der Test stellt nur fest, dass sie startet) und die
-Ordnerauswahl des Betriebssystems selbst (im Test beantwortet).
+**Befund beim Prüfen des Pakets.** Der Test „ohne FFmpeg … **Beenden**“ schlug im ersten Lauf
+fehl: 60 s nach **Beenden** gab es den Prozess noch. Nachgemessen: Die Anwendung beendet sich
+sofort (der Dialog verschwindet, `app.exit(0)` folgt binnen Millisekunden, kein Fenster
+bleibt). Danach braucht Electron für den Abbau seines Prozesses auf dem ausgelasteten
+Entwicklungsrechner meist 1 bis 10 s, gelegentlich 45 bis 61 s; in dieser Zeit hat der Prozess
+einen Thread, kein Fenster und zuletzt keine offenen Handles. Eine Electron-Anwendung ganz ohne
+Code dieses Projekts verhielt sich im Kontrollversuch genauso (2 von 18 Läufen: 45 und 47 s).
+Geändert wurde deshalb der Test, nicht die Anwendung: Er prüft getrennt, dass der Dialog
+verschwindet und kein Fenster folgt, und dass der Prozess mit Code 0 endet, mit längerer Frist
+für das Zweite. Folge für Nutzer: Direkt nach dem Schließen der Anwendung kann das Setup eine
+Aktualisierung mit dem Hinweis ablehnen, das Programm laufe noch. In der Aktualisierungsprüfung
+geschah das viermal im Abstand von 5 s; der fünfte Aufruf gelang.
+
+Nicht geprüft: das Fenster der neu gestarteten Instanz nach **Jetzt neu starten** (der Test
+stellt nur fest, dass sie startet), die Ordnerauswahl des Betriebssystems selbst (im Test
+beantwortet), die Seiten des Setups in interaktiver Bedienung, ein sauberes Windows und
+Windows 10.
 
 ## Stand 2026-12-23: Version 0.1.1 mit Installationspaket
 
